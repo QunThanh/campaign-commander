@@ -1,0 +1,264 @@
+import type { Game } from '../core/game.ts';
+import { holderOf } from '../core/state.ts';
+import { lodOf, toScreen, type Lod, type View } from '../core/view.ts';
+import { FONT, placeCards, symbolRadius, type CardBox } from './cards.ts';
+import { drawCard } from './drawCard.ts';
+import { placeLabels, type LabelItem } from './labels.ts';
+import { Crossings, drawMarks, drawOrders, drawWallBar, EdgeLayer } from './orders.ts';
+import { colorOf, sceneOf, type Scene } from './scene.ts';
+import type { SymbolSet } from './symbols.ts';
+
+const SEA_TEXT = '#3a86ab';
+const MUTED_TEXT = '#4a4740';
+const ALL_NAMES_ZOOM = 2.6;
+const UNOWNED_NAMES_ZOOM = 1.1;
+const MAX_WIDTHS = 20_000;
+const MARGIN = 120; // CSS pixels around the window that still count as visible
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const FAR_MARK = 6; // side of the squares that stand for corps on the whole map
+
+/** Everything drawn above the map with the 2D canvas: rivers, mountains, symbols and names. */
+export class Overlay {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly context: CanvasRenderingContext2D;
+  private readonly game: Game;
+  private readonly symbols: SymbolSet;
+  private readonly edges: EdgeLayer;
+  private readonly crossings: Crossings;
+  private readonly rivers: { path: Path2D; width: number }[];
+  private capitalOf = new Map<number, number>();
+  private scene: Scene | null = null;
+  private sceneAt = -1;
+  private boxes: CardBox[] = [];
+  private readonly showAt: Map<string, 'mid' | 'near'>;
+  private readonly widths = new Map<string, number>();
+  private dpr = 1;
+
+  constructor(canvas: HTMLCanvasElement, game: Game, symbols: SymbolSet) {
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Không tạo được lớp vẽ nhãn.');
+    const { map, units } = game.bundle;
+    this.canvas = canvas;
+    this.context = context;
+    this.game = game;
+    this.symbols = symbols;
+    this.edges = new EdgeLayer(game.bundle);
+    this.crossings = new Crossings(map);
+    this.showAt = new Map(units.buildings.map((building) => [building.id, building.showAt]));
+    this.rivers = map.rivers.map(({ lines, width }) => {
+      const path = new Path2D();
+      for (const line of lines) line.forEach(([x, y], i) => (i === 0 ? path.moveTo(x, y) : path.lineTo(x, y)));
+      return { path, width };
+    });
+  }
+
+  /** Text widths measured before the fonts arrived are wrong. */
+  fontsChanged(): void {
+    this.widths.clear();
+  }
+
+  /** Cards of the last frame, in the order they were drawn. */
+  get cards(): readonly CardBox[] {
+    return this.boxes;
+  }
+
+  draw(view: View, selectedCorps: number | null, dpr: number): void {
+    this.dpr = dpr;
+    const { canvas, context, game } = this;
+    const width = Math.round(view.w * dpr);
+    const height = Math.round(view.h * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.clearRect(0, 0, view.w, view.h);
+
+    const lod = lodOf(view.k, game.bundle.map.zoom);
+    if (lod !== 'far') {
+      this.drawRivers(view, dpr);
+      this.drawMountains(view);
+    }
+    const { map, style } = game.bundle;
+    const scene = this.currentScene();
+    if (lod !== 'far') this.edges.draw(context, view, dpr, scene.edges);
+    drawOrders(context, view, scene, this.crossings, style);
+    this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700));
+    const labels = this.geographyLabels(view);
+    map.provinces.forEach((province, i) => {
+      const [x, y] = toScreen(view, province.x, province.y);
+      if (x < -MARGIN || y < -MARGIN || x > view.w + MARGIN || y > view.h + MARGIN) return;
+      this.drawProvince(i, x, y, view.k, lod, labels, scene);
+    });
+    const marks = lod === 'far' ? [] : drawMarks(context, view, scene, map, style);
+    const taken = [...marks, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
+    for (const label of placeLabels(labels, taken)) this.drawText(label);
+    const look = { symbols: this.symbols, style, dpr };
+    for (const box of this.boxes) drawCard(context, box, box.corps !== null && box.corps === selectedCorps, look);
+    if (lod === 'far') this.drawFarMarks(view, scene);
+  }
+
+  /** Worked out once per change of the state, never per frame. */
+  private currentScene(): Scene {
+    const { world, state, events, revision } = this.game;
+    if (this.scene && this.sceneAt === revision) return this.scene;
+    this.sceneAt = revision;
+    this.scene = sceneOf(world, state, events);
+    this.capitalOf = new Map(state.factions.flatMap((faction, i) => (faction.alive ? [[faction.capital, i] as const] : [])));
+    return this.scene;
+  }
+
+  /** On the whole map corps are small squares in the colour of their side. */
+  private drawFarMarks(view: View, scene: Scene): void {
+    const { context, game: { bundle: { map, style } } } = this;
+    context.strokeStyle = '#fff';
+    context.lineWidth = 1.2;
+    for (const [index, items] of scene.cards) {
+      const province = map.provinces[index];
+      const relations = new Set(items.flatMap(({ men, relation }) => (men === null ? [] : [relation])));
+      if (!province || relations.size === 0) continue;
+      const [x, y] = toScreen(view, province.x, province.y);
+      if (x < 0 || y < 0 || x > view.w || y > view.h) continue;
+      [...relations].forEach((relation, i) => {
+        context.fillStyle = colorOf(style, relation);
+        context.fillRect(x - FAR_MARK / 2 + i * (FAR_MARK + 2), y - FAR_MARK - 4, FAR_MARK, FAR_MARK);
+        context.strokeRect(x - FAR_MARK / 2 + i * (FAR_MARK + 2), y - FAR_MARK - 4, FAR_MARK, FAR_MARK);
+      });
+    }
+  }
+
+  private drawRivers(view: View, dpr: number): void {
+    const { context, game } = this;
+    context.save();
+    context.setTransform(view.k * dpr, 0, 0, view.k * dpr, -view.x * view.k * dpr, -view.y * view.k * dpr);
+    context.lineCap = context.lineJoin = 'round';
+    context.strokeStyle = game.bundle.style.river;
+    for (const { path, width } of this.rivers) {
+      context.lineWidth = Math.max((width * Math.min(1.6, 0.5 + view.k * 0.3)) / view.k, width * 0.22);
+      context.stroke(path);
+    }
+    context.restore();
+  }
+
+  private drawMountains(view: View): void {
+    const { context, game } = this;
+    context.beginPath();
+    for (const [mx, my, size] of game.bundle.map.mountains) {
+      const [x, y] = toScreen(view, mx, my);
+      const s = size * view.k;
+      if (x < -s || y < -s || x > view.w + s || y > view.h + s) continue;
+      context.moveTo(x - s, y + s * 0.45);
+      context.lineTo(x - s * 0.1, y - s * 0.6);
+      context.lineTo(x + s, y + s * 0.45);
+      context.moveTo(x - s * 0.1, y - s * 0.6);
+      context.lineTo(x + s * 0.2, y + s * 0.3);
+      context.moveTo(x + s * 0.2, y - s * 0.35);
+      context.lineTo(x + s * 0.5, y + s * 0.35);
+    }
+    context.strokeStyle = game.bundle.style.mountain;
+    context.lineWidth = Math.min(0.7 * view.k, 1.3);
+    context.stroke();
+  }
+
+  private geographyLabels(view: View): LabelItem[] {
+    const { map, style } = this.game.bundle;
+    const size = clamp(13 + view.k * 9, 14, 34);
+    const labels: LabelItem[] = [];
+    const add = (text: string, wx: number, wy: number, color: string) => {
+      const [x, y] = toScreen(view, wx, wy);
+      labels.push(this.label(text, x, y, size, 1, color));
+    };
+    for (const region of map.regions) add(region.name, region.x, region.y, style.ink);
+    for (const label of map.labels) {
+      if (label.maxZoom !== undefined && view.k >= label.maxZoom) continue;
+      add(label.text, label.x, label.y, label.kind === 'sea' ? SEA_TEXT : MUTED_TEXT);
+    }
+    return labels;
+  }
+
+  private drawProvince(index: number, x: number, y: number, k: number, lod: Lod, labels: LabelItem[], scene: Scene): void {
+    const { context, game } = this;
+    const { map, style } = game.bundle;
+    const province = map.provinces[index];
+    if (!province) return;
+    const owner = game.state.owner[index] ?? 0;
+    const cloth = colorOf(style, scene.relations[holderOf(game.state, index) - 1] ?? 'other');
+    const capital = this.capitalOf.get(index);
+    const radius = symbolRadius(k);
+    const buildings = game.state.buildings[index] ?? [];
+    const main = lod === 'far' ? [] : buildings.filter((id) => this.showAt.get(id) === 'mid');
+
+    main.forEach((id, i) => this.drawImage(id, x + (i - (main.length - 1) / 2) * radius * 2.4, y, radius * 2.2, cloth));
+    if (main.length === 0 && capital !== undefined) {
+      context.beginPath();
+      context.arc(x, y, lod === 'far' ? 2.5 : 4, 0, 7);
+      context.fillStyle = cloth;
+      context.fill();
+      context.strokeStyle = '#fff';
+      context.lineWidth = 1.2;
+      context.stroke();
+    }
+    if (lod === 'far') return;
+
+    const wall = scene.walls.get(index);
+    const symbolEnd = y + (main.length > 0 ? radius * 1.1 : 0);
+    if (wall !== undefined) drawWallBar(context, x, symbolEnd + 3, k, wall, cloth);
+    let below = symbolEnd + (wall === undefined ? 10 : 20);
+    const addName = (text: string, size: number, priority: number, color: string) => {
+      labels.push(this.label(text, x, below, size, priority, color));
+      below += size * 1.05;
+    };
+    // A capital still held by its lord carries the lord's name.
+    const lord = capital !== undefined && owner === capital + 1 ? game.state.factions[capital]?.name : undefined;
+    if (lord) {
+      addName(lord, clamp(12 + k * 1.6, 13, 20), 3, style.ink);
+      const label = labels.at(-1);
+      // Right, left, then above the symbol: seats can be close together.
+      const side = radius + 6 + (label?.w ?? 0) / 2;
+      const toMiddle = y - (label?.y ?? y);
+      if (label) label.alternatives = [[side, toMiddle], [-side, toMiddle], [0, 2 * toMiddle]];
+    }
+    const showName = k > ALL_NAMES_ZOOM || lod === 'near' || (owner === 0 && k > UNOWNED_NAMES_ZOOM);
+    if (showName) addName(province.name, lod === 'near' ? 17 : 14, 2, MUTED_TEXT);
+
+    if (lod !== 'near') return;
+    const row = buildings.filter((id) => this.showAt.get(id) !== 'mid');
+    const size = Math.min(38, k * 4.6);
+    row.forEach((id, i) => this.drawImage(id, x + (i - (row.length - 1) / 2) * (size + 5), below + size / 2, size, cloth));
+  }
+
+  private drawImage(id: string, x: number, y: number, size: number, cloth: string): void {
+    const image = this.symbols.get('buildings', id, cloth, size * this.dpr);
+    if (image) this.context.drawImage(image, x - size / 2, y - size / 2, size, size);
+  }
+
+  private widthOf(text: string, size: number, weight: number): number {
+    const key = `${weight}/${size}/${text}`;
+    const known = this.widths.get(key);
+    if (known !== undefined) return known;
+    this.context.font = `${weight} ${size}px ${FONT}`;
+    const width = this.context.measureText(text).width;
+    // Every number of men is a new text, so the list would grow for as long as a game lasts.
+    if (this.widths.size > MAX_WIDTHS) this.widths.clear();
+    this.widths.set(key, width);
+    return width;
+  }
+
+  private label(text: string, x: number, y: number, size: number, priority: number, color: string): LabelItem {
+    const rounded = Math.round(size);
+    const w = this.widthOf(text, rounded, 600) + 4;
+    return { text, x, y, w, h: rounded * 1.05, size: rounded, priority, color };
+  }
+
+  private drawText({ text, x, y, size, color }: LabelItem): void {
+    const { context } = this;
+    context.font = `600 ${size}px ${FONT}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.lineJoin = 'round';
+    context.strokeStyle = '#ffffffdd';
+    context.lineWidth = size * 0.28;
+    context.strokeText(text, x, y);
+    context.fillStyle = color ?? MUTED_TEXT;
+    context.fillText(text, x, y);
+  }
+}

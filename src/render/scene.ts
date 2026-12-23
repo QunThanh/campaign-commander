@@ -1,0 +1,158 @@
+import { friendly, relationOf, type Relation } from '../core/diplomacy.ts';
+import { eraBehind } from '../core/eras.ts';
+import { rankOf } from '../core/experience.ts';
+import { planOf, type Stop } from '../core/march.ts';
+import type { Balance, Bundle, SymbolStyle } from '../core/packs/types.ts';
+import type { Strain, World } from '../core/rules.ts';
+import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type GameState, type TurnEvent, type Unit } from '../core/state.ts';
+
+export interface CardItem {
+  /** Only for corps the player sees fully; null for the total of a foreign country and for "?". */
+  corps: number | null;
+  province: number;
+  relation: Relation;
+  number: number | null;
+  men: number | null;
+  /** "class-era" of the symbols pack; null for "?". */
+  image: string | null;
+  /** Ranks reached, 0 for none. Not told of foreign corps. */
+  rank: number;
+  /** Own and allied corps only. */
+  strain: Strain | null;
+  /** A "?" too far away to matter: drawn at the near zoom level only. */
+  far: boolean;
+}
+
+/** A border drawn as a moat or as a defended line. */
+export interface EdgeItem { province: number; relation: Relation; moat: boolean; defended: boolean }
+export interface OrderItem {
+  corps: number;
+  relation: Relation;
+  type: 'attack' | 'move' | 'bombard';
+  /** Provinces from where the corps stands to its target. */
+  path: number[];
+  stops: Stop[];
+  turns: number;
+  /** The largest corps among those with the same target. */
+  isMain: boolean;
+  men: number;
+}
+
+/** What there is to draw for one state, worked out once per change. It holds nothing the player may not know. */
+export interface Scene {
+  /** By province. */
+  cards: Map<number, CardItem[]>;
+  /** What each country is to the player, by faction index. */
+  relations: Relation[];
+  /** Provinces with a symbol in the middle, which cards have to stay above. */
+  raised: ReadonlySet<number>;
+  edges: EdgeItem[];
+  /** Own and allied corps only. */
+  orders: OrderItem[];
+  /** Provinces that saw a fight in the last turn. */
+  fights: number[];
+  /** What is left of damaged walls, by province. */
+  walls: Map<number, number>;
+}
+
+export function colorOf(style: SymbolStyle, relation: Relation): string {
+  return { self: style.clothColor, ally: style.allyColor, enemy: style.enemyColor, other: style.ink }[relation];
+}
+
+/** Which of several classes of one era stands for a corps: those without a part of their own first, levies last. */
+function precedenceOf({ cavalryClass, siegeClass, regularClass, levyClass }: Balance, unitClass: string): number {
+  return [cavalryClass, siegeClass, regularClass, levyClass].indexOf(unitClass);
+}
+
+/** The picture of the newest unit. */
+function imageOf(bundle: Bundle, units: readonly Unit[]): string | null {
+  const { balance } = bundle;
+  const [best] = [...units].sort((a, b) => a.lag - b.lag || precedenceOf(balance, a.class) - precedenceOf(balance, b.class));
+  const era = best && eraBehind(bundle, best.lag);
+  return era ? `${best.class}-${era}` : null;
+}
+
+function orderOf(world: World, state: GameState, relation: Relation, corps: Corps): OrderItem | null {
+  const { order } = corps;
+  const about = { corps: corps.id, relation, isMain: false, men: menOf(corps) };
+  if (order?.type === 'bombard') return { ...about, type: 'bombard', path: [corps.at, order.to], stops: [], turns: 1 };
+  if (order?.type !== 'attack' && order?.type !== 'move') return null;
+  const plan = planOf(world, state, corps);
+  return plan && { ...about, ...plan, type: order.type };
+}
+
+function markMain(orders: OrderItem[]): void {
+  const largest = new Map<string, OrderItem>();
+  for (const order of orders) {
+    const key = `${order.type}/${order.path.at(-1)}`;
+    if (order.men > (largest.get(key)?.men ?? -1)) largest.set(key, order);
+  }
+  for (const order of largest.values()) order.isMain = true;
+}
+
+const RELATION_ORDER: Relation[] = ['self', 'ally', 'enemy', 'other'];
+
+export function sceneOf(world: World, state: GameState, events: readonly TurnEvent[]): Scene {
+  return withCorpsIndex(state, () => {
+    const { bundle, graph, rules } = world;
+    const relations = state.factions.map((_, i) => relationOf(state, i));
+    const relation = (faction: number): Relation => relations[faction] ?? 'other';
+    const isOurs = (corps: Corps) => relation(corps.faction) === 'self' || relation(corps.faction) === 'ally';
+    const middle = new Set(bundle.units.buildings.flatMap(({ id, showAt }) => (showAt === 'mid' ? [id] : [])));
+
+    const single = (corps: Corps): CardItem => ({
+      corps: corps.id, province: corps.at, relation: relation(corps.faction), number: corps.number, men: menOf(corps), image: imageOf(bundle, corps.units), rank: rankOf(bundle.balance, corps),
+      strain: rules.supply.strain(world, state, corps), far: false,
+    });
+    const total = (province: number, faction: number, corps: readonly Corps[]): CardItem => ({
+      corps: null, province, relation: relation(faction), number: null, men: corps.reduce((sum, one) => sum + menOf(one), 0),
+      image: imageOf(bundle, corps.flatMap((one) => one.units)), rank: 0, strain: null, far: false,
+    });
+
+    const cardsOf = (province: number): CardItem[] => {
+      const here = corpsAt(state, province);
+      const holder = holderOf(state, province);
+      const seen = here.length > 0 || holder > 0 ? rules.vision.sees(world, state, state.player, province) : 'all';
+      const cards = here.filter(isOurs).map(single);
+      if (seen === 'nothing' && holder > 0) {
+        const isNextDoor = (graph.neighbours[province] ?? []).some((next) => holderOf(state, next) === state.player + 1);
+        return [...cards, { corps: null, province, relation: relation(holder - 1), number: null, men: null, image: null, rank: 0, strain: null, far: !isNextDoor }];
+      }
+      if (seen === 'nothing') return cards;
+      const others = here.filter((corps) => !isOurs(corps));
+      const factions = [...new Set(others.map((corps) => corps.faction))].sort((a, b) => RELATION_ORDER.indexOf(relation(a)) - RELATION_ORDER.indexOf(relation(b)) || a - b);
+      return [...cards, ...factions.map((faction) => total(province, faction, others.filter((corps) => corps.faction === faction)))];
+    };
+
+    const isDefended = (province: number, holder: number): boolean => {
+      const defenders = corpsAt(state, province).filter(({ faction, order }) =>
+        (order?.type === 'defend' || order?.type === 'merge') && holder > 0 && friendly(state, faction, holder - 1));
+      return defenders.some(isOurs) || (defenders.length > 0 && rules.vision.sees(world, state, state.player, province) !== 'nothing');
+    };
+    const orders = state.corps.filter(isOurs).flatMap((corps) => orderOf(world, state, relation(corps.faction), corps) ?? []);
+    markMain(orders);
+    const fights = new Set(events.flatMap((event) => {
+      if (!('factions' in event)) return [];
+      const isWitnessed = event.factions.includes(state.player) || rules.vision.sees(world, state, state.player, event.province) !== 'nothing';
+      return isWitnessed ? [event.province] : [];
+    }));
+
+    const { wall: wallId, moat: moatId } = bundle.balance.buildings;
+    const edges: EdgeItem[] = [];
+    const walls = new Map<number, number>();
+    const cards = new Map<number, CardItem[]>();
+    const raised = new Set<number>();
+    state.owner.forEach((_, province) => {
+      const found = cardsOf(province);
+      if (found.length > 0) cards.set(province, found);
+      if (state.buildings[province]?.some((id) => middle.has(id))) raised.add(province);
+
+      const holder = holderOf(state, province);
+      const [moat, defended] = [state.buildings[province]?.includes(moatId) ?? false, isDefended(province, holder)];
+      if (moat || defended) edges.push({ province, relation: holder > 0 ? relation(holder - 1) : 'other', moat, defended });
+      const wall = state.wall[province] ?? 0;
+      if (state.buildings[province]?.includes(wallId) && wall < 100) walls.set(province, wall);
+    });
+    return { cards, relations, raised, edges, orders, fights: [...fights], walls };
+  });
+}

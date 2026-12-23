@@ -1,0 +1,107 @@
+import type { Relation } from '../core/diplomacy.ts';
+import type { Bundle, SizeMark } from '../core/packs/types.ts';
+import { lodOf, toScreen, type View } from '../core/view.ts';
+import type { CardItem, Scene } from './scene.ts';
+
+export const FONT = '"Saira Condensed", "Arial Narrow", sans-serif';
+const SMALL_BELOW = 1.1; // pixels per unit
+const GAP = 6;
+const REACH = 3; // CSS pixels around a card that still pick it
+const MARGIN = 120;
+
+type WidthOf = (text: string, size: number) => number;
+
+/** A card on the screen, in CSS pixels. The frame stands around (cx, cy), `size` sets the scale of all parts. */
+export interface CardBox {
+  corps: number | null; province: number; x: number; y: number; w: number; h: number;
+  cx: number; cy: number; size: number; tabW: number; menW: number; item: CardItem;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+/** Half the size of the main symbol in a province. */
+export const symbolRadius = (k: number): number => clamp(k * 3.2, 7, 30);
+
+/** The sign for a number of men. */
+export const markOf = (marks: readonly SizeMark[], men: number): string => marks.findLast(({ from }) => men >= from)?.mark ?? '';
+
+/** Shares of the size of a card: width, height and picture of the frame, and the room its tips leave to the ribbon. */
+const FRAMES: Record<Relation, { w: number; h: number; image: number; tuck: number }> = {
+  self: { w: 1.44, h: 0.96, image: 0.88, tuck: 0 },
+  ally: { w: 1, h: 1, image: 0.83, tuck: 0 },
+  enemy: { w: 1.48, h: 1.48, image: 0.79, tuck: 0.1 },
+  other: { w: 1.3, h: 1.3, image: 0.81, tuck: 0.06 },
+};
+const PAD = 0.14;
+const TAIL = 0.13;
+const LEFT_END = 0.24;
+const RANK_WIDTH = 0.42;
+
+export interface CardLayout {
+  size: number; line: number; frameW: number; frameH: number; imageSize: number; bandH: number; notch: number;
+  name: string; nameSize: number; tabW: number; tabH: number;
+  men: string; menSize: number; textH: number;
+  /** From the right side of the frame to the middle of the men. */
+  strengthAt: number;
+  /** From the left side of the frame to the middle of the rank. */
+  rankAt: number;
+  left: number; right: number;
+}
+
+/** Sizes of all parts of a card. */
+export function cardLayout({ size, tabW, menW, item }: Pick<CardBox, 'size' | 'tabW' | 'menW' | 'item'>): CardLayout {
+  const { w, h, image, tuck } = FRAMES[item.relation];
+  const textH = textHeight(size);
+  const strengthW = Math.max(menW, textH * 1.7);
+  return {
+    size, line: Math.max(1.5, size * 0.05), frameW: size * w, frameH: size * h, imageSize: size * image, bandH: size * 0.74, notch: size * 0.15,
+    name: nameOf(item), nameSize: nameHeight(size), tabW, tabH: tabW > 0 ? nameHeight(size) : 0,
+    men: menText(item), menSize: textH * 1.35, textH, strengthAt: size * (PAD - tuck) + strengthW / 2,
+    rankAt: size * RANK_WIDTH / 2, left: size * (w / 2 + (item.rank > 0 ? RANK_WIDTH + TAIL : LEFT_END)), right: size * (w / 2 - tuck + PAD * 2 + TAIL) + strengthW,
+  };
+}
+
+const nameOf = ({ number }: CardItem): string => (number === null ? '' : `QĐ${number}`);
+const menText = ({ men }: CardItem): string => men?.toLocaleString('vi-VN') ?? '';
+const nameHeight = (size: number): number => Math.max(11.5, size * 0.36);
+const textHeight = (size: number): number => Math.max(8, size * 0.3);
+
+/** Finds a place for every card in the window, above the symbol of its province and stacked upwards. */
+export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: WidthOf): CardBox[] {
+  const lod = lodOf(view.k, bundle.map.zoom);
+  if (lod === 'far') return [];
+  const boxes: CardBox[] = [];
+  for (const [index, items] of scene.cards) {
+    const province = bundle.map.provinces[index];
+    if (!province) continue;
+    const [cx, y] = toScreen(view, province.x, province.y);
+    if (cx < -MARGIN || y < -MARGIN || cx > view.w + MARGIN || y > view.h + 2 * MARGIN) continue;
+    let bottom = y - (scene.raised.has(index) ? symbolRadius(view.k) * 1.1 : 2) - GAP;
+    for (const item of items) {
+      if (item.far && lod !== 'near') continue;
+      const size = sizeOf(item, view.k, lod === 'near');
+      const name = nameOf(item);
+      const scale = {
+        size, item, menW: item.men === null ? textHeight(size) * 0.9 : widthOf(menText(item), textHeight(size) * 1.35),
+        tabW: name ? widthOf(name, nameHeight(size)) + size * 0.36 : 0,
+      };
+      const { left, right, frameH, tabH } = cardLayout(scale);
+      const h = frameH + tabH;
+      const box = { ...scale, corps: item.corps, province: index, x: cx - left, y: bottom - h, w: left + right, h, cx, cy: bottom - frameH / 2 };
+      bottom -= h + GAP;
+      if (box.x > view.w || box.x + box.w < 0 || box.y > view.h || box.y + h < 0) continue;
+      boxes.push(box);
+    }
+  }
+  return boxes;
+}
+
+function sizeOf({ men, relation }: CardItem, k: number, isNear: boolean): number {
+  if (men === null) return isNear ? 32 : 22;
+  if (isNear) return 40;
+  return k < SMALL_BELOW || relation === 'other' ? 24 : 27;
+}
+
+/** The card under a point. Where two almost touch, the one drawn last wins. */
+export function cardAt(boxes: readonly CardBox[], x: number, y: number): CardBox | null {
+  return boxes.findLast((box) => x > box.x - REACH && x < box.x + box.w + REACH && y > box.y - REACH && y < box.y + box.h + REACH) ?? null;
+}

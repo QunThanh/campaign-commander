@@ -1,0 +1,179 @@
+import { expect, test } from 'vitest';
+import { DIFFICULTIES } from '../../src/core/packs/types.ts';
+import { Game } from '../../src/core/game.ts';
+import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
+import { runTurn } from '../../src/core/turn.ts';
+import { breakQuestion, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion } from '../../src/ui/words.ts';
+import { testGame } from '../helpers/world.ts';
+
+test('difficulties are described by the strength in the rules', () => {
+  expect(DIFFICULTIES.map((id) => DIFFICULTY_NAMES[id])).toEqual(['Dễ', 'Vừa', 'Khó', 'Cực khó']);
+  expect([0.9, 1, 1.15, 1.25, 1.31].map(difficultyNote)).toEqual([
+    'Nước máy yếu hơn 10%', 'Nước máy đánh ngang sức', 'Nước máy mạnh hơn 15%', 'Nước máy mạnh hơn 25%', 'Nước máy mạnh hơn 31%',
+  ]);
+});
+
+test('every reason why a saved game does not open has its own sentence', () => {
+  expect(SAVE_PROBLEM_WORDS).toEqual({
+    broken: 'Ván đã lưu bị hỏng nên không mở được.',
+    version: 'Ván đã lưu từ phiên bản khác của game nên không mở được.',
+    packs: 'Ván đã lưu dùng bộ gói khác với hiện tại nên không mở được.',
+    unreadable: 'Không đọc được file ván đã lưu. Có thể một chương trình khác đang giữ file này.',
+  });
+});
+
+const board = () => {
+  const g = testGame({ links: 'home-next next-far home-other', factions: { me: 'home', enemy: 'next far', third: 'other' }, wars: ['me-enemy'] });
+  return { ...g, game: new Game(g.w, g.s, () => Promise.reject(new Error('no turns here'))) };
+};
+
+test('an order is told with its target and the turns it takes', () => {
+  const { game, corps, p, s } = board();
+  const one = corps('me', 'home', 1000);
+  const two = corps('me', 'home', 1000);
+  const words = (order: Order | null, more: Partial<Corps> = {}) => orderWords(game, Object.assign(one, { order, engaged: false }, more));
+  expect(s.corps).toHaveLength(2);
+  expect(words(null)).toBe('Chưa có lệnh');
+  expect(words({ type: 'attack', to: p('next') })).toBe('Tiến công NEXT, tới nơi trong lượt này');
+  expect(words({ type: 'attack', to: p('far') })).toBe('Tiến công FAR, tới nơi sau 2 lượt');
+  expect(words({ type: 'attack', to: p('next') }, { engaged: true })).toBe('Đang giao chiến ở NEXT');
+  expect(words({ type: 'move', to: p('home') }, { at: p('next') })).toBe('Di chuyển tới HOME, tới nơi trong lượt này');
+  expect(words({ type: 'bombard', to: p('next') }, { at: p('home') })).toBe('Bắn phá tường NEXT');
+  expect(words({ type: 'defend' })).toBe('Phòng thủ');
+  expect(words({ type: 'merge', into: two.id })).toBe('Gộp vào quân đoàn 2');
+  expect(words({ type: 'attack', to: p('other') }, { at: p('far'), resting: true })).toBe('Tiến công OTHER, tới nơi sau 4 lượt');
+});
+
+test('a war is asked about with its reason or its price', () => {
+  const { w, s } = board();
+  expect(warQuestion(w, s, 2)).toBe('Tuyên chiến với third? Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm 10 thân thiện.');
+  s.opinions['0-2'] = -60;
+  expect(warQuestion(w, s, 2)).toBe('Tuyên chiến với third? Hai bên đang thù ghét nhau nên đây là cuộc chiến hợp lý.');
+});
+
+test('soldiers have the name of their own era', () => {
+  const { w } = board();
+  w.bundle.units.eras = [{ id: 'old', name: '' }, { id: 'now', name: '' }];
+  w.bundle.units.classes = [{ id: 'foot', name: 'Bộ binh', eras: { old: 'Lính giáo', now: 'Lính súng' } }];
+  expect([0, 1, 9].map((lag) => unitName(w.bundle, { class: 'foot', lag, men: 1 }))).toEqual(['Lính súng', 'Lính giáo', 'Lính giáo']);
+  expect(unitName(w.bundle, { class: 'gone', lag: 0, men: 1 })).toBe('gone');
+});
+
+test('trouble with supplies is told with what it costs', () => {
+  expect(strainWords({ cutOff: true, surrounded: false, loss: 0.04 })).toBe('Bị cô lập: mất khoảng 4% quân mỗi lượt');
+  expect(strainWords({ cutOff: false, surrounded: true, loss: 0.1 })).toBe('Bị bao vây: mất khoảng 10% quân mỗi lượt');
+  expect(strainWords({ cutOff: true, surrounded: true, loss: 0.12 })).toBe('Bị cô lập và bao vây: mất khoảng 12% quân mỗi lượt');
+});
+
+/** 0 me, 1 enemy, 2 third; provinces home, next, far, other. */
+const MINE: [TurnEvent, string][] = [
+  [{ type: 'clash', province: 1, winner: 0, loser: 1, factions: [0, 1], winnerLost: 1100, loserLost: 2000 }, 'Bạn thắng enemy khi chạm trán ở NEXT. Bạn mất 1.100 quân, enemy mất 2.000 quân.'],
+  [{ type: 'clash', province: 1, winner: 1, loser: 0, factions: [1, 0], winnerLost: 5, loserLost: 6 }, 'enemy thắng bạn khi chạm trán ở NEXT. enemy mất 5 quân, bạn mất 6 quân.'],
+  [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: true, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0 }, 'Bạn đánh thắng ở NEXT. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
+  [{ type: 'assault', province: 0, attacker: 1, defender: 0, factions: [1, 0], won: false, attackersLost: 10, defendersLost: 20, wall: 40, joint: 0.05 }, 'enemy đánh HOME nhưng chưa hạ được, có hiệp đồng +5%. Bên đánh mất 10 quân, bên giữ mất 20 quân. Tường còn 40 máu.'],
+  [{ type: 'bombarded', province: 1, by: 0, factions: [0, 1], damage: 15, wall: 85 }, 'Bạn bắn phá tường NEXT: tường mất 15 máu, còn 85.'],
+  [{ type: 'captured', province: 3, by: 0, from: null }, 'Bạn chiếm được OTHER của Nobody.'],
+  [{ type: 'captured', province: 0, by: 1, from: 0 }, 'enemy chiếm được HOME của bạn.'],
+  [{ type: 'occupied', province: 1, by: 0, from: 1 }, 'Bạn tạm chiếm NEXT của enemy.'],
+  [{ type: 'liberated', province: 0, owner: 0, by: 0 }, 'Bạn lấy lại được HOME.'],
+  [{ type: 'liberated', province: 0, owner: 0, by: 2 }, 'third lấy lại HOME cho bạn.'],
+  [{ type: 'chieftainJoined', faction: 1, by: 0, provinces: [1, 2], men: 1500 }, 'enemy quy phục bạn, mang theo 2 tỉnh và 1.500 quân.'],
+  [{ type: 'merged', corps: 99, into: 1, faction: 0, province: 0 }, 'Hai quân đoàn ở HOME đã gộp thành quân đoàn 1.'],
+  [{ type: 'attrition', corps: 1, faction: 0, province: 0, lost: 120, cutOff: true, surrounded: false }, 'Quân đoàn 1 ở HOME bị cô lập, mất 120 quân.'],
+  [{ type: 'destroyed', corps: 99, faction: 0, province: 1 }, 'Một quân đoàn của bạn ở NEXT đã tan rã.'],
+  [{ type: 'wallRepaired', province: 0 }, 'Tường HOME đã sửa xong.'],
+  [{ type: 'orderCancelled', corps: 1, faction: 0, province: 1 }, 'Quân đoàn 1 phải bỏ lệnh ở NEXT.'],
+  [{ type: 'warDeclared', by: 0, on: 1, just: true }, 'Bạn tuyên chiến với enemy.'],
+  [{ type: 'warDeclared', by: 1, on: 0, just: false }, 'enemy tuyên chiến với bạn mà không có lý do chính đáng.'],
+  [{ type: 'allianceEnded', sides: [0, 2], by: null }, 'Liên minh giữa bạn và third đã hết hạn.'],
+  [{ type: 'allianceEnded', sides: [0, 2], by: 2 }, 'third hủy liên minh với bạn.'],
+  [{ type: 'effortEnded', by: 0, on: 2, kind: 'improve' }, 'Bạn đã làm xong việc cải thiện quan hệ với third.'],
+  [{ type: 'effortEnded', by: 2, on: 0, kind: 'provoke' }, 'third đã thôi gây thù với bạn.'],
+  [{ type: 'allied', by: 0, with: 2, accepted: true }, 'Bạn và third đã liên minh.'],
+  [{ type: 'allied', by: 0, with: 2, accepted: false }, 'third từ chối liên minh với bạn.'],
+  [{ type: 'ceasefireOffered', by: 1, to: 0, refused: false }, 'enemy xin ngưng chiến với bạn.'],
+  [{ type: 'ceasefireOffered', by: 0, to: 1, refused: true }, 'enemy từ chối ngưng chiến với bạn.'],
+  [{ type: 'ceasefire', sides: [1, 0] }, 'enemy và bạn đã ngưng chiến.'],
+  [{ type: 'peace', winner: 0, loser: 1, provinces: [1, 2], men: 1000 }, 'Bạn thắng enemy và ký hòa bình, nhận NEXT, FAR và 1.000 quân.'],
+  [{ type: 'peace', winner: 1, loser: 0, provinces: [], men: 0 }, 'enemy thắng bạn và ký hòa bình, không đòi gì.'],
+  [{ type: 'eliminated', faction: 1 }, 'enemy đã mất nước.'],
+  [{ type: 'gameOver', outcome: 'won' }, 'Bạn đã thống nhất đất nước.'],
+];
+
+test.each(MINE)('the player is told about %o', (event, sentence) => {
+  const { game, corps } = board();
+  corps('me', 'home', 1000);
+  expect(eventWords(game, event)).toBe(sentence);
+});
+
+test('what others do among themselves stays unknown, news about countries travels', () => {
+  const { game } = board();
+  const hidden: TurnEvent[] = [
+    { type: 'marched', corps: 1, faction: 0, from: 0, to: 1 },
+    { type: 'clash', province: 2, winner: 1, loser: 2, factions: [1, 2], winnerLost: 1, loserLost: 1 },
+    { type: 'assault', province: 3, attacker: 1, defender: 2, factions: [1, 2], won: true, attackersLost: 1, defendersLost: 1, wall: 0, joint: 0 },
+    { type: 'bombarded', province: 3, by: 1, factions: [1, 2], damage: 5, wall: 50 },
+    { type: 'captured', province: 3, by: 1, from: 2 }, { type: 'occupied', province: 3, by: 1, from: 2 }, { type: 'liberated', province: 3, owner: 2, by: 2 },
+    { type: 'merged', corps: 8, into: 9, faction: 1, province: 1 }, { type: 'attrition', corps: 8, faction: 1, province: 1, lost: 9, cutOff: true, surrounded: false },
+    { type: 'destroyed', corps: 8, faction: 1, province: 1 }, { type: 'wallRepaired', province: 1 }, { type: 'orderCancelled', corps: 8, faction: 1, province: 0 },
+    { type: 'effortEnded', by: 1, on: 2, kind: 'improve' }, { type: 'allied', by: 1, with: 2, accepted: false }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true },
+  ];
+  expect(hidden.map((event) => eventWords(game, event))).toEqual(hidden.map(() => null));
+  const news: TurnEvent[] = [
+    { type: 'warDeclared', by: 1, on: 2, just: true }, { type: 'allied', by: 1, with: 2, accepted: true }, { type: 'allianceEnded', sides: [1, 2], by: 1 }, { type: 'ceasefire', sides: [1, 2] },
+    { type: 'peace', winner: 1, loser: 2, provinces: [3], men: 0 }, { type: 'eliminated', faction: 2 }, { type: 'chieftainJoined', faction: 2, by: 1, provinces: [3], men: 0 },
+  ];
+  expect(news.map((event) => eventWords(game, event))).not.toContain(null);
+});
+
+/** What the player reads after a turn that is really played. */
+const logOf = async ({ w, s }: ReturnType<typeof testGame>) => {
+  const game = new Game(w, s, async (state) => runTurn(w, state));
+  await game.endTurn();
+  return game.events.flatMap((event) => eventWords(game, event) ?? []);
+};
+
+test.each([['lost', 20_000], ['won', 1000]])('a battle on allied land with own corps is told when it is %s', async (_, men) => {
+  const g = testGame({ links: 'home-friend friend-hostile', factions: { me: 'home', ally: 'friend', enemy: 'hostile' }, wars: ['ally-enemy', 'me-enemy'], alliances: ['me-ally'] });
+  g.corps('me', 'friend', 3000);
+  g.corps('enemy', 'hostile', men, { order: { type: 'attack', to: g.p('friend') } });
+  expect(await logOf(g)).toContainEqual(expect.stringMatching(/^enemy đánh (thắng ở )?FRIEND/));
+});
+
+test('fire at a wall is told although the province is lost in the same turn', async () => {
+  const g = testGame({ links: 'home-hostile home-back', factions: { me: 'back home', enemy: 'hostile' }, wars: ['me-enemy'], buildings: { home: ['wall'] } });
+  g.corps('enemy', 'hostile', 20_000, { order: { type: 'attack', to: g.p('home') } });
+  g.corps('enemy', 'hostile', 2000, { class: 'siege', order: { type: 'bombard', to: g.p('home') } });
+  const log = await logOf(g);
+  expect(log).toContain('enemy tạm chiếm HOME của bạn.');
+  expect(log).toContainEqual(expect.stringMatching(/^enemy bắn phá tường HOME/));
+});
+
+test('a saved game that may still open one day is not replaced without a question', () => {
+  expect(replaceQuestion(null)).toBeNull();
+  expect(replaceQuestion({ turn: null, problem: 'broken' })).toBeNull();
+  expect(replaceQuestion({ turn: 7, problem: null })).toBe('Ván đang chơi ở lượt 7 sẽ mất. Bắt đầu ván mới?');
+  expect(replaceQuestion({ turn: null, problem: 'unreadable' })).toBe('Ván đã lưu sẽ mất, dù có thể vẫn còn tốt và chỉ đang bị giữ. Bắt đầu ván mới?');
+  expect(replaceQuestion({ turn: null, problem: 'packs' })).toBe('Ván đã lưu sẽ mất, dù có thể mở lại được nếu trả gói về như cũ. Bắt đầu ván mới?');
+  expect(replaceQuestion({ turn: null, problem: 'version' })).toBe('Ván đã lưu sẽ mất, dù có thể mở lại được bằng đúng phiên bản game đã lưu nó. Bắt đầu ván mới?');
+});
+
+test('how many men a chieftain brings is told only to the lord who gets them', () => {
+  const { game } = board();
+  expect(eventWords(game, { type: 'chieftainJoined', faction: 2, by: 1, provinces: [2, 3], men: 1500 })).toBe('third quy phục enemy, mang theo 2 tỉnh.');
+});
+
+test('friendliness has a name that follows the limits in the rules', () => {
+  const { w, s } = board();
+  const label = (value: number) => { s.opinions['0-2'] = value; return opinionWords(w, s, 2); };
+  expect([-60, -59, 29, 30, 59, 60].map((value) => label(value).label)).toEqual(['Thù ghét', 'Bình thường', 'Bình thường', 'Bạn bè', 'Bạn bè', 'Có thể liên minh']);
+  expect(label(42).value).toBe(42);
+  expect(opinionWords(w, s, 1).label).toBe('Kẻ thù');
+  s.alliances = [{ sides: [0, 2], until: 9 }];
+  expect(opinionWords(w, s, 2).label).toBe('Đồng minh');
+});
+
+test('leaving an alliance is asked about with its price', () => {
+  const { w, s } = board();
+  expect(breakQuestion(w, s, 2)).toBe('Hủy liên minh với third? third sẽ giảm 40 thân thiện với bạn, mọi nước khác giảm 10.');
+});

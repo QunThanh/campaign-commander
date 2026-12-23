@@ -1,0 +1,163 @@
+import { expect, test } from 'vitest';
+import { checkPack, loadBundle } from '../../src/core/packs/bundle.ts';
+import { loadCatalog } from '../../src/core/packs/catalog.ts';
+import { tinyBalance } from '../helpers/tinyBalance.ts';
+import { editJson, memorySource, raster, tinyPacks, type Files } from '../helpers/tinyPacks.ts';
+
+const CAMPAIGN = 'campaigns/thu/campaign.json';
+const MAP = 'maps/ti-hon/map.json';
+
+const BALANCE = 'rules/co-ban/balance.json';
+
+const load = async (files: Files) => {
+  const source = memorySource(files);
+  return loadBundle(source, await loadCatalog(source), 'thu');
+};
+
+test('loads a complete campaign without issues', async () => {
+  const { bundle, issues } = await load(tinyPacks());
+  expect(issues).toEqual([]);
+  expect(bundle?.map.provinces.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd']);
+  expect(bundle?.rasters.map((r) => r.data.length)).toEqual([900, 200, 200]);
+  expect(bundle?.units.buildings).toHaveLength(2);
+});
+
+test('a child pack overrides single keys of its parent', async () => {
+  const { bundle } = await load(tinyPacks());
+  expect(bundle?.balance).toEqual({ ...tinyBalance, jointAttackBonus: [0, 0, 0.2] });
+  expect(bundle?.rulesDirs).toEqual(['rules/ke-thua', 'rules/co-ban']);
+});
+
+test('a child symbols pack looks in its own folder first, then its parent', async () => {
+  let files = editJson(tinyPacks(), 'symbols/kieu-hai/pack.json', (p) => (p.extends = 'kieu-mot'));
+  files = editJson(files, CAMPAIGN, (c) => (c.symbols = 'kieu-hai'));
+  expect((await load(files)).bundle?.symbolsDirs).toEqual(['symbols/kieu-hai', 'symbols/kieu-mot']);
+});
+
+const cases: [string, string, string, (files: Files) => Files][] = [
+  ['no colour for allies', 'style.json', 'allyColor', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (delete s.allyColor))],
+  ['no colour for others', 'style.json', 'neutralColor', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (delete s.neutralColor))],
+  ['a size mark that cannot be drawn', 'style.json', 'sizeMarks[0].mark', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (s.sizeMarks[0].mark = 'XI'))],
+  ['size marks out of order', 'style.json', 'sizeMarks[1].from', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (s.sizeMarks[1].from = 0))],
+  ['size marks that leave out small corps', 'style.json', 'sizeMarks[0].from', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (s.sizeMarks[0].from = 5))],
+  ['a bad colour for enemies', 'style.json', 'enemyColor', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (s.enemyColor = 'red'))],
+  ['unknown map', 'campaign.json', 'map', (f) => editJson(f, CAMPAIGN, (c) => (c.map = 'khong-co'))],
+  ['owner of unknown province', 'campaign.json', 'owners.z', (f) => editJson(f, CAMPAIGN, (c) => (c.owners.z = 'do'))],
+  ['unknown owner', 'campaign.json', 'owners.a', (f) => editJson(f, CAMPAIGN, (c) => (c.owners.a = 'khong-co'))],
+  ['unknown capital', 'campaign.json', 'factions[0].capital', (f) => editJson(f, CAMPAIGN, (c) => (c.factions[0].capital = 'z'))],
+  ['unknown building', 'campaign.json', 'buildings.a[0]', (f) => editJson(f, CAMPAIGN, (c) => (c.buildings.a[0] = 'khong-co'))],
+  ['unknown era', 'campaign.json', 'era', (f) => editJson(f, CAMPAIGN, (c) => (c.era = 'khong-co'))],
+  ['bad colour', 'campaign.json', 'factions[1].color', (f) => editJson(f, CAMPAIGN, (c) => (c.factions[1].color = 'blue'))],
+  ['province without people', 'campaign.json', 'population', (f) => editJson(f, CAMPAIGN, (c) => delete c.population.c)],
+  ['people of an unknown province', 'campaign.json', 'population.z', (f) => editJson(f, CAMPAIGN, (c) => (c.population.z = 10))],
+  ['impossible number of people', 'campaign.json', 'population.a', (f) => editJson(f, CAMPAIGN, (c) => (c.population.a = -5))],
+  ['unknown culture', 'campaign.json', 'factions[1].culture', (f) => editJson(f, CAMPAIGN, (c) => { c.cultures = [{ id: 'xuoi', name: 'Xuôi' }]; c.factions.forEach((f: any) => (f.culture = 'xuoi')); c.provinceCultures = { a: 'xuoi', b: 'xuoi', c: 'xuoi', d: 'xuoi' }; c.factions[1].culture = 'z'; })],
+  ['province without a culture', 'campaign.json', 'provinceCultures', (f) => editJson(f, CAMPAIGN, (c) => { c.cultures = [{ id: 'xuoi', name: 'Xuôi' }]; c.factions.forEach((f: any) => (f.culture = 'xuoi')); c.provinceCultures = { a: 'xuoi', b: 'xuoi', c: 'xuoi', d: 'xuoi' }; delete c.provinceCultures.b; })],
+  ['missing owners', 'campaign.json', 'owners', (f) => editJson(f, CAMPAIGN, (c) => delete c.owners)],
+  ['chieftain name without the province', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: 'Hào trưởng', colors: ['#ccddee'] }))],
+  ['chieftain name with the province twice', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: '{province} {province}', colors: ['#ccddee'] }))],
+  ['no chieftain colours', 'campaign.json', 'chieftains.colors', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: 'Hào trưởng {province}', colors: [] }))],
+  ['missing number', 'balance.json', 'supply.totalMax', (f) => editJson(f, BALANCE, (b) => delete b.supply.totalMax)],
+  ['mistyped number', 'balance.json', 'difficulty.hard.garrison', (f) => editJson(f, BALANCE, (b) => (b.difficulty.hard.garrison = '1500'))],
+  ['negative number', 'balance.json', 'combat.militia', (f) => editJson(f, BALANCE, (b) => (b.combat.militia = -1))],
+  ['chieftains larger than they can be', 'balance.json', 'chieftains', (f) => editJson(f, BALANCE, (b) => (b.chieftains.minProvinces = 9))],
+  ['ranks out of order', 'balance.json', 'ranks[1].wins', (f) => editJson(f, BALANCE, (b) => (b.ranks[1].wins = 2))],
+  ['more ranks than the map can show', 'balance.json', 'ranks', (f) => editJson(f, BALANCE, (b) => b.ranks.push({ name: 'Soái', wins: 30, bonus: 0.2 }))],
+  ['no ranks', 'balance.json', 'ranks', (f) => editJson(f, BALANCE, (b) => delete b.ranks)],
+  ['no starting mix', 'balance.json', 'start.mixes', (f) => editJson(f, BALANCE, (b) => (b.start.mixes = []))],
+  ['attack value of an unknown class', 'balance.json', 'attack.voi', (f) => editJson(f, BALANCE, (b) => (b.attack.voi = 1))],
+  ['class without a defence value', 'balance.json', 'defence', (f) => editJson(f, BALANCE, (b) => { b.defence = {}; })],
+  ['unknown siege class', 'balance.json', 'siegeClass', (f) => editJson(f, BALANCE, (b) => (b.siegeClass = 'voi'))],
+  ['starting mix of an unknown class', 'balance.json', 'start.mixes[0][0].class', (f) => editJson(f, BALANCE, (b) => (b.start.mixes[0][0].class = 'voi'))],
+  ['unknown building role', 'balance.json', 'buildings.wall', (f) => editJson(f, BALANCE, (b) => (b.buildings.wall = 'luy'))],
+  ['unknown buildable', 'balance.json', 'buildable[0]', (f) => editJson(f, BALANCE, (b) => (b.buildable[0] = 'luy'))],
+  ['duplicate px', 'map.json', 'provinces[1].px', (f) => editJson(f, MAP, (m) => (m.provinces[1].px = 1))],
+  ['duplicate province', 'map.json', 'provinces[1].id', (f) => editJson(f, MAP, (m) => (m.provinces[1].id = 'a'))],
+  ['link to unknown province', 'map.json', 'links[0].b', (f) => editJson(f, MAP, (m) => (m.links[0].b = 'z'))],
+  ['raster of the wrong size', 'provinces-0.u16.gz', '', (f) => ({ ...f, 'maps/ti-hon/provinces-0.u16.gz': raster(10, 19, () => 1) })],
+  ['raster that is not gzip', 'provinces-0.u16.gz', '', (f) => ({ ...f, 'maps/ti-hon/provinces-0.u16.gz': new Uint8Array([1, 2, 3]) })],
+  ['zero-sized bounds', 'map.json', 'bounds', (f) => editJson(f, MAP, (m) => (m.bounds = [0, 0, 0, 0]))],
+  ['circular extends', 'pack.json', 'extends', (f) => editJson(f, 'rules/co-ban/pack.json', (p) => (p.extends = 'ke-thua'))],
+  ['broken content file', 'balance.json', '', (f) => ({ ...f, 'rules/ke-thua/balance.json': '{,' })],
+];
+
+test.each(cases)('%s blocks the campaign and points at the place', async (_name, file, path, change) => {
+  const { bundle, issues } = await load(change(tinyPacks()));
+  const errors = issues.filter((issue) => issue.level === 'error');
+  expect(bundle).toBeNull();
+  expect(errors.some((issue) => issue.file.endsWith(file) && issue.path === path && issue.message.length > 0)).toBe(true);
+});
+
+test('every mistake is reported at once', async () => {
+  const { issues } = await load(editJson(tinyPacks(), CAMPAIGN, (c) => { c.owners.z = 'do'; c.era = 'khong-co'; }));
+  expect(issues.map((issue) => issue.path).sort()).toEqual(['era', 'owners.z']);
+});
+
+test('a province missing from the raster is only a warning', async () => {
+  const { bundle, issues } = await load({ ...tinyPacks(), 'maps/ti-hon/provinces-1.u16.gz': raster(10, 20, () => 2) });
+  expect(bundle).not.toBeNull();
+  expect(issues).toMatchObject([{ level: 'warning', path: 'provinces[3].px' }]);
+});
+
+test('raster codes that nothing declares are warnings', async () => {
+  const removed = await load(editJson(editJson(tinyPacks(), MAP, (m) => { m.provinces.splice(2, 1); m.links = []; m.regions = []; }), CAMPAIGN, (c) => { c.regionColors = {}; delete c.population.c; }));
+  expect(removed.bundle).not.toBeNull();
+  expect(removed.issues.map((issue) => [issue.level, issue.path])).toEqual([['warning', 'provinces'], ['warning', 'regions']]);
+  expect(removed.issues[0]?.message).toContain('3');
+});
+
+test('a mistake in a parent pack is reported in the parent file', async () => {
+  let files = editJson(tinyPacks(), 'symbols/kieu-hai/pack.json', (p) => (p.extends = 'kieu-mot'));
+  files = editJson(files, CAMPAIGN, (c) => (c.symbols = 'kieu-hai'));
+  files = editJson(files, 'symbols/kieu-mot/style.json', (s) => (s.sea = 'xanh'));
+  const { ['symbols/kieu-hai/style.json']: _removed, ...withoutStyle } = files;
+  expect((await load(withoutStyle)).issues).toMatchObject([{ file: 'packs/symbols/kieu-mot/style.json', path: 'sea' }]);
+  const partial = { ...files, 'symbols/kieu-hai/style.json': '{"land":"#ffffff"}' };
+  expect((await load(partial)).issues).toMatchObject([{ file: 'packs/symbols/kieu-mot/style.json', path: 'sea' }]);
+});
+
+test('a building may have an image of its own for the era', async () => {
+  const { ['symbols/kieu-mot/buildings/trai.svg']: image, ...files } = tinyPacks();
+  expect((await load({ ...files, 'symbols/kieu-mot/buildings/trai-xua.svg': image! })).issues).toEqual([]);
+});
+
+test('missing and unreadable images are warnings that name the file', async () => {
+  const { ['symbols/kieu-mot/buildings/trai.svg']: _removed, ...files } = tinyPacks();
+  const { bundle, issues } = await load({ ...files, 'symbols/kieu-mot/units/linh-xua.svg': 'not svg' });
+  expect(bundle).not.toBeNull();
+  expect(issues.map((issue) => [issue.level, issue.file]).sort()).toEqual([['warning', 'packs/symbols/kieu-mot/buildings/trai.svg'], ['warning', 'packs/symbols/kieu-mot/units/linh-xua.svg']]);
+});
+
+test('a pack no campaign uses can be checked on its own', async () => {
+  const check = async (files: Files, type: 'maps' | 'rules' | 'units' | 'symbols', id: string) => {
+    const source = memorySource(files);
+    return checkPack(source, await loadCatalog(source), type, id);
+  };
+  expect(await check(tinyPacks(), 'symbols', 'kieu-hai')).toEqual([]);
+  expect(await check({ ...tinyPacks(), 'symbols/kieu-hai/style.json': '{ broken' }, 'symbols', 'kieu-hai')).toMatchObject([{ level: 'error', file: 'packs/symbols/kieu-hai/style.json' }]);
+  expect(await check(editJson(tinyPacks(), MAP, (m) => (m.zoom.max = 'x')), 'maps', 'ti-hon')).toMatchObject([{ path: 'zoom.max' }]);
+});
+
+test('names are normalised to NFC', async () => {
+  const { bundle } = await load(editJson(tinyPacks(), MAP, (m) => (m.provinces[0].name = 'Hoa Lư'.normalize('NFD'))));
+  expect(bundle?.map.provinces[0]?.name).toBe('Hoa Lư'.normalize('NFC'));
+});
+
+test('the name for unowned land comes from the campaign, with a neutral default', async () => {
+  expect((await load(tinyPacks())).bundle?.campaign.unownedName).toBe('Vô chủ');
+  const named = await load(editJson(tinyPacks(), CAMPAIGN, (c) => (c.unownedName = 'Bộ lạc')));
+  expect(named.bundle?.campaign.unownedName).toBe('Bộ lạc');
+});
+
+test('chieftains are optional', async () => {
+  expect((await load(tinyPacks())).bundle?.campaign.chieftains).toBeNull();
+  const chieftains = { name: 'Hào trưởng {province}', colors: ['#ccddee'] };
+  expect((await load(editJson(tinyPacks(), CAMPAIGN, (c) => (c.chieftains = chieftains)))).bundle?.campaign.chieftains).toEqual(chieftains);
+});
+
+test('an unknown campaign returns an error instead of throwing', async () => {
+  const source = memorySource(tinyPacks());
+  const { bundle, issues } = await loadBundle(source, await loadCatalog(source), 'khong-co');
+  expect(bundle).toBeNull();
+  expect(issues).toHaveLength(1);
+});

@@ -1,0 +1,29 @@
+appId: com.campaigncommander.game
+productName: Campaign Commander
+directories:
+  output: release
+# Vite bundles every library into out/, so node_modules is not shipped.
+files:
+  - out/**
+  - package.json
+  - "!node_modules/**"
+# Packs stay ordinary files next to the app instead of inside the archive.
+extraResources:
+  - from: packs
+    to: packs
+    # Rule code is compiled into the app.
+    filter: ["**/*", "!**/*.ts"]
+mac:
+  category: public.app-category.strategy-games
+  identity: "-"
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

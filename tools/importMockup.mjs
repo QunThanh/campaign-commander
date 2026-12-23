@@ -1,0 +1,236 @@
+// Turns the browser mockup in tools/mockup into packs. Usage: npm run import:mockup [-- --force] [-- --out <folder>]
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { encodeRaster, fillRings } from './lib/raster.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const outFlag = process.argv.indexOf('--out');
+const PACKS = outFlag > 0 ? path.resolve(process.argv[outFlag + 1]) : path.join(ROOT, 'packs');
+if (existsSync(path.join(PACKS, 'maps/bac-bo')) && !process.argv.includes('--force')) {
+  console.error('packs/ đã có dữ liệu. Chạy lại sẽ ghi đè các chỉnh sửa bằng tay; nếu chắc chắn, thêm: -- --force');
+  process.exit(1);
+}
+
+// ---------- Read the mockup: plain scripts that share one global scope ----------
+const read = (file) => readFileSync(path.join(ROOT, 'tools/mockup', file), 'utf8');
+const scripts = ['data/map.js', ...['00-core', '01-units', '03-symbols', '05-map-data'].map((name) => `src/js/${name}.js`)];
+const context = vm.createContext({
+  matchMedia: () => ({ matches: false }),
+  localStorage: { getItem: () => null, setItem: () => {} },
+  document: {},
+  Path2D: class { constructor(d) { this.d = d; } },
+});
+/** Drawings of peasants with simple weapons, one per era, built with the mockup's own drawing functions. The sash shows whose they are. */
+const LEVIES = `const SASH = sh('M23.6 33h16.8l.5 5H23.2z', CL);
+const LEVIES = [
+  ['Gậy gỗ', man({ cloth: '#b9a27c', armor: SASH, front: ln('M46 57L46 10', WD, 3.4) })],
+  ['Giáo tre', man({ hat: 'none', cloth: '#b9a27c', armor: SASH, front: ln('M46 57L46 6', '#b7a24a', 2.8) + sh('M44.6 8L46-1l1.4 9z', '#b7a24a') })],
+  ['Câu liêm', man({ hat: 'non', cloth: '#a58a63', armor: SASH, front: ln('M46 57L46 8', WD, 2.8) + ln('M46 10q9-5 10 4', IR, 3) })],
+  ['Đinh ba', man({ hat: 'non', cloth: '#a58a63', armor: SASH, pants: '#4a4038', front: ln('M46 57L46 8', WD, 2.8) + ln('M41 2v7h10V2M46 9V0', IR, 2.4) })],
+  ['Mã tấu', man({ hat: 'non', cloth: '#8c7355', armor: SASH, pants: '#4a4038', front: sh('M44 33L52 10l6-3-1 7-9 20z', '#c5cdd1') })],
+  ['Súng kíp', man({ hat: 'non', cloth: '#6b5a48', armor: SASH, pants: '#4a4038', over: gun(), arm: 'M38 25L45 29' })],
+];`;
+const mock = vm.runInContext(`${scripts.map(read).join('\n;\n')}\n;${LEVIES}\n;({ G, ROWS, ERA, BLD, GL, LORD, RIV, LL, levies: LEVIES })`, context);
+const { G, ROWS, ERA, BLD, GL, LORD, RIV, LL, levies } = mock;
+
+// ---------- Helpers ----------
+const slug = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const round = (n, digits = 1) => Number(n.toFixed(digits));
+const lines = (d) => d.split(/[MZ]+/).filter(Boolean).map((part) => part.split('L').map((pair) => pair.trim().split(' ').map((n) => round(Number(n)))));
+
+const write = (file, content) => {
+  const full = path.join(PACKS, file);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, content);
+};
+/** One line per list item or map entry, so the files stay readable and easy to edit by hand. */
+const layout = (value) => {
+  const entries = Object.entries(value).map(([key, item]) => {
+    const nested = typeof item === 'object' && item !== null && Object.values(item).some((v) => typeof v === 'object');
+    if (!nested) return `  ${JSON.stringify(key)}: ${JSON.stringify(item)}`;
+    const [open, close] = Array.isArray(item) ? '[]' : '{}';
+    const rows = Array.isArray(item) ? item.map((v) => JSON.stringify(v)) : Object.entries(item).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+    return `  ${JSON.stringify(key)}: ${open}\n    ${rows.join(',\n    ')}\n  ${close}`;
+  });
+  return `{\n${entries.join(',\n')}\n}\n`;
+};
+const json = (file, value) => write(file, layout(value));
+const manifest = (type, id, name, more = {}) => json(`${type}/${id}/pack.json`, { id, type, name, format: 1, ...more });
+
+// ---------- Map ----------
+const provinceId = G.prov.map((p) => slug(p.n));
+const outlines = Object.fromEntries(G.prov.map((p, i) => [provinceId[i], lines(p.d)]));
+
+const provinceTile = { layer: 'provinces', file: 'provinces-0.u16.gz', x: 290, y: 52, w: 840, h: 1086, cols: 3360, rows: 4344 };
+const baseTile = { layer: 'base', file: 'base-0.u16.gz', x: -500, y: -150, w: 2150, h: 3300, cols: 4300, rows: 6600 };
+const paint = (tile, shapes) => {
+  const data = new Uint16Array(tile.cols * tile.rows);
+  for (const [rings, value] of shapes) fillRings(data, tile.cols, tile.rows, [tile.x, tile.y, tile.w, tile.h], rings, value);
+  write(`maps/bac-bo/${tile.file}`, encodeRaster(data));
+};
+paint(provinceTile, G.prov.map((p, i) => [outlines[provinceId[i]], i + 1]));
+paint(baseTile, [[lines(G.land), 1], [lines(G.dl), 2], [lines(G.nh), 3], [lines(G.ct), 4]]);
+
+const at = (lon, lat) => { const [x, y] = LL(lon, lat); return { x: round(x), y: round(y) }; };
+const HAND_DRAWN = 5; // rivers drawn by hand at the end of RIV
+const natural = RIV.slice(0, -HAND_DRAWN).map(([shape, width], i) => ({ name: G.riv[i].n ?? '', width, lines: lines(shape.d) }));
+const drawn = RIV.slice(-HAND_DRAWN);
+
+manifest('maps', 'bac-bo', 'Bắc Bộ và Bắc Trung Bộ');
+json('maps/bac-bo/map.json', {
+  unitKm: 0.5545,
+  home: [...LL(105, 21.5), ...LL(107.05, 19.75)].map((n) => round(n)),
+  bounds: [-500, -150, 1650, 3150],
+  zoom: { max: 12, mid: 0.95, near: 3.4 },
+  provinces: G.prov.map((p, i) => ({ id: provinceId[i], name: p.n, modern: p.nay, px: i + 1, x: p.x, y: p.y })),
+  links: G.adj.map(([a, b, border]) => ({ a: provinceId[a], b: provinceId[b], border })),
+  regions: [
+    { id: 'dai-ly', code: 2, name: 'Đại Lý', ...at(103.1, 22.75) },
+    { id: 'nam-han', code: 3, name: 'Nam Hán', ...at(107.6, 22.7) },
+    { id: 'chiem-thanh', code: 4, name: 'Chiêm Thành', ...at(108.1, 14.9) },
+  ],
+  tiles: [baseTile, provinceTile],
+  rivers: [...natural, { name: 'Vẽ tay', width: 1.5, lines: drawn.flatMap(([shape]) => lines(shape.d)) }],
+  mountains: G.mt.map(([x, y, size]) => [x, y, 5 + size]),
+  labels: [
+    { text: 'Chân Lạp', ...at(104.6, 12.6), kind: 'land' },
+    { text: 'Vịnh Bắc Bộ', ...at(107.15, 19.5), kind: 'sea' },
+    { text: 'Biển Đông', ...at(110.6, 14), kind: 'sea', maxZoom: 0.7 },
+  ],
+});
+write('maps/bac-bo/outlines.json', `{\n${Object.entries(outlines).map(([id, rings]) => `  ${JSON.stringify(id)}: ${JSON.stringify(rings)}`).join(',\n')}\n}\n`);
+
+// ---------- Units and rules ----------
+const eraId = ['do-da', 'do-dong', 'do-sat', 'the-ky-10', 'thuoc-sung', 'can-dai'];
+// The mockup's archers are part of the infantry now and its ships are left out until the sea matters.
+const [foot, , fast, engines, , flying] = ROWS.map(([, eras]) => eras);
+const CLASSES = [
+  ['chinh-quy', 'Quân chính quy', foot], ['quan-dan', 'Quân dân', levies], ['co-dong', 'Cơ động', fast], ['cong-pha', 'Công thành', engines], ['tren-khong', 'Trên không', flying],
+];
+const classId = CLASSES.map(([id]) => id);
+manifest('units', 'sau-thoi-ky', 'Sáu thời kỳ');
+json('units/sau-thoi-ky/units.json', {
+  eras: ERA.map((name, i) => ({ id: eraId[i], name })),
+  classes: CLASSES.map(([id, name, eras]) => ({ id, name, eras: Object.fromEntries(eras.flatMap((unit, e) => (unit ? [[eraId[e], unit[0]]] : []))) })),
+});
+/** Buildings whose effect differs from the mockup's. */
+const NOTES = {
+  hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển quân được gấp đôi, ra quân chính quy', ngua: '+20% sức công của kỵ binh, tuyển được nhiều kỵ binh hơn',
+  thap: '+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh',
+};
+json('units/sau-thoi-ky/buildings.json', { buildings: BLD.map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })) });
+
+const PACE = [1, 1, 2, 1, 2];
+manifest('rules', 'co-ban', 'Luật cơ bản');
+const [regular, levy, cavalry, siege, air] = classId;
+const perClass = (values) => Object.fromEntries(classId.map((id, i) => [id, values[i]]));
+// [class, eras behind, share]
+const MIXES = [
+  [[regular, 0, 0.4], [levy, 0, 0.26], [cavalry, 0, 0.14], [siege, 0, 0.2]],
+  [[regular, 0, 0.45], [levy, 0, 0.35], [siege, 0, 0.2]],
+  [[regular, 0, 0.35], [levy, 0, 0.65]],
+  [[regular, 0, 0.45], [levy, 0, 0.4], [cavalry, 0, 0.15]],
+];
+json('rules/co-ban/balance.json', {
+  marchSpeed: perClass(PACE),
+  jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
+  attack: { [regular]: 1.1, [levy]: 0.7, [cavalry]: 1.25, [siege]: 0, [air]: 1.3 },
+  defence: { [regular]: 1.3, [levy]: 0.9, [cavalry]: 0.8, [siege]: 0, [air]: 1 },
+  buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap' },
+  siegeClass: siege, regularClass: regular, levyClass: levy, cavalryClass: cavalry,
+  combat: {
+    eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.35, moatBonus: 0.15, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, retreatMinMen: 400, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, siegeWallFactor: 2, siegeMinMen: 500, bombardDamage: 15, bombardMax: 45, bombardRange: 2, wallRepair: 25,
+  },
+  supply: {
+    cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2, granaryFactor: 0.5,
+    playerSideCap: 9000, computerCap: 6000,
+  },
+  peace: {
+    capitalBase: 10, provinceBase: 2, perBuilding: 1, maxBuildings: 4, menPerPoint: 1000, capitalProgress: 0.5, demandAt: 0.8, normalPriceUpTo: 50,
+    truceTurns: 35, ceasefireMin: 0.05, ceasefireMax: 0.95, ceasefireRetry: 3,
+  },
+  difficulty: {
+    easy: { garrison: 200, chieftainMen: 1000, power: 0.9 }, normal: { garrison: 600, chieftainMen: 1500, power: 1 },
+    hard: { garrison: 1500, chieftainMen: 2500, power: 1.15 }, extreme: { garrison: 2500, chieftainMen: 3500, power: 1.25 },
+  },
+  chieftains: { minProvinces: 2, maxProvinces: 4, share: 0.6 },
+  start: {
+    capitalMen: 5000, otherMen: 3000, playerCorps: 3, largeCorps: 2, smallCorps: 1, largeFrom: 3,
+    mixes: MIXES.map((mix) => mix.map(([id, lag, share]) => ({ class: id, lag, share }))),
+  },
+  raise: {
+    perTurn: 0.01, limit: 0.1, barracksFactor: 2, regrowth: 0.005, maxMen: 3000, cavalryShare: 0.2, stableShare: 0.6, siegeMen: 800, siegeFrom: 1000,
+    baseCorps: 3, provincesPerCorps: 5,
+  },
+  ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
+  buildable: ['thap'],
+  maxAllies: 2,
+  relations: {
+    start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,
+    warTarget: -50, warFriends: -20, warHaters: 15, unjustWar: -10, landTaken: -20,
+    allianceTurns: 35, allianceKept: 10, allianceBroken: -40, allianceBrokenOthers: -10, breakTruce: 5, allianceRetry: 5,
+  },
+  alliance: {
+    base: 0.4, perPoint: 0.01, sameCulture: 0.2, otherCulture: -0.2, commonEnemy: 0.2, warOnFriend: -0.3, alliedWithHated: -0.3, weak: -0.15, weakBelow: 0.5,
+    min: 0.05, max: 0.95,
+  },
+});
+
+// ---------- Symbols ----------
+const INK = '#1b1a18';
+const SYMBOLS = 'symbols/ban-do-tac-chien';
+manifest('symbols', 'ban-do-tac-chien', 'Bản đồ tác chiến');
+json(`${SYMBOLS}/style.json`, {
+  sea: '#d7ebf3', coast: '#8fc3da', land: '#eceae3', unowned: '#f8f7f1', river: '#74b9d8', mountain: '#6b675c', ink: INK, clothColor: '#1261b5', allyColor: '#23823a', enemyColor: '#d0142c', neutralColor: '#c3c8cd',
+  sizeMarks: [{ from: 0, mark: 'II' }, { from: 1000, mark: 'III' }, { from: 3000, mark: 'X' }, { from: 6000, mark: 'XX' }],
+  provinceBorderPx: 0.8, factionBorderPx: 1.7,
+});
+const svg = (viewBox, body, size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${viewBox}">${body}</svg>\n`;
+CLASSES.forEach(([id, , eras]) => eras.forEach((unit, e) => {
+  if (unit) write(`${SYMBOLS}/units/${id}-${eraId[e]}.svg`, svg('-2 -5 70 70', unit[1], 280));
+}));
+
+const framed = (d) => `<rect x="6" y="6" width="88" height="88" rx="14" fill="#fff" stroke="${INK}" stroke-width="5"/><g transform="translate(14 14) scale(3)"><path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>`;
+const box = (r, fill, width) => `<rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" fill="${fill}" stroke="#CLOTH" stroke-width="${width}"/>`;
+const teeth = [-3, -2, -1, 0, 1, 2, 3].map((i) => round(i * 8.8)).map((t) => `M${t} -29.6v-5.6M${t} 29.6v5.6M-29.6 ${t}h-5.6M29.6 ${t}h5.6`).join('');
+const FORT = `${box(40, '#e4e2da', 2.8)}${box(29.6, '#fff', 5.2)}<path d="${teeth}" stroke="#CLOTH" stroke-width="2.8"/><rect x="-6.4" y="23.2" width="12.8" height="12.8" fill="#CLOTH"/>${box(11.2, 'none', 3.2)}`;
+const MOAT = `<path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="${INK}" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+for (const [id] of BLD) {
+  const image = id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(GL[id].d), 200);
+  write(`${SYMBOLS}/buildings/${id}.svg`, image);
+}
+
+// ---------- Campaigns: the same map with two sets of borders ----------
+const factionId = Object.fromEntries(Object.entries(LORD).map(([key, [name]]) => [key, slug(name)]));
+/** Starting buildings, same rule as DEF() in the mockup's 06-rules.js. */
+const startingBuildings = (p, owner, seat) => {
+  if (p.n === 'Hoa Lư') return ['thanh', 'hao', 'trai', 'ren', 'kho', 'ruong', 'ben'];
+  if (seat) return ['thanh', 'trai', 'ruong', 'cho', ...(owner === 'dct' ? ['hao'] : [])];
+  return owner === '-' ? [] : ['ruong'];
+};
+// People per province for the game, not historical figures: 30,000 at the seat of a lord, less by terrain.
+const DELTA = ['Cửu Chân', 'Đại Hoàng', 'Chu Diên', 'Hải Thanh', 'An Biên', 'Quốc Oai', 'Hồng Châu', 'Nam Sách', 'Vũ Ninh', 'Cổ Loa', 'Đằng Châu'];
+const MIDLAND = ['Nông Cống', 'Thọ Xuân', 'Trường Yên', 'Thạch Thành', 'Ba Vì', 'Tam Dương', 'Vũ Nhai', 'Hoan Châu', 'Diễn Châu', 'Phúc Lộc', 'Vân Đồn', 'Hải Đông', 'Đường Lâm'];
+const peopleOf = (p, seat) => (seat ? 30000 : DELTA.includes(p.n) ? 20000 : MIDLAND.includes(p.n) ? 10000 : 5000);
+/** Pale colours that no lord uses. */
+const CHIEFTAINS = { name: 'Hào trưởng {province}', colors: ['#cfe3c0', '#e9d3b4', '#c9dcea', '#ecc6c6', '#d9cfe9', '#e6e2a8', '#bfe0d4', '#dccbb9'] };
+const campaign = (id, name, order, ownerKey, seatKey) => {
+  manifest('campaigns', id, name, { order });
+  const seatOf = (key) => provinceId[G.prov.findIndex((p) => p[ownerKey] === key && p[seatKey])];
+  json(`campaigns/${id}/campaign.json`, {
+    map: 'bac-bo', rules: 'co-ban', units: 'sau-thoi-ky', symbols: 'ban-do-tac-chien', era: 'the-ky-10', defaultFaction: 'dinh-bo-linh', unownedName: 'Đất hoang',
+    factions: Object.entries(LORD).map(([key, [lord, color]]) => ({ id: factionId[key], name: lord, color, capital: seatOf(key), culture: 'mien-xuoi' })),
+    cultures: [{ id: 'mien-xuoi', name: 'Miền xuôi' }, { id: 'mien-nui', name: 'Miền núi' }],
+    provinceCultures: Object.fromEntries(G.prov.map((p, i) => [provinceId[i], peopleOf(p, p[seatKey]) > 5000 ? 'mien-xuoi' : 'mien-nui'])),
+    owners: Object.fromEntries(G.prov.flatMap((p, i) => (p[ownerKey] === '-' ? [] : [[provinceId[i], factionId[p[ownerKey]]]]))),
+    buildings: Object.fromEntries(G.prov.map((p, i) => [provinceId[i], startingBuildings(p, p[ownerKey], p[seatKey])]).filter(([, list]) => list.length > 0)),
+    population: Object.fromEntries(G.prov.map((p, i) => [provinceId[i], peopleOf(p, p[seatKey])])),
+    regionColors: { 'dai-ly': '#d9b0ac', 'nam-han': '#d0d09c', 'chiem-thanh': '#efbdb0' },
+    chieftains: CHIEFTAINS,
+  });
+};
+campaign('loan-12-su-quan-su-chep', 'Loạn 12 sứ quân', 1, 'o2', 's2');
+campaign('loan-12-su-quan', 'Loạn 12 sứ quân (theo lược đồ)', 2, 'o', 's1');
+console.log(`Đã tạo packs/ từ mock-up: ${G.prov.length} tỉnh, ${Object.keys(LORD).length} phe.`);

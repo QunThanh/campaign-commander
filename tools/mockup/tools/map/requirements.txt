@@ -1,0 +1,6 @@
+numpy
+scipy
+opencv-python-headless
+shapely>=2.1
+rasterio
+affine

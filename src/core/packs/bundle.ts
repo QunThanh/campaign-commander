@@ -1,0 +1,507 @@
+import { Checker, type Json, type Place } from './checker.ts';
+import { decodeRaster } from './raster.ts';
+import type { PackSource } from './source.ts';
+import {
+  ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS,
+} from './types.ts';
+import type {
+  Balance, Bundle, Campaign, Catalog, Chieftains, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+} from './types.ts';
+
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Child values win key by key; lists are replaced as a whole. */
+function merge(parent: Json, child: Json): Json {
+  const result: Json = { ...parent };
+  for (const [key, value] of Object.entries(child)) {
+    const base = result[key];
+    result[key] = isObject(base) && isObject(value) ? merge(base, value) : value;
+  }
+  return result;
+}
+
+interface Document { json: Json; check: Checker }
+interface Checked<T> { value: T; check: Checker }
+interface Layer extends Place { json: Json }
+
+/** Finds which file supplied the value at `path`, following the same rules as merge(). Layers are child first. */
+function layerOf(layers: Layer[], path: string): Place | undefined {
+  let current = layers.map((layer) => ({ layer, value: layer.json }));
+  for (const key of path.split(/[.[]/)) {
+    const next: typeof current = [];
+    for (const { layer, value } of current) {
+      if (!Object.hasOwn(value, key)) continue;
+      const child = value[key];
+      if (isObject(child)) {
+        next.push({ layer, value: child });
+        continue;
+      }
+      // A list or plain value hides everything in the packs behind it.
+      if (next.length === 0) return layer;
+      break;
+    }
+    if (next.length === 0) break;
+    current = next;
+  }
+  return current[0]?.layer;
+}
+
+class Loader {
+  readonly source: PackSource;
+  readonly catalog: Catalog;
+  readonly issues: PackIssue[] = [];
+
+  constructor(source: PackSource, catalog: Catalog) {
+    this.source = source;
+    this.catalog = catalog;
+  }
+
+  /** The pack followed by the packs it extends, nearest first. */
+  chain(type: PackType, id: string): PackEntry[] {
+    const chain: PackEntry[] = [];
+    let entry = this.catalog.packs[type].get(id);
+    while (entry) {
+      chain.push(entry);
+      const parentId = entry.manifest.extends;
+      if (!parentId) return chain;
+      const check = new Checker(entry.dir, `${entry.dir}/pack.json`, this.issues);
+      if (chain.some((seen) => seen.manifest.id === parentId)) {
+        check.error('extends', `Các gói kế thừa vòng tròn qua "${parentId}".`);
+        return chain;
+      }
+      entry = this.catalog.packs[type].get(parentId);
+      if (!entry) check.error('extends', `Không có gói "${parentId}" trong packs/${type}.`);
+    }
+    return chain;
+  }
+
+  /** Reads one JSON file through the chain. A child may leave the file out and use its parent's. */
+  async document(chain: PackEntry[], file: string): Promise<Document | null> {
+    const own = chain[0];
+    if (!own) return null;
+    const layers: Layer[] = [];
+    let broken = false;
+    for (const { dir } of chain) {
+      const path = `${dir}/${file}`;
+      const text = await this.source.readText(path);
+      if (text === null) continue;
+      const json = new Checker(dir, path, this.issues).parse(text);
+      if (!json) broken = true;
+      if (json) layers.push({ dir, path, json });
+    }
+    if (broken) return null;
+    const ownPlace: Place = { dir: own.dir, path: `${own.dir}/${file}` };
+    const check = new Checker(own.dir, ownPlace.path, this.issues, (path) => layerOf(layers, path) ?? ownPlace);
+    if (layers.length === 0) {
+      check.error('', 'Không tìm thấy file này.');
+      return null;
+    }
+    return { json: layers.reduceRight<Json>((merged, layer) => merge(merged, layer.json), {}), check };
+  }
+}
+
+function readMap({ json, check }: Document): MapPack {
+  const zoom = check.record(json.zoom, 'zoom');
+  const map: MapPack = {
+    unitKm: check.positive(json.unitKm, 'unitKm'),
+    home: check.box(json.home, 'home'),
+    bounds: check.box(json.bounds, 'bounds'),
+    zoom: { max: check.positive(zoom.max, 'zoom.max'), mid: check.positive(zoom.mid, 'zoom.mid'), near: check.positive(zoom.near, 'zoom.near') },
+    provinces: check.list(json.provinces, 'provinces', (item, path) => {
+      const p = check.record(item, path);
+      return {
+        id: check.id(p.id, `${path}.id`), name: check.text(p.name, `${path}.name`), modern: typeof p.modern === 'string' ? p.modern : '',
+        px: check.integer(p.px, `${path}.px`, 1, 65535), x: check.number(p.x, `${path}.x`), y: check.number(p.y, `${path}.y`),
+      };
+    }),
+    links: check.list(json.links, 'links', (item, path) => {
+      const link = check.record(item, path);
+      return { a: check.text(link.a, `${path}.a`), b: check.text(link.b, `${path}.b`), border: check.list(link.border, `${path}.border`, (v, at) => check.point(v, at)) };
+    }),
+    regions: check.list(json.regions, 'regions', (item, path) => {
+      const region = check.record(item, path);
+      return {
+        id: check.id(region.id, `${path}.id`), code: check.integer(region.code, `${path}.code`, 2, 255), name: check.text(region.name, `${path}.name`),
+        x: check.number(region.x, `${path}.x`), y: check.number(region.y, `${path}.y`),
+      };
+    }),
+    tiles: check.list(json.tiles, 'tiles', (item, path): Tile => {
+      const tile = check.record(item, path);
+      return {
+        layer: check.oneOf(tile.layer, `${path}.layer`, ['provinces', 'base']), file: check.text(tile.file, `${path}.file`),
+        x: check.number(tile.x, `${path}.x`), y: check.number(tile.y, `${path}.y`), w: check.positive(tile.w, `${path}.w`), h: check.positive(tile.h, `${path}.h`),
+        cols: check.integer(tile.cols, `${path}.cols`, 1, 16384), rows: check.integer(tile.rows, `${path}.rows`, 1, 16384),
+      };
+    }),
+    rivers: check.list(json.rivers, 'rivers', (item, path) => {
+      const river = check.record(item, path);
+      return {
+        name: typeof river.name === 'string' ? river.name : '', width: check.positive(river.width, `${path}.width`),
+        lines: check.list(river.lines, `${path}.lines`, (line, at) => check.list(line, at, (v, on) => check.point(v, on))),
+      };
+    }),
+    mountains: check.list(json.mountains, 'mountains', (item, path) => check.triple(item, path)),
+    labels: check.list(json.labels, 'labels', (item, path) => {
+      const label = check.record(item, path);
+      return {
+        text: check.text(label.text, `${path}.text`), x: check.number(label.x, `${path}.x`), y: check.number(label.y, `${path}.y`),
+        kind: check.oneOf(label.kind, `${path}.kind`, ['sea', 'land']),
+        ...(label.maxZoom === undefined ? {} : { maxZoom: check.positive(label.maxZoom, `${path}.maxZoom`) }),
+      };
+    }),
+  };
+
+  check.unique(map.provinces, (p) => p.id, (i) => `provinces[${i}].id`);
+  check.unique(map.provinces, (p) => p.px, (i) => `provinces[${i}].px`);
+  check.unique(map.regions, (r) => r.code, (i) => `regions[${i}].code`);
+  if (map.provinces.length === 0) check.error('provinces', 'Bản đồ cần ít nhất một tỉnh.');
+  const zoomsAreValid = Object.values(map.zoom).every((k) => k > 0);
+  if (zoomsAreValid && (map.zoom.mid > map.zoom.near || map.zoom.near > map.zoom.max)) check.error('zoom', 'Cần theo thứ tự mid ≤ near ≤ max.');
+  const ids = new Set(map.provinces.map((p) => p.id));
+  map.links.forEach((link, i) => {
+    check.known(link.a, ids, `links[${i}].a`, 'tỉnh');
+    check.known(link.b, ids, `links[${i}].b`, 'tỉnh');
+  });
+  return map;
+}
+
+/** Every number used in the rasters of one layer. */
+function codesIn(rasters: Raster[], layer: Tile['layer']): Set<number> {
+  const seen = new Uint8Array(65536);
+  for (const { tile, data } of rasters) {
+    if (tile.layer !== layer) continue;
+    for (let i = 0; i < data.length; i++) seen[data[i] as number] = 1;
+  }
+  const codes = new Set<number>();
+  seen.forEach((used, code) => used && codes.add(code));
+  return codes;
+}
+
+const LISTED_CODES = 8;
+function warnUndeclared(check: Checker, path: string, codes: Set<number>, declared: Set<number>, effect: string): void {
+  const unknown = [...codes].filter((code) => !declared.has(code));
+  if (unknown.length === 0) return;
+  const more = unknown.length > LISTED_CODES ? ` và ${unknown.length - LISTED_CODES} số nữa` : '';
+  check.warn(path, `Ảnh mã có số chưa khai báo: ${unknown.slice(0, LISTED_CODES).join(', ')}${more}. ${effect}`);
+}
+
+async function readRasters(loader: Loader, chain: PackEntry[], map: MapPack, check: Checker): Promise<Raster[]> {
+  const rasters: Raster[] = [];
+  for (const tile of map.tiles) {
+    let dir = chain[0]?.dir ?? '';
+    let bytes: Uint8Array | null = null;
+    for (const entry of chain) {
+      bytes = await loader.source.readBytes(`${entry.dir}/${tile.file}`);
+      dir = entry.dir;
+      if (bytes) break;
+    }
+    const fileCheck = new Checker(dir, `${dir}/${tile.file}`, loader.issues);
+    if (!bytes) {
+      fileCheck.error('', 'Không tìm thấy file này.');
+      continue;
+    }
+    try {
+      rasters.push({ tile, data: await decodeRaster(bytes, tile.cols, tile.rows) });
+    } catch (cause) {
+      fileCheck.error('', cause instanceof RangeError || cause instanceof TypeError ? 'File hỏng, không giải nén được.' : String(cause instanceof Error ? cause.message : cause));
+    }
+  }
+
+  // Only meaningful when every province tile could be read.
+  if (rasters.length === map.tiles.length) {
+    const codes = codesIn(rasters, 'provinces');
+    map.provinces.forEach((province, i) => {
+      if (!codes.has(province.px)) check.warn(`provinces[${i}].px`, `Tỉnh "${province.name}" không có điểm nào trong ảnh mã nên không hiện trên bản đồ.`);
+    });
+    warnUndeclared(check, 'provinces', codes, new Set([0, ...map.provinces.map((p) => p.px)]), 'Phần đất đó hiện như vô chủ và không bấm chọn được.');
+    warnUndeclared(check, 'regions', codesIn(rasters, 'base'), new Set([0, 1, ...map.regions.map((r) => r.code)]), 'Phần đó được tô như đất thường.');
+  }
+  return rasters;
+}
+
+function readOutlines({ json, check }: Document, map: MapPack): Record<string, Point[][]> {
+  const outlines = check.dictionary(json, '', (rings, path) => check.list(rings, path, (ring, at) => check.list(ring, at, (v, on) => check.point(v, on))));
+  for (const province of map.provinces) if (!outlines[province.id]) check.warn(province.id, `Thiếu đường biên của tỉnh "${province.name}".`);
+  return outlines;
+}
+
+/** An object that must hold every one of `keys`, each a number from 0 up, or any number when `signed`. */
+function readNumbers<const Keys extends readonly string[]>(check: Checker, value: unknown, path: string, keys: Keys, signed = false): Numbers<Keys> {
+  const json = check.record(value, path);
+  return Object.fromEntries(keys.map((key) => [key, signed ? check.number(json[key], `${path}.${key}`) : check.amount(json[key], `${path}.${key}`)])) as Numbers<Keys>;
+}
+
+function readRanks(value: unknown, check: Checker): Rank[] {
+  const ranks = check.list(value, 'ranks', (item, path) => {
+    const json = check.record(item, path);
+    return { name: check.text(json.name, `${path}.name`), wins: check.positive(json.wins, `${path}.wins`), bonus: check.amount(json.bonus, `${path}.bonus`) };
+  });
+  if (ranks.length > MAX_RANKS) check.error('ranks', `Bản đồ chỉ có hình cho ${MAX_RANKS} cấp bậc.`);
+  ranks.forEach(({ wins }, i) => {
+    if (i > 0 && wins <= (ranks[i - 1]?.wins ?? 0)) check.error(`ranks[${i}].wins`, 'Số trận thắng phải tăng dần.');
+  });
+  return ranks;
+}
+
+function readBalance({ json, check }: Document): Balance {
+  const power = (field: 'attack' | 'defence') => check.dictionary(json[field], field, (v, path) => check.amount(v, path));
+  const roles = check.record(json.buildings, 'buildings');
+  const difficulty = check.record(json.difficulty, 'difficulty');
+  const start = check.record(json.start, 'start');
+  const balance: Balance = {
+    marchSpeed: check.dictionary(json.marchSpeed, 'marchSpeed', (v, path) => check.positive(v, path)), attack: power('attack'), defence: power('defence'),
+    jointAttackBonus: check.list(json.jointAttackBonus, 'jointAttackBonus', (v, path) => check.number(v, path)),
+    buildings: Object.fromEntries(BUILDING_ROLES.map((role) => [role, check.text(roles[role], `buildings.${role}`)])) as Balance['buildings'],
+    siegeClass: check.text(json.siegeClass, 'siegeClass'), regularClass: check.text(json.regularClass, 'regularClass'), levyClass: check.text(json.levyClass, 'levyClass'), cavalryClass: check.text(json.cavalryClass, 'cavalryClass'),
+    combat: readNumbers(check, json.combat, 'combat', COMBAT_NUMBERS),
+    supply: readNumbers(check, json.supply, 'supply', SUPPLY_NUMBERS),
+    peace: readNumbers(check, json.peace, 'peace', PEACE_NUMBERS),
+    difficulty: Object.fromEntries(DIFFICULTIES.map((level) => [level, readNumbers(check, difficulty[level], `difficulty.${level}`, DIFFICULTY_NUMBERS)])) as Balance['difficulty'],
+    chieftains: readNumbers(check, json.chieftains, 'chieftains', CHIEFTAIN_NUMBERS),
+    start: {
+      ...readNumbers(check, json.start, 'start', START_NUMBERS),
+      mixes: check.list(start.mixes, 'start.mixes', (mix, at) => check.list(mix, at, (item, path) => {
+        const part = check.record(item, path);
+        return { class: check.text(part.class, `${path}.class`), lag: check.integer(part.lag, `${path}.lag`, 0, 99), share: check.positive(part.share, `${path}.share`) };
+      })),
+    },
+    raise: readNumbers(check, json.raise, 'raise', RAISE_NUMBERS),
+    ranks: readRanks(json.ranks, check),
+    buildable: check.list(json.buildable, 'buildable', (v, path) => check.text(v, path)),
+    maxAllies: check.amount(json.maxAllies, 'maxAllies'),
+    relations: readNumbers(check, json.relations, 'relations', RELATION_NUMBERS, true),
+    alliance: readNumbers(check, json.alliance, 'alliance', ALLIANCE_NUMBERS, true),
+  };
+  const { minProvinces, maxProvinces } = balance.chieftains;
+  if (Object.keys(check.record(json.relations, 'relations')).length > 0 && balance.relations.driftTurns < 1) check.error('relations.driftTurns', 'Cần ít nhất 1 lượt.');
+  if (minProvinces > maxProvinces) check.error('chieftains', 'minProvinces không được lớn hơn maxProvinces.');
+  if (Array.isArray(start.mixes) && !balance.start.mixes.some((mix) => mix.length > 0)) check.error('start.mixes', 'Cần ít nhất một đội hình đầu ván.');
+  return balance;
+}
+
+/** Class and building codes in the balance file must exist in the units pack of the same campaign. */
+function checkBalanceCodes({ value: balance, check }: Checked<Balance>, units: UnitsPack): void {
+  const classes = new Set(units.classes.map((unit) => unit.id));
+  const buildings = new Set(units.buildings.map((building) => building.id));
+  for (const field of ['marchSpeed', 'attack', 'defence'] as const) {
+    for (const id of Object.keys(balance[field])) check.known(id, classes, `${field}.${id}`, 'binh chủng');
+    const missing = [...classes].filter((id) => !Object.hasOwn(balance[field], id));
+    if (missing.length > 0) check.error(field, `Thiếu số cho binh chủng: ${missing.join(', ')}.`);
+  }
+  for (const field of ['siegeClass', 'regularClass', 'levyClass', 'cavalryClass'] as const) check.known(balance[field], classes, field, 'binh chủng');
+  balance.start.mixes.forEach((mix, i) => mix.forEach((part, j) => check.known(part.class, classes, `start.mixes[${i}][${j}].class`, 'binh chủng')));
+  for (const role of BUILDING_ROLES) check.known(balance.buildings[role], buildings, `buildings.${role}`, 'công trình');
+  balance.buildable.forEach((id, i) => check.known(id, buildings, `buildable[${i}]`, 'công trình'));
+}
+
+function readUnits(units: Document, buildings: Document): UnitsPack {
+  const { json, check } = units;
+  const pack: UnitsPack = {
+    eras: check.list(json.eras, 'eras', (item, path) => {
+      const era = check.record(item, path);
+      return { id: check.id(era.id, `${path}.id`), name: check.text(era.name, `${path}.name`) };
+    }),
+    classes: check.list(json.classes, 'classes', (item, path) => {
+      const unit = check.record(item, path);
+      return { id: check.id(unit.id, `${path}.id`), name: check.text(unit.name, `${path}.name`), eras: check.dictionary(unit.eras, `${path}.eras`, (v, at) => check.text(v, at)) };
+    }),
+    buildings: buildings.check.list(buildings.json.buildings, 'buildings', (item, path) => {
+      const building = buildings.check.record(item, path);
+      return {
+        id: buildings.check.id(building.id, `${path}.id`), name: buildings.check.text(building.name, `${path}.name`), note: typeof building.note === 'string' ? building.note : '',
+        showAt: buildings.check.oneOf(building.showAt, `${path}.showAt`, ['mid', 'near']),
+      };
+    }),
+  };
+  check.unique(pack.eras, (e) => e.id, (i) => `eras[${i}].id`);
+  check.unique(pack.classes, (c) => c.id, (i) => `classes[${i}].id`);
+  buildings.check.unique(pack.buildings, (b) => b.id, (i) => `buildings[${i}].id`);
+  const eras = new Set(pack.eras.map((era) => era.id));
+  pack.classes.forEach((unit, i) => Object.keys(unit.eras).forEach((era) => check.known(era, eras, `classes[${i}].eras.${era}`, 'thời kỳ')));
+  return pack;
+}
+
+const SIZE_MARK = /^(I{1,4}|X{1,4})$/;
+function readSizeMarks(value: unknown, check: Checker): SizeMark[] {
+  const marks = check.list(value, 'sizeMarks', (item, path) => {
+    const json = check.record(item, path);
+    const mark = check.text(json.mark, `${path}.mark`);
+    if (mark && !SIZE_MARK.test(mark)) check.error(`${path}.mark`, 'Dấu cấp quân chỉ gồm 1 tới 4 chữ I, hoặc 1 tới 4 chữ X.');
+    return { from: check.amount(json.from, `${path}.from`), mark };
+  });
+  if (Array.isArray(value) && marks[0]?.from !== 0) check.error('sizeMarks[0].from', 'Dấu đầu tiên phải tính từ 0 quân.');
+  marks.forEach(({ from }, i) => {
+    if (i > 0 && from <= (marks[i - 1]?.from ?? 0)) check.error(`sizeMarks[${i}].from`, 'Số quân phải tăng dần.');
+  });
+  return marks;
+}
+
+const readStyle = ({ json, check }: Document): SymbolStyle => ({
+  sea: check.color(json.sea, 'sea'), coast: check.color(json.coast, 'coast'), land: check.color(json.land, 'land'), unowned: check.color(json.unowned, 'unowned'),
+  river: check.color(json.river, 'river'), mountain: check.color(json.mountain, 'mountain'), ink: check.color(json.ink, 'ink'), clothColor: check.color(json.clothColor, 'clothColor'),
+  allyColor: check.color(json.allyColor, 'allyColor'), enemyColor: check.color(json.enemyColor, 'enemyColor'),
+  neutralColor: check.color(json.neutralColor, 'neutralColor'), sizeMarks: readSizeMarks(json.sizeMarks, check),
+  provinceBorderPx: check.positive(json.provinceBorderPx, 'provinceBorderPx'), factionBorderPx: check.positive(json.factionBorderPx, 'factionBorderPx'),
+});
+
+function readChieftains(value: unknown, check: Checker): Chieftains | null {
+  if (value === undefined) return null;
+  const json = check.record(value, 'chieftains');
+  const name = check.text(json.name, 'chieftains.name');
+  if (name && name.split('{province}').length !== 2) check.error('chieftains.name', 'Tên phải chứa đúng một chỗ "{province}", game thay bằng tên tỉnh có thành.');
+  const colors = check.list(json.colors, 'chieftains.colors', (v, path) => check.color(v, path));
+  if (Array.isArray(json.colors) && colors.length === 0) check.error('chieftains.colors', 'Cần ít nhất một màu.');
+  return { name, colors };
+}
+
+const MAX_PEOPLE = 1e9;
+function readCampaign({ json, check }: Document): Campaign {
+  const campaign: Campaign = {
+    map: check.text(json.map, 'map'), rules: check.text(json.rules, 'rules'), units: check.text(json.units, 'units'), symbols: check.text(json.symbols, 'symbols'),
+    era: check.text(json.era, 'era'), defaultFaction: check.text(json.defaultFaction, 'defaultFaction'),
+    factions: check.list(json.factions, 'factions', (item, path) => {
+      const faction = check.record(item, path);
+      return { id: check.id(faction.id, `${path}.id`), name: check.text(faction.name, `${path}.name`), color: check.color(faction.color, `${path}.color`), capital: check.text(faction.capital, `${path}.capital`), culture: json.cultures === undefined ? '' : check.text(faction.culture, `${path}.culture`) };
+    }),
+    owners: check.dictionary(json.owners, 'owners', (v, path) => check.text(v, path)),
+    buildings: check.dictionary(json.buildings, 'buildings', (v, path) => check.list(v, path, (item, at) => check.text(item, at))),
+    population: check.dictionary(json.population, 'population', (v, path) => check.integer(v, path, 0, MAX_PEOPLE)),
+    cultures: json.cultures === undefined ? [] : check.list(json.cultures, 'cultures', (item, path) => {
+      const culture = check.record(item, path);
+      return { id: check.id(culture.id, `${path}.id`), name: check.text(culture.name, `${path}.name`) };
+    }),
+    provinceCultures: json.cultures === undefined ? {} : check.dictionary(json.provinceCultures, 'provinceCultures', (v, path) => check.text(v, path)),
+    regionColors: check.dictionary(json.regionColors, 'regionColors', (v, path) => check.color(v, path)),
+    unownedName: json.unownedName === undefined ? 'Vô chủ' : check.text(json.unownedName, 'unownedName'),
+    chieftains: readChieftains(json.chieftains, check),
+  };
+  check.unique(campaign.factions, (f) => f.id, (i) => `factions[${i}].id`);
+  const factions = new Set(campaign.factions.map((f) => f.id));
+  check.known(campaign.defaultFaction, factions, 'defaultFaction', 'phe');
+  if (json.cultures !== undefined) {
+    const cultures = new Set(campaign.cultures.map((culture) => culture.id));
+    campaign.factions.forEach((faction, i) => check.known(faction.culture, cultures, `factions[${i}].culture`, 'văn hóa'));
+    for (const [province, culture] of Object.entries(campaign.provinceCultures)) check.known(culture, cultures, `provinceCultures.${province}`, 'văn hóa');
+  }
+  for (const [province, owner] of Object.entries(campaign.owners)) check.known(owner, factions, `owners.${province}`, 'phe');
+  return campaign;
+}
+
+/** References from the campaign into the map and units packs. */
+function checkReferences(campaign: Campaign, map: MapPack | null, units: UnitsPack | null, check: Checker): void {
+  if (map) {
+    const provinces = new Set(map.provinces.map((p) => p.id));
+    campaign.factions.forEach((faction, i) => check.known(faction.capital, provinces, `factions[${i}].capital`, 'tỉnh'));
+    for (const id of Object.keys(campaign.owners)) check.known(id, provinces, `owners.${id}`, 'tỉnh');
+    for (const id of Object.keys(campaign.buildings)) check.known(id, provinces, `buildings.${id}`, 'tỉnh');
+    for (const id of Object.keys(campaign.population)) check.known(id, provinces, `population.${id}`, 'tỉnh');
+    for (const id of Object.keys(campaign.provinceCultures)) check.known(id, provinces, `provinceCultures.${id}`, 'tỉnh');
+    const without = campaign.cultures.length > 0 ? [...provinces].filter((id) => !Object.hasOwn(campaign.provinceCultures, id)) : [];
+    if (without.length > 0) check.error('provinceCultures', `Thiếu văn hóa của ${without.length} tỉnh: ${without.slice(0, LISTED_CODES).join(', ')}.`);
+    const empty = [...provinces].filter((id) => !Object.hasOwn(campaign.population, id));
+    if (empty.length > 0) check.error('population', `Thiếu số dân của ${empty.length} tỉnh: ${empty.slice(0, LISTED_CODES).join(', ')}.`);
+  }
+  if (units) {
+    const buildings = new Set(units.buildings.map((b) => b.id));
+    for (const [id, list] of Object.entries(campaign.buildings)) list.forEach((building, i) => check.known(building, buildings, `buildings.${id}[${i}]`, 'công trình'));
+    check.known(campaign.era, new Set(units.eras.map((era) => era.id)), 'era', 'thời kỳ');
+  }
+}
+
+/** Images are optional: the map draws a "?" instead, so problems are only warnings. */
+/** A building may have an image for the era of the campaign, which goes before the one for all eras. */
+async function checkImages(loader: Loader, chain: PackEntry[], units: UnitsPack, era: string): Promise<void> {
+  const names = [
+    ...units.buildings.map(({ id }) => `buildings/${id}`),
+    ...units.classes.flatMap((unit) => Object.keys(unit.eras).map((era) => `units/${unit.id}-${era}`)),
+  ];
+  await Promise.all(names.map(async (name) => {
+    const files = name.startsWith('buildings/') ? [`${name}-${era}`, name] : [name];
+    for (const [dir, file] of chain.flatMap((entry) => files.map((one) => [entry.dir, one] as const))) {
+      const path = `${dir}/${file}.svg`;
+      const svg = await loader.source.readText(path);
+      if (svg === null) continue;
+      const check = new Checker(dir, path, loader.issues);
+      const tag = /<svg\b[^>]*>/i.exec(svg)?.[0];
+      if (!tag) return check.warn('', 'File này không phải ảnh SVG. Bản đồ sẽ vẽ dấu "?" thay thế.');
+      const hasSize = /\sviewBox\s*=/i.test(tag) || (/\swidth\s*=/i.test(tag) && /\sheight\s*=/i.test(tag));
+      if (!hasSize) check.warn('', 'Thẻ <svg> cần có viewBox, nếu không hình có thể bị cắt hoặc quá nhỏ.');
+      return;
+    }
+    const dir = chain[0]?.dir;
+    if (dir) new Checker(dir, `${dir}/${name}.svg`, loader.issues).warn('', 'Thiếu ảnh này. Bản đồ sẽ vẽ dấu "?" thay thế.');
+  }));
+}
+
+async function readMapFiles(loader: Loader, chain: PackEntry[]) {
+  const mapDocument = await loader.document(chain, 'map.json');
+  const map = mapDocument ? readMap(mapDocument) : null;
+  const rasters = map && mapDocument ? await readRasters(loader, chain, map, mapDocument.check) : [];
+  const outlinesDocument = await loader.document(chain, 'outlines.json');
+  const outlines = map && outlinesDocument ? readOutlines(outlinesDocument, map) : null;
+  return { map, rasters, outlines };
+}
+
+async function readBalanceFile(loader: Loader, chain: PackEntry[]): Promise<Checked<Balance> | null> {
+  const file = await loader.document(chain, 'balance.json');
+  return file ? { value: readBalance(file), check: file.check } : null;
+}
+
+async function readUnitsFiles(loader: Loader, chain: PackEntry[]): Promise<UnitsPack | null> {
+  const units = await loader.document(chain, 'units.json');
+  const buildings = await loader.document(chain, 'buildings.json');
+  return units && buildings ? readUnits(units, buildings) : null;
+}
+
+async function readStyleFile(loader: Loader, chain: PackEntry[]): Promise<SymbolStyle | null> {
+  const document = await loader.document(chain, 'style.json');
+  return document ? readStyle(document) : null;
+}
+
+const READERS = { maps: readMapFiles, rules: readBalanceFile, units: readUnitsFiles, symbols: readStyleFile };
+
+/** Checks one pack on its own, for packs that no campaign uses yet. */
+export async function checkPack(source: PackSource, catalog: Catalog, type: keyof typeof READERS, id: string): Promise<PackIssue[]> {
+  const loader = new Loader(source, catalog);
+  await READERS[type](loader, loader.chain(type, id));
+  return loader.issues;
+}
+
+/** Reads one campaign and all packs it uses. `bundle` is null when any error was found. */
+export async function loadBundle(source: PackSource, catalog: Catalog, campaignId: string): Promise<{ bundle: Bundle | null; issues: PackIssue[] }> {
+  const loader = new Loader(source, catalog);
+  const { issues } = loader;
+  const fail = () => ({ bundle: null, issues });
+
+  const entry = catalog.packs.campaigns.get(campaignId);
+  if (!entry) {
+    new Checker(campaignId, 'campaigns', issues).error('', `Không có chiến dịch "${campaignId}".`);
+    return fail();
+  }
+  const campaignDocument = await loader.document(loader.chain('campaigns', campaignId), 'campaign.json');
+  if (!campaignDocument) return fail();
+  const campaign = readCampaign(campaignDocument);
+
+  const chainOf = (type: PackType, field: 'map' | 'rules' | 'units' | 'symbols'): PackEntry[] => {
+    const chain = loader.chain(type, campaign[field]);
+    if (campaign[field] && chain.length === 0) campaignDocument.check.error(field, `Không có gói "${campaign[field]}" dùng được trong packs/${type}.`);
+    return chain;
+  };
+  const mapChain = chainOf('maps', 'map');
+  const rulesChain = chainOf('rules', 'rules');
+  const unitsChain = chainOf('units', 'units');
+  const symbolsChain = chainOf('symbols', 'symbols');
+
+  const { map, rasters, outlines } = await readMapFiles(loader, mapChain);
+  const balance = await readBalanceFile(loader, rulesChain);
+  const units = await readUnitsFiles(loader, unitsChain);
+  const style = await readStyleFile(loader, symbolsChain);
+  if (units) await checkImages(loader, symbolsChain, units, campaign.era);
+  if (balance && units) checkBalanceCodes(balance, units);
+  checkReferences(campaign, map, units, campaignDocument.check);
+
+  if (issues.some((issue) => issue.level === 'error')) return fail();
+  const dirs = (chain: PackEntry[]) => chain.map((pack) => pack.dir);
+  if (!map || !outlines || !balance || !units || !style) return fail();
+  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
+}

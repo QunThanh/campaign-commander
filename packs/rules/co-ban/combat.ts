@@ -1,0 +1,106 @@
+import { friendly } from '../../../src/core/diplomacy.ts';
+import { experienceOf } from '../../../src/core/experience.ts';
+import { routeOf } from '../../../src/core/march.ts';
+import type { Rules, World } from '../../../src/core/rules.ts';
+import { corpsAt, holderOf, menOf, type Corps, type GameState, type Unit } from '../../../src/core/state.ts';
+
+// Shares of men, all from the mockup's resolve() and clash().
+const WINNER_LOSES = 0.35;
+const BEATEN_DEFENDER_KEEPS = 0.5;
+const REPULSED_LOSES = 0.25;
+const REPULSED_LOSES_MAX = 0.6;
+const HOLDER_LOSES = 0.25;
+const HOLDER_LOSES_MAX = 0.4;
+const CLASH_WINNER_LOSES = 0.3;
+const CLASH_LOSER_KEEPS = 0.4;
+/** Walls that fall in one assault take less damage than walls that are battered turn after turn. */
+const WALL_DAMAGE_WHEN_WON = 0.6;
+
+/** Men of a unit, counted lower for every era it is behind. */
+const strength = (w: World, unit: Unit): number => unit.men * (1 - w.bundle.balance.combat.eraLagPenalty * unit.lag);
+
+/** The difficulty makes every country of the computer stronger or weaker, allies too. The player's numbers never change. */
+const level = (w: World, s: GameState, faction: number): number => (faction === s.player ? 1 : w.bundle.balance.difficulty[s.difficulty].power);
+
+/** The province a corps attacks from: its own when next to the target, else the last one on its way. */
+function lastStop(w: World, s: GameState, corps: Corps, province: number): number {
+  if (corps.at === province || w.graph.neighbours[corps.at]?.includes(province)) return corps.at;
+  return routeOf(w, s, corps, province)?.at(-2) ?? corps.at;
+}
+
+function corpsAttack(w: World, s: GameState, corps: Corps, province: number): number {
+  const { attack, cavalryClass, buildings, combat: numbers } = w.bundle.balance;
+  const cavalry = s.buildings[corps.at]?.includes(buildings.stable) ? 1 + numbers.stableBonus : 1;
+  const factor = (unit: Unit) => (attack[unit.class] ?? 1) * (unit.class === cavalryClass ? cavalry : 1);
+  return corps.units.reduce((sum, unit) => sum + strength(w, unit) * factor(unit), 0) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps);
+}
+
+function corpsDefence(w: World, s: GameState, corps: Corps): number {
+  const { defence, combat: numbers } = w.bundle.balance;
+  const stances = { defend: numbers.defendStance, merge: numbers.defendStance, attack: numbers.attackStance, move: 1, bombard: 1 };
+  const power = corps.units.reduce((sum, unit) => sum + strength(w, unit) * (defence[unit.class] ?? 1), 0);
+  return power * (corps.order ? stances[corps.order.type] : 1) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps);
+}
+
+/** Men who hold a province besides the corps. */
+function militia(w: World, s: GameState, province: number): number {
+  const holder = holderOf(s, province);
+  if (holder === 0) return s.garrison[province] ?? 0;
+  const numbers = w.bundle.balance.combat;
+  return (s.factions[holder - 1]?.capital === province ? numbers.capitalMilitia : numbers.militia) * level(w, s, holder - 1);
+}
+
+const combat: Rules['combat'] = {
+  attackPower: (w, s, attackers, province) =>
+    attackers.reduce((sum, corps) => sum + corpsAttack(w, s, corps, province), 0) * (1 + combat.jointBonus(w, s, attackers, province)),
+
+  defencePower(w, s, province) {
+    const holder = holderOf(s, province);
+    const guards = holder > 0 ? corpsAt(s, province).filter((corps) => friendly(s, corps.faction, holder - 1)) : [];
+    return (militia(w, s, province) + combat.fieldPower(w, s, guards)) * combat.fortification(w, s, province);
+  },
+
+  fieldPower: (w, s, corps) => corps.reduce((sum, one) => sum + corpsDefence(w, s, one), 0),
+
+  hasSiege(w, corps) {
+    const { siegeClass, combat: numbers } = w.bundle.balance;
+    return corps.units.reduce((sum, unit) => (unit.class === siegeClass ? sum + unit.men : sum), 0) >= numbers.siegeMinMen;
+  },
+
+  fortification(w, s, province) {
+    const { buildings, combat: numbers } = w.bundle.balance;
+    const has = (building: string) => s.buildings[province]?.includes(building) ?? false;
+    return 1 + (numbers.wallBonus * (s.wall[province] ?? 0)) / 100 + (has(buildings.moat) ? numbers.moatBonus : 0) + (has(buildings.tower) ? numbers.towerBonus : 0);
+  },
+
+  jointBonus(w, s, attackers, province) {
+    const { jointAttackBonus, combat: numbers } = w.bundle.balance;
+    const directions = new Set(attackers.filter((corps) => menOf(corps) >= numbers.jointMinMen).map((corps) => lastStop(w, s, corps, province))).size;
+    return jointAttackBonus[Math.min(directions, jointAttackBonus.length - 1)] ?? 0;
+  },
+
+  wallDamage(w, attackers, won) {
+    const { combat: numbers } = w.bundle.balance;
+    const share = (corps: Corps) => corps.units.reduce((sum, unit) => sum + strength(w, unit) * numbers.wallDamagePerMan, 0);
+    const plain = attackers.reduce((sum, corps) => sum + share(corps), 0);
+    const withEngines = attackers.reduce((sum, corps) => sum + share(corps) * (combat.hasSiege(w, corps) ? numbers.siegeWallFactor : 1), 0);
+    // Engines multiply what their own corps does to the wall, on top of the usual limits.
+    return Math.max(numbers.wallDamageMin, Math.min(numbers.wallDamageMax, plain)) * (plain > 0 ? withEngines / plain : 1) * (won ? WALL_DAMAGE_WHEN_WON : 1);
+  },
+
+  bombardment(w, corps) {
+    const { bombardDamage, bombardMax } = w.bundle.balance.combat;
+    return Math.min(bombardMax, corps.filter((one) => combat.hasSiege(w, one)).length * bombardDamage);
+  },
+
+  assaultLosses(_w, ratio, won) {
+    if (won) return { attackers: 1 - WINNER_LOSES * ratio, defenders: BEATEN_DEFENDER_KEEPS };
+    return {
+      attackers: 1 - Math.min(REPULSED_LOSES_MAX, REPULSED_LOSES / Math.max(0.1, ratio)),
+      defenders: 1 - Math.min(HOLDER_LOSES_MAX, HOLDER_LOSES * ratio),
+    };
+  },
+
+  clashLosses: (_w, ratio) => ({ winner: 1 - CLASH_WINNER_LOSES * ratio, loser: CLASH_LOSER_KEEPS }),
+};
+export default combat;

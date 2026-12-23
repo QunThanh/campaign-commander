@@ -1,0 +1,9 @@
+node_modules/
+out/
+release/
+test-results/
+packs-stress/
+.superpowers/
+.DS_Store
+.github/modernize/
+/docs/

@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadCatalog } from '../core/packs/catalog.ts';
+import type { Catalog, Difficulty, PackIssue } from '../core/packs/types.ts';
+import type { World } from '../core/rules.ts';
+import { startGame } from '../core/setup.ts';
+import type { GameState } from '../core/state.ts';
+import { newSeed, packSource } from './bridge.ts';
+import { CampaignMenu, type CampaignEntry } from './CampaignMenu.tsx';
+import { GameScreen } from './GameScreen.tsx';
+import { loadWorld } from './loadWorld.ts';
+import { readSaved, type SavedNote } from './savedGames.ts';
+import { SetupScreen } from './SetupScreen.tsx';
+
+type Screen =
+  | { kind: 'menu' }
+  /** `saved` is the game that starting a new one would replace. */
+  | { kind: 'setup'; world: World; saved: SavedNote | null }
+  /** A new key per opening: a map canvas cannot be used again after its screen closed. */
+  | { kind: 'game'; world: World; start: GameState; key: number };
+
+/** What the menu says about the saved game of a campaign. */
+async function noteOf(world: World): Promise<SavedNote | null> {
+  const saved = await readSaved(world);
+  return saved && { turn: saved.state?.turn ?? null, problem: saved.problem };
+}
+
+export function App() {
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [campaigns, setCampaigns] = useState<CampaignEntry[] | null>(null);
+  const [screen, setScreen] = useState<Screen>({ kind: 'menu' });
+  const [isOpening, setIsOpening] = useState(false);
+  // State updates arrive too late to stop the second click of a double click.
+  const openingRef = useRef(false);
+  const openCountRef = useRef(0);
+
+  const update = useCallback((id: string, change: Partial<CampaignEntry>) => {
+    setCampaigns((entries) => (entries ?? []).map((entry) => (entry.id === id ? { ...entry, ...change } : entry)));
+  }, []);
+
+  /** Loads a campaign again, because its files may have changed since the menu was shown. */
+  const withWorld = useCallback(async (id: string, run: (world: World) => Promise<void>) => {
+    if (!catalog || openingRef.current) return;
+    openingRef.current = true;
+    setIsOpening(true);
+    try {
+      const { world, issues } = await loadWorld(packSource, catalog, id);
+      update(id, { issues });
+      if (world) await run(world);
+    } finally {
+      openingRef.current = false;
+      setIsOpening(false);
+    }
+  }, [catalog, update]);
+
+  const play = useCallback((world: World, start: GameState) => setScreen({ kind: 'game', world, start, key: ++openCountRef.current }), []);
+
+  const onNew = useCallback((id: string) => withWorld(id, async (world) => {
+    setScreen({ kind: 'setup', world, saved: await noteOf(world) });
+  }), [withWorld]);
+
+  const onContinue = useCallback((id: string) => withWorld(id, async (world) => {
+    const saved = await readSaved(world);
+    if (saved?.state) return play(world, saved.state);
+    update(id, { saved: saved && { turn: null, problem: saved.problem } });
+  }), [play, update, withWorld]);
+
+  const onStart = useCallback((world: World, player: string, difficulty: Difficulty) => {
+    play(world, startGame(world, { player, difficulty, seed: newSeed() }));
+  }, [play]);
+
+  const onExit = useCallback(async (world: World) => {
+    update(world.bundle.manifest.id, { saved: await noteOf(world) });
+    setScreen({ kind: 'menu' });
+  }, [update]);
+
+  const onCancel = useCallback(() => setScreen({ kind: 'menu' }), []);
+
+  useEffect(() => {
+    const check = async (found: Catalog, id: string): Promise<{ issues: PackIssue[]; saved: SavedNote | null }> => {
+      const { world, issues } = await loadWorld(packSource, found, id);
+      return { issues, saved: world && (await noteOf(world)) };
+    };
+    const checkAll = async () => {
+      const found = await loadCatalog(packSource);
+      const entries: CampaignEntry[] = [];
+      // One at a time: decoded maps are large and only a few lines about each are kept.
+      for (const [id, { manifest }] of found.packs.campaigns) entries.push({ id, name: manifest.name, ...(await check(found, id)) });
+      setCatalog(found);
+      setCampaigns(entries);
+    };
+    void checkAll();
+  }, []);
+
+  if (screen.kind === 'game') return <GameScreen key={screen.key} world={screen.world} start={screen.start} onExit={onExit} />;
+  if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} onStart={onStart} onCancel={onCancel} />;
+  return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} />;
+}

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mock-up loạn 12 sứ quân</title>
+<meta name="claude:search" content="Bản thử game chiến lược theo lượt về loạn 12 sứ quân ở Việt Nam thế kỷ X, cùng thể loại grand strategy như Age of History. Người chơi liên minh, tuyên chiến, chọn quân đoàn rồi ra lệnh tiến công, di chuyển, phòng thủ, gộp hoặc tách, máy tự vẽ mũi tên và biến biên giới tỉnh thành ký hiệu phòng thủ. Có bộ ký hiệu công sự, lính, pháo, ngựa, máy bay và nút so với Việt Nam ngày nay.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Saira+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="src/css/style.css">
+</head><body>
+<header><h1>Loạn 12 sứ quân</h1>
+<nav class="row" id="tabs"><button data-v="ban-do">Bản đồ</button><button data-v="tran-dia">Trận địa</button><button data-v="ky-hieu">Bộ ký hiệu</button></nav>
+<div class="row" id="eras" role="group" aria-label="Thời kỳ quân lính"></div></header>
+<main>
+<section class="view" id="ban-do">
+ <div class="stage"><canvas id="cMap" aria-label="Bản đồ các sứ quân"></canvas>
+  <div class="tools" id="tMap" aria-live="polite"></div><div class="lod" id="lod"></div>
+  <div class="zoom"><button id="cmp" aria-pressed="false">So với ngày nay</button><button id="zAll">Cả nước</button><button id="zDelta">Đồng bằng</button><button id="zIn">Vào tỉnh</button><button id="zm" aria-label="Thu nhỏ">−</button><button id="zp" aria-label="Phóng to">+</button></div></div>
+ <aside><div class="row" id="mode"><button data-m="play">Chơi</button><button data-m="hist">Diễn biến 966–968</button></div>
+  <div id="pGame"><h2 id="gT0"></h2><p id="gWar" style="margin:6px 0 10px"></p><button id="end" class="go">Hết lượt</button><ul id="gLog"></ul><div id="cD"></div><div class="corps" id="gC"></div>
+   <div class="pick"><label for="you">Phe của bạn</label><select id="you"></select><button id="gNew">Ván mới</button></div></div>
+  <div id="pHist" hidden><h2 id="stT"></h2><p id="stP" style="margin-top:6px"></p>
+  <div class="nav"><button id="stB">Lùi</button><span id="stN"></span><button id="stF">Tiếp</button></div></div>
+  <div><h3 id="pvT"></h3><p id="pvP"></p><div id="pvW"></div><div id="pvA"></div><div class="build" id="bld"></div><p class="note" id="pvB" style="margin-top:6px"></p></div>
+  <div><h3>Nguồn lãnh thổ</h3><div class="row" id="vers"><button data-r="o">Theo lược đồ</button><button data-r="o2">Theo sử chép</button></div><p id="vP"></p></div>
+  <p class="note">Ranh giới sứ quân lấy từ lược đồ bạn gửi, căn lại theo bờ biển thật. Ranh giới tỉnh, quân số, công trình và thứ tự các trận là số liệu mẫu. Vị trí căn cứ là gần đúng.</p></aside>
+</section>
+<section class="view" id="tran-dia">
+ <div class="stage"><canvas id="cBat" aria-label="Sơ đồ trận địa"></canvas>
+ <div class="zoom"><button id="bFit">Toàn cảnh</button><button id="bm" aria-label="Thu nhỏ">−</button><button id="bp" aria-label="Phóng to">+</button></div></div>
+ <aside><div><h2 id="scT"></h2><p id="scP" style="margin-top:6px"></p><div class="row" id="scs" style="margin-top:10px;flex-wrap:wrap"></div></div>
+ <p>Máy tự vẽ sơ đồ này từ lệnh tiến công bạn đã giao trên bản đồ. Hướng mũi tên, quân đoàn, hào và thành lấy đúng theo tỉnh đang bị đánh.</p>
+ <p class="note">Hai trận mẫu là bố trí minh họa, không phải sơ đồ sử liệu.</p></aside>
+</section>
+<section class="view" id="ky-hieu">
+ <div class="band"><h2>Lính nâng cấp theo thời kỳ</h2><p>Mỗi hàng là một binh chủng. Lên thời kỳ mới thì cả hàng đổi hình và chỉ số. Cột tô màu là thời kỳ đang chọn.</p><div class="scroll"><table id="mx"></table></div></div>
+ <div class="band"><h2>Công sự theo thời kỳ</h2><p>Ký hiệu ở căn cứ đổi theo thời kỳ đang chọn.</p><div class="grid" id="gF"></div></div>
+ <div class="band"><h2>Công trình trong tỉnh</h2><p>Chỉ hiện khi đã xây. Hào thay đường biên giới của tỉnh, các công trình khác hiện khi zoom gần.</p><div class="grid" id="gB"></div></div>
+ <div class="band"><h2>Màu ký hiệu theo phe</h2><p>Chỉ áp dụng cho ký hiệu. Màu nền các tỉnh vẫn theo từng sứ quân.</p><div class="grid" id="gR"></div></div>
+ <div class="band"><h2>Biên giới phòng thủ</h2><p>Cả đường biên của tỉnh được vẽ bằng ký hiệu, nên nhìn là biết tỉnh nào đang giữ và có công sự gì.</p><div class="grid" id="gW"></div></div>
+ <div class="band"><h2>Tiến công và phòng thủ</h2><p>Bảng này vẽ theo cảnh ta tiến công (xanh dương), địch phòng thủ (đỏ).</p><div class="grid" id="gA"></div></div>
+ <div class="band"><h2>Ký hiệu trận địa</h2><p>Dùng cho màn hình trận địa, từ thành lũy tới lô cốt và giao thông hào.</p><div class="grid" id="gT"></div></div>
+</section>
+</main>
+<script src="data/map.js"></script>
+<script src="src/js/00-core.js"></script>
+<script src="src/js/01-units.js"></script>
+<script src="src/js/02-sprites.js"></script>
+<script src="src/js/03-symbols.js"></script>
+<script src="src/js/04-view.js"></script>
+<script src="src/js/05-map-data.js"></script>
+<script src="src/js/06-rules.js"></script>
+<script src="src/js/07-draw-map.js"></script>
+<script src="src/js/08-orders.js"></script>
+<script src="src/js/09-battle.js"></script>
+<script src="src/js/10-symbol-sheet.js"></script>
+<script src="src/js/11-main.js"></script>
+</body></html>

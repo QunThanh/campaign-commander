@@ -1,0 +1,355 @@
+// The computer plays every side, a simple one in place of the player, and prints the numbers used for balancing.
+// Usage: npm run selfplay [-- <games per difficulty>]
+import path from 'node:path';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { fsSource } from '../electron/packFiles.ts';
+import { bombardTargets } from '../src/core/bombard.ts';
+import { applyCommand, type Command } from '../src/core/commands.ts';
+import { enemiesOf, warBetween } from '../src/core/diplomacy.ts';
+import { buildGraph } from '../src/core/graph.ts';
+import { rankOf } from '../src/core/experience.ts';
+import { attackable, heldByFriend, routeOf } from '../src/core/march.ts';
+import { loadBundle } from '../src/core/packs/bundle.ts';
+import { loadCatalog } from '../src/core/packs/catalog.ts';
+import { DIFFICULTIES, type Difficulty } from '../src/core/packs/types.ts';
+import { canDeclareWar } from '../src/core/peace.ts';
+import { isHated } from '../src/core/relations.ts';
+import { resolveRules, type World } from '../src/core/rules.ts';
+import { startGame } from '../src/core/setup.ts';
+import { holderOf, menOf, type Corps, type GameState, type TurnEvent } from '../src/core/state.ts';
+import { runTurn } from '../src/core/turn.ts';
+import { bestDemand } from '../packs/rules/co-ban/ai.ts';
+import { strengthOf } from '../packs/rules/co-ban/peace.ts';
+import { loadRuleModules } from './lib/ruleModules.ts';
+
+const GAMES = Number(process.argv[2] ?? 30);
+const MAX_TURNS = 400;
+/** A game in which no province changed its owner for this long is not going anywhere. */
+const STUCK_AFTER = 60;
+const packs = path.resolve(import.meta.dirname, '../packs');
+
+async function firstWorld(): Promise<World> {
+  const source = fsSource(packs);
+  const catalog = await loadCatalog(source);
+  const id = [...catalog.packs.campaigns.keys()][0] ?? '';
+  const { bundle, issues } = await loadBundle(source, catalog, id);
+  const { rules, issues: ruleIssues } = resolveRules(bundle?.rulesDirs ?? [], await loadRuleModules(packs));
+  if (!bundle || !rules) throw new Error([...issues, ...ruleIssues].map((issue) => `${issue.file} ${issue.path}: ${issue.message}`).join('\n'));
+  return { bundle, graph: buildGraph(bundle.map), rules };
+}
+
+// ---------- The simple player ----------
+
+/** How many times stronger than the defence it wants to be. */
+const ENOUGH = 1.15;
+const FIT_FOR_BATTLE = 2500;
+const RESTED = 6000;
+/** When it looks for a place to rest: turns of recruits it counts on, the distance that does not matter, and how much better another place must be. */
+const PATIENCE = 10;
+const NEAR_KM = 40;
+const WORTH_MOVING = 1.5;
+
+const neighboursOf = (w: World, province: number): number[] => w.graph.neighbours[province] ?? [];
+
+/** Turns one position into the next by sending commands, exactly as the interface will. */
+class Player {
+  readonly w: World;
+  s: GameState;
+  private goal: number | undefined;
+  readonly events: TurnEvent[] = [];
+
+  constructor(w: World, s: GameState) {
+    this.w = w;
+    this.s = s;
+  }
+
+  send(command: Command): boolean {
+    const { state, events, problem } = applyCommand(this.w, this.s, command);
+    this.s = state;
+    this.events.push(...events);
+    return problem === null;
+  }
+
+  makePeace(): void {
+    for (const enemy of enemiesOf(this.s, this.s.player)) {
+      const war = warBetween(this.s, this.s.player, enemy);
+      if (!war) continue;
+      const demand = bestDemand(this.w, this.s, war, this.s.player);
+      // Land that does not touch the player's cannot be demanded; a war that is won completely ends all the same.
+      const isOver = this.w.rules.peace.score(this.w, this.s, war, this.s.player).progress >= 1;
+      if (demand.provinces.length > 0 || isOver) this.send({ type: 'demandPeace', from: enemy, demand });
+    }
+  }
+
+  /** A country without an army left asks every enemy for a ceasefire. */
+  giveUp(): void {
+    const men = this.s.corps.filter((corps) => corps.faction === this.s.player).reduce((sum, corps) => sum + menOf(corps), 0);
+    if (men >= FIT_FOR_BATTLE) return;
+    for (const enemy of enemiesOf(this.s, this.s.player)) this.send({ type: 'proposeCeasefire', to: enemy });
+  }
+
+  /** Neighbours it could fight, the weakest first, without those stronger than itself. */
+  prey(): number[] {
+    const { w, s } = this;
+    const around = new Set(s.owner.flatMap((_, province) => (holderOf(s, province) === s.player + 1 ? neighboursOf(w, province).map((next) => holderOf(s, next) - 1) : [])));
+    const mine = strengthOf(w, s, s.player);
+    return [...around].filter((faction) => faction >= 0 && canDeclareWar(s, s.player, faction) && strengthOf(w, s, faction) <= mine)
+      .sort((a, b) => strengthOf(w, s, a) - strengthOf(w, s, b) || a - b);
+  }
+
+  /** Works towards a reason for the next wars while the current one goes on. */
+  provoke(): void {
+    for (const on of this.prey()) if (!isHated(this.w, this.s, this.s.player, on)) this.send({ type: 'effort', on, kind: 'provoke' });
+  }
+
+  /** One war at a time, unless its army cannot reach the enemy; only with a reason, against the weakest first. */
+  pickEnemy(): void {
+    const { w, s } = this;
+    const wars = enemiesOf(s, s.player).length;
+    const army = s.corps.filter((corps) => corps.faction === s.player && !corps.engaged);
+    const isIdle = this.goal === undefined && army.length > 0 && army.every((corps) => menOf(corps) >= RESTED);
+    if (wars > 2 || (wars > 0 && !isIdle)) return;
+    const target = this.prey().find((faction) => isHated(w, s, s.player, faction));
+    if (target !== undefined) this.send({ type: 'declareWar', on: target });
+  }
+
+  /** Full corps at home are split as long as the country may have more, so that all of them can grow. */
+  split(): void {
+    const { raise, supply } = this.w.bundle.balance;
+    const land = this.s.owner.filter((owner) => owner === this.s.player + 1).length;
+    const mine = this.s.corps.filter((corps) => corps.faction === this.s.player);
+    const full = mine.find((corps) => !corps.engaged && menOf(corps) >= supply.playerSideCap && this.isHome(corps.at));
+    if (full && mine.length < raise.baseCorps + Math.floor(land / raise.provincesPerCorps)) this.send({ type: 'split', corps: full.id });
+  }
+
+  hasEngines(): boolean {
+    return this.s.corps.some((corps) => corps.faction === this.s.player && this.w.rules.combat.hasSiege(this.w, corps));
+  }
+
+  /** Fires at the goal, or at any wall in reach. */
+  batter(corps: Corps, goal?: number): boolean {
+    const targets = bombardTargets(this.w, this.s, corps);
+    const to = goal !== undefined && targets.includes(goal) ? goal : targets[0];
+    return to !== undefined && this.send({ type: 'order', corps: corps.id, order: { type: 'bombard', to } });
+  }
+
+  /** Every province with enough men and no corps gives a new one, as long as the country may have more. */
+  recruit(): void {
+    const { siegeFrom } = this.w.bundle.balance.raise;
+    this.s.recruits.forEach((men, province) => {
+      if (men >= siegeFrom && this.s.owner[province] === this.s.player + 1) this.send({ type: 'raise', province, kind: this.hasEngines() ? 'infantry' : 'siege' });
+    });
+  }
+
+  /** Land of the enemy closest to defeat first, its capital before the rest, unowned land last; the best odds among equals. Kept until it falls, gets too strong or something better opens. */
+  chooseGoal(army: Corps[]): number | undefined {
+    const { w, s } = this;
+    const border = new Set(s.owner.flatMap((_, province) => (heldByFriend(s, s.player, province) ? neighboursOf(w, province).filter((next) => attackable(s, s.player, next)) : [])));
+    const odds = (province: number) => w.rules.combat.attackPower(w, s, army, province) / Math.max(1, w.rules.combat.defencePower(w, s, province));
+    // The war that is closest to its end comes first, so that two enemies do not keep the army running between them.
+    const progress = (enemy: number) => {
+      const war = warBetween(s, s.player, enemy);
+      return war ? w.rules.peace.score(w, s, war, s.player).progress : 0;
+    };
+    const worth = (province: number) => {
+      const holder = holderOf(s, province);
+      if (holder === 0) return 0;
+      return 1 + 10 * progress(holder - 1) + (s.factions[holder - 1]?.capital === province ? 1 : 0);
+    };
+    const canReach = (province: number) => army.some((corps) => routeOf(w, s, corps, province) !== null);
+    const possible = [...border].filter((province) => odds(province) > ENOUGH && canReach(province));
+    const best = Math.max(...possible.map(worth));
+    if (this.goal !== undefined && possible.includes(this.goal) && worth(this.goal) === best) return this.goal;
+    return possible.filter((province) => worth(province) === best).sort((a, b) => odds(b) - odds(a) || a - b)[0];
+  }
+
+  /** Land the player owns and holds: the only place where new men join. */
+  isHome(province: number): boolean {
+    return this.s.owner[province] === this.s.player + 1 && holderOf(this.s, province) === this.s.player + 1;
+  }
+
+  /** Corps that are worn out or have nothing to do go home. */
+  recover(corps: Corps): void {
+    const { w, s } = this;
+    const isCutOff = w.rules.supply.strain(w, s, corps)?.cutOff ?? false;
+    const { capital } = s.factions[s.player] ?? {};
+    if (isCutOff && capital !== undefined && this.send({ type: 'order', corps: corps.id, order: { type: 'move', to: capital } })) return;
+    const { order } = corps;
+    if (order?.type === 'move' && this.isHome(order.to)) return;
+    // Where the most men are waiting for each corps, but not too far away.
+    const worth = (province: number) => {
+      const others = s.corps.filter((one) => one.faction === s.player && one !== corps && (one.order?.type === 'move' ? one.order.to : one.at) === province).length;
+      const men = (s.recruits[province] ?? 0) + PATIENCE * w.rules.recruit.perTurn(w, s, province);
+      return men / (others + 1) / (NEAR_KM + w.graph.km(corps.at, province));
+    };
+    const homes = s.owner.flatMap((_, province) => (this.isHome(province) && w.rules.recruit.isOpen(w, s, province) ? [province] : []));
+    const best = homes.sort((a, b) => worth(b) - worth(a) || a - b);
+    if (this.isHome(corps.at) && worth(corps.at) * WORTH_MOVING >= worth(best[0] ?? corps.at)) return;
+    best.some((to) => to === corps.at || this.send({ type: 'order', corps: corps.id, order: { type: 'move', to } }));
+  }
+
+  command(): void {
+    const { w } = this;
+    const mine = this.s.corps.filter((corps) => corps.faction === this.s.player && !corps.engaged);
+    const army = mine.filter((corps) => menOf(corps) >= FIT_FOR_BATTLE);
+    for (const corps of mine) if (!army.includes(corps) && !(this.isHome(corps.at) && this.batter(corps))) this.recover(corps);
+    this.goal = army.length > 0 ? this.chooseGoal(army) : undefined;
+    const { goal } = this;
+    if (goal === undefined) {
+      for (const corps of army) if (!this.batter(corps)) this.recover(corps);
+      return;
+    }
+    const near = army.filter((corps) => corps.at === goal || neighboursOf(w, corps.at).includes(goal));
+    const strongEnough = near.length > 0 && w.rules.combat.attackPower(w, this.s, near, goal) > ENOUGH * w.rules.combat.defencePower(w, this.s, goal);
+    const camps = neighboursOf(w, goal).filter((province) => heldByFriend(this.s, this.s.player, province));
+    for (const corps of army) {
+      const isNear = near.includes(corps);
+      if (isNear && strongEnough) this.send({ type: 'order', corps: corps.id, order: { type: 'attack', to: goal } });
+      if (isNear && !strongEnough && !this.batter(corps, goal)) this.send({ type: 'order', corps: corps.id, order: { type: 'defend' } });
+      if (!isNear) camps.some((to) => this.send({ type: 'order', corps: corps.id, order: { type: 'move', to } }));
+    }
+  }
+
+  play(): void {
+    this.makePeace();
+    if (this.s.outcome) return;
+    this.giveUp();
+    this.pickEnemy();
+    this.provoke();
+    this.recruit();
+    this.split();
+    this.command();
+    const { state, events } = runTurn(this.w, this.s);
+    this.s = state;
+    this.events.push(...events);
+  }
+}
+
+// ---------- Checks and numbers ----------
+
+function broken(w: World, s: GameState): string | null {
+  const provinces = w.bundle.map.provinces.length;
+  for (const corps of s.corps) {
+    const name = `corps ${corps.id} of ${s.factions[corps.faction]?.name}`;
+    if (!corps.units.every((unit) => Number.isInteger(unit.men) && unit.men >= 0)) return `${name} has impossible men`;
+    if (!(corps.at >= 0 && corps.at < provinces)) return `${name} is nowhere`;
+    if (!s.factions[corps.faction]?.alive) return `${name} belongs to a dead faction`;
+  }
+  const numbers = [...s.wall, ...s.garrison, ...s.people, ...s.recruits];
+  return numbers.every((n) => Number.isFinite(n) && n >= 0) ? null : 'impossible wall or garrison';
+}
+
+interface Conquest { size: number; turns: number; taken: number }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] } }
+
+/** One line about a position, to see why a game got stuck. */
+function describe(w: World, s: GameState): string {
+  const side = (faction: number) => {
+    const land = s.owner.filter((owner) => owner === faction + 1).length;
+    const corps = s.corps.filter((one) => one.faction === faction);
+    const men = corps.map((one) => `${menOf(one)}${w.rules.supply.strain(w, s, one)?.cutOff ? ' (đứt lương)' : ''}`);
+    return `${s.factions[faction]?.name} ${land} tỉnh, quân ${men.join(' + ') || 'không còn'}`;
+  };
+  return `${side(s.player)}; đánh với ${enemiesOf(s, s.player).map(side).join('; ') || 'không ai'}`;
+}
+
+function playGame(w: World, player: string, difficulty: Difficulty, seed: number): Omit<Result, 'game'> {
+  const game = new Player(w, startGame(w, { player, difficulty, seed }));
+  /** War by enemy: its size and the turn the war began. */
+  const wars = new Map<number, { size: number; turn: number }>();
+  const conquests: Conquest[] = [];
+  let lastChange = 0;
+  let attacked = 0;
+  /** Corps by rank, counted every turn. */
+  const ranks = { player: [] as number[], computer: [] as number[] };
+  while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
+    const { turn } = game.s;
+    const sizes = game.s.factions.map((_, i) => game.s.owner.filter((owner) => owner === i + 1).length);
+    game.events.length = 0;
+    const owners = game.s.owner.join();
+    game.play();
+    if (game.s.owner.join() !== owners) lastChange = turn;
+    for (const event of game.events) {
+      if (event.type === 'warDeclared') wars.set(event.by === game.s.player ? event.on : event.by, { size: sizes[event.by === game.s.player ? event.on : event.by] ?? 0, turn });
+      if (event.type === 'warDeclared' && event.on === game.s.player) attacked++;
+      if (event.type !== 'peace' || event.winner !== game.s.player) continue;
+      const war = wars.get(event.loser);
+      if (war) conquests.push({ size: war.size, turns: turn - war.turn, taken: event.provinces.length });
+    }
+    for (const corps of game.s.corps) {
+      const list = corps.faction === game.s.player ? ranks.player : ranks.computer;
+      const rank = rankOf(w.bundle.balance, corps);
+      list[rank] = (list[rank] ?? 0) + 1;
+    }
+    const problem = broken(w, game.s);
+    if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
+  }
+  const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, end: describe(w, game.s) };
+}
+
+const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
+const NAMES: Record<Difficulty, string> = { easy: 'Dễ', normal: 'Vừa', hard: 'Khó', extreme: 'Cực khó' };
+
+/** One part of the games of a difficulty, for one thread. */
+interface Job { difficulty: Difficulty; first: number; step: number }
+const THREADS_EACH = 2;
+const STUCK_SHOWN = 3;
+
+async function playGames({ difficulty, first, step }: Job): Promise<Result[]> {
+  const world = await firstWorld();
+  const players = world.bundle.campaign.factions.map((faction) => faction.id);
+  const results: Result[] = [];
+  for (let i = first; i < GAMES; i += step) results.push({ ...playGame(world, players[i % players.length] ?? '', difficulty, i + 1), game: i + 1 });
+  return results;
+}
+
+const run = (job: Job): Promise<Result[]> => new Promise((resolve, reject) => {
+  const worker = new Worker(import.meta.filename, { argv: process.argv.slice(2), workerData: job });
+  worker.once('message', resolve);
+  worker.once('error', reject);
+});
+
+function printRow(difficulty: Difficulty, results: Result[]): void {
+  const of = (outcome: Result['outcome']) => results.filter((result) => result.outcome === outcome);
+  const share = (outcome: Result['outcome']) => `${Math.round((of(outcome).length / GAMES) * 100)}%`;
+  const conquests = results.flatMap((result) => result.conquests);
+  const bySize = [[1, 3], [4, 6], [7, Infinity]].map(([low = 0, high = 0]) => conquests.filter(({ size }) => size >= low && size <= high));
+  const perSize = (pick: (conquest: Conquest) => number) => bySize.map((list) => mean(list.map(pick))).join(' / ');
+  const cells = [
+    NAMES[difficulty], share('won'), share('lost'), share('late'), `${of('stuck').length} ván`, mean(of('won').map((result) => result.turns)),
+    perSize((conquest) => conquest.turns), perSize((conquest) => conquest.taken), mean(results.map((result) => result.attacked)),
+  ];
+  console.log(`| ${cells.join(' | ')} |`);
+}
+
+/** How common every rank is among the corps of the player and of the computer. */
+function printRanks(names: string[], difficulty: Difficulty, results: Result[]): void {
+  const shares = (side: keyof Result['ranks']) => {
+    const counts = names.map((_, rank) => results.reduce((sum, { ranks }) => sum + (ranks[side][rank] ?? 0), 0));
+    const all = counts.reduce((sum, count) => sum + count, 0) || 1;
+    return counts.map((count) => `${((count / all) * 100).toFixed(1)}%`).join(' / ');
+  };
+  console.log(`| ${NAMES[difficulty]} | ${shares('player')} | ${shares('computer')} |`);
+}
+
+async function printTable(): Promise<void> {
+  const started = performance.now();
+  const threads = Array.from({ length: THREADS_EACH }, (_, first) => first);
+  const all = await Promise.all(DIFFICULTIES.map(async (difficulty) =>
+    ({ difficulty, results: (await Promise.all(threads.map((first) => run({ difficulty, first, step: THREADS_EACH })))).flat().sort((a, b) => a.game - b.game) })));
+  console.log(`${GAMES} ván mỗi độ khó, tối đa ${MAX_TURNS} lượt, lần lượt mỗi phe làm người chơi.\n`);
+  console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván |');
+  console.log('|---|---|---|---|---|---|---|---|---|');
+  for (const { difficulty, results } of all) printRow(difficulty, results);
+  const names = ['Chưa có', ...(await firstWorld()).bundle.balance.ranks.map(({ name }) => name)];
+  console.log(`\n| Quân đoàn theo cấp (${names.join(' / ')}) | Người chơi | Máy |\n|---|---|---|`);
+  for (const { difficulty, results } of all) printRanks(names, difficulty, results);
+  for (const { difficulty, results } of all) {
+    for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
+  }
+  console.log(`\n${((performance.now() - started) / 1000).toFixed(1)} giây.`);
+}
+
+if (isMainThread) await printTable();
+if (!isMainThread) parentPort?.postMessage(await playGames(workerData as Job));

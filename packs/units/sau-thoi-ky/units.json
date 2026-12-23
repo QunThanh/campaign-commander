@@ -1,0 +1,17 @@
+{
+  "eras": [
+    {"id":"do-da","name":"Đồ đá"},
+    {"id":"do-dong","name":"Đồ đồng"},
+    {"id":"do-sat","name":"Đồ sắt"},
+    {"id":"the-ky-10","name":"Thế kỷ X"},
+    {"id":"thuoc-sung","name":"Thuốc súng"},
+    {"id":"can-dai","name":"Cận đại"}
+  ],
+  "classes": [
+    {"id":"chinh-quy","name":"Quân chính quy","eras":{"do-da":"Rìu đá","do-dong":"Giáo đồng","do-sat":"Kiếm sắt","the-ky-10":"Giáo dài giáp trụ","thuoc-sung":"Hỏa mai","can-dai":"Súng trường"}},
+    {"id":"quan-dan","name":"Quân dân","eras":{"do-da":"Gậy gỗ","do-dong":"Giáo tre","do-sat":"Câu liêm","the-ky-10":"Đinh ba","thuoc-sung":"Mã tấu","can-dai":"Súng kíp"}},
+    {"id":"co-dong","name":"Cơ động","eras":{"do-dong":"Voi","do-sat":"Kỵ binh nhẹ","the-ky-10":"Kỵ binh giáp","thuoc-sung":"Voi chiến mang súng","can-dai":"Xe tăng"}},
+    {"id":"cong-pha","name":"Công thành","eras":{"do-dong":"Thang tre","do-sat":"Xe húc","the-ky-10":"Máy bắn đá","thuoc-sung":"Thần công","can-dai":"Lựu pháo"}},
+    {"id":"tren-khong","name":"Trên không","eras":{"thuoc-sung":"Khí cầu trinh sát","can-dai":"Máy bay"}}
+  ]
+}

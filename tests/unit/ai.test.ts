@@ -1,0 +1,214 @@
+import { beforeAll, describe, expect, test } from 'vitest';
+import { applyCommand, orderProblem } from '../../src/core/commands.ts';
+import { warBetween } from '../../src/core/diplomacy.ts';
+import { declareWar } from '../../src/core/peace.ts';
+import type { World } from '../../src/core/rules.ts';
+import { startGame } from '../../src/core/setup.ts';
+import type { GameState, TurnEvent } from '../../src/core/state.ts';
+import { runTurn } from '../../src/core/turn.ts';
+import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
+import { testGame, type Setup } from '../helpers/world.ts';
+
+const play = (setup: Setup) => testGame({ ...setup, thinking: true });
+/** Orders over several seeds, for choices the computer leaves to chance. */
+const overSeeds = (s: GameState, run: (copy: GameState) => unknown, seeds = 30): Set<string> =>
+  new Set(Array.from({ length: seeds }, (_, seed) => { const copy = { ...structuredClone(s), random: seed * 7919 }; return JSON.stringify(run(copy)); }));
+
+describe('lords at war', () => {
+  const board = () => play({ links: 'cap-edge edge-me cap-me', factions: { me: 'me', enemy: 'cap edge' }, wars: ['me-enemy'] });
+
+  test('corps 1 stays in the capital, others attack when 1.1 times stronger', () => {
+    const { w, s, p, corps } = board();
+    corps('enemy', 'cap', 20_000);
+    corps('enemy', 'edge', 5000);
+    const orders = overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps.map((c) => c.order); });
+    expect([...orders].sort()).toEqual([
+      JSON.stringify([{ type: 'defend' }, { type: 'attack', to: p('me') }]), JSON.stringify([{ type: 'defend' }, { type: 'defend' }]),
+    ]);
+  });
+
+  test('nobody attacks what is too strong', () => {
+    const { w, s, corps } = board();
+    corps('me', 'me', 5000);
+    corps('enemy', 'cap', 3000);
+    corps('enemy', 'edge', 5000);
+    expect(overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps.slice(1).map((c) => c.order?.type); })).toEqual(new Set(['["defend","defend"]']));
+  });
+
+  test('corps 1 goes back to its capital', () => {
+    const { w, s, p, corps } = board();
+    const first = corps('enemy', 'edge', 3000);
+    w.rules.ai.orders(w, s);
+    expect(first.order).toEqual({ type: 'move', to: p('cap') });
+  });
+
+  test('a corps in a siege keeps its order', () => {
+    const { w, s, p, corps } = board();
+    corps('enemy', 'cap', 3000);
+    const busy = corps('enemy', 'edge', 500, { engaged: true, order: { type: 'attack', to: p('me') } });
+    w.rules.ai.orders(w, s);
+    expect(busy.order).toEqual({ type: 'attack', to: p('me') });
+  });
+
+  test('weaker intruders are met on the way', () => {
+    const { w, s, p, corps } = play({ links: 'cap-a a-b b-me', factions: { me: 'me', enemy: 'cap a b' }, wars: ['me-enemy'] });
+    corps('enemy', 'cap', 3000);
+    const guard = corps('enemy', 'a', 3000);
+    corps('me', 'b', 1000);
+    w.rules.ai.orders(w, s);
+    expect(guard.order).toEqual({ type: 'move', to: p('b') });
+  });
+});
+
+describe('unowned land and neighbours', () => {
+  const board = (men: number, garrison = 600) => {
+    const game = play({ links: 'cap-edge edge-wild edge-lord edge-chief x', factions: { me: 'x', other: 'cap edge', lord: 'lord', chief: 'chief' }, chieftains: ['chief'] });
+    game.s.garrison[game.p('wild')] = garrison;
+    game.corps('other', 'cap', 9000);
+    return { ...game, scout: game.corps('other', 'edge', men) };
+  };
+
+  test('a lord takes unowned land next to it when 1.3 times stronger, and leaves everybody else alone', () => {
+    for (const [men, type] of [[800, 'attack'], [770, 'defend']] as const) {
+      const { w, s, p, scout } = board(men);
+      w.rules.ai.orders(w, s);
+      expect(scout.order).toEqual(type === 'attack' ? { type, to: p('wild') } : { type });
+    }
+    const { w, s, scout } = board(9000, 50_000);
+    w.rules.ai.orders(w, s);
+    expect(scout.order).toEqual({ type: 'defend' });
+  });
+
+  test('a chieftain never leaves its seat, not even at war', () => {
+    const { w, s, corps } = play({ links: 'seat-me seat-wild', factions: { me: 'me', chief: 'seat' }, chieftains: ['chief'], wars: ['me-chief'] });
+    const [one, two] = [corps('chief', 'seat', 9000), corps('chief', 'seat', 9000)];
+    expect(overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps.map((c) => c.order?.type); })).toEqual(new Set(['["defend","defend"]']));
+    w.rules.ai.orders(w, s);
+    expect([one.order, two.order]).toEqual([{ type: 'defend' }, { type: 'defend' }]);
+  });
+});
+
+describe('allies', () => {
+  const board = () => play({ links: 'me-target friend-target', factions: { me: 'me', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'] });
+
+  test('join an attack of the player next to them, in the same turn, and stop when it is called off', () => {
+    const { w, s, p, corps } = board();
+    const mine = corps('me', 'me', 2000);
+    const friend = corps('ally', 'friend', 2000);
+    corps('enemy', 'target', 1000);
+    w.rules.ai.orders(w, s);
+    expect(friend.order).toEqual({ type: 'defend' });
+    const given = applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: p('target') } }).state;
+    expect(given.corps[1]?.order).toEqual({ type: 'attack', to: p('target') });
+    expect(given.random).toBe(s.random);
+    expect(applyCommand(w, given, { type: 'clearOrder', corps: mine.id }).state.corps[1]?.order).toEqual({ type: 'defend' });
+    const { events } = runTurn(w, given);
+    expect(events.find((e) => e.type === 'assault')).toMatchObject({ province: p('target'), attacker: 0, joint: 0.05 });
+  });
+
+  test('stay out of a hopeless attack, and of one that is still on its way', () => {
+    const { w, s, p, corps } = play({ links: 'far-me me-target friend-target', factions: { me: 'me far', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'] });
+    const mine = corps('me', 'far', 9000);
+    corps('ally', 'friend', 500);
+    const { state } = applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: p('target') } });
+    expect(state.corps[1]?.order).toEqual({ type: 'defend' });
+    mine.at = p('me');
+    mine.units[0]!.men = 1000;
+    expect(applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: p('target') } }).state.corps[1]?.order).toEqual({ type: 'defend' });
+  });
+});
+
+describe('diplomacy of the computer', () => {
+  test('from 80% it demands the capital first, then the best provinces, until its points run out', () => {
+    const { w, s, p, f } = play({
+      links: 'x-cap cap-good cap-poor good-deep x-poor y', factions: { me: 'cap good poor deep', enemy: 'x', other: 'y' },
+      buildings: { good: ['farm', 'moat', 'stable', 'granary'], deep: ['farm'], cap: ['wall'] },
+    });
+    declareWar(w, s, 0, 1);
+    for (const id of ['cap', 'good', 'deep']) s.occupier[p(id)] = f('enemy') + 1;
+    // 20 points: 11 for the capital, 6 for the good province, 3 for the one behind it. Nothing is left for the poor one.
+    const events = w.rules.ai.diplomacy(w, s);
+    expect(events).toEqual([{ type: 'peace', winner: 1, loser: 0, provinces: [p('cap'), p('good'), p('deep')], men: 0 }]);
+    expect(s.factions[0]).toMatchObject({ alive: true, capital: p('poor') });
+  });
+
+  test('below 80% the war goes on', () => {
+    const { w, s, p } = play({ links: 'x-a a-cap', factions: { me: 'cap a', enemy: 'x' } });
+    declareWar(w, s, 0, 1);
+    s.occupier[p('a')] = 2;
+    expect(w.rules.ai.diplomacy(w, s).filter((e) => e.type === 'peace')).toEqual([]);
+    expect(warBetween(s, 0, 1)).toBeDefined();
+  });
+
+  test('half as strong as the player, it may ask for a ceasefire', () => {
+    const asks = (men: number) => {
+      const { w, s, corps } = play({ links: 'a-b', factions: { me: 'a', enemy: 'b' } });
+      corps('me', 'a', men);
+      declareWar(w, s, 0, 1);
+      return overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).map((e) => e.type));
+    };
+    expect(asks(10_000)).toEqual(new Set(['[]', '["ceasefireOffered"]']));
+    expect(asks(9000)).toEqual(new Set(['[]']));
+  });
+
+  test('a lord next to the player may declare war, but not early, not on two fronts, not in a truce, and never a chieftain', () => {
+    const declared = (change: (s: GameState) => void) => {
+      const { w, s } = play({ links: 'me-near me-chief near-far', factions: { me: 'me', near: 'near', chief: 'chief', far: 'far' }, chieftains: ['chief'] });
+      s.turn = 9;
+      s.opinions['0-1'] = -60;
+      change(s);
+      return overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy));
+    };
+    expect(declared(() => {})).toEqual(new Set(['[]', JSON.stringify([{ type: 'warDeclared', by: 1, on: 0, just: true }])]));
+    const none = new Set(['[]']);
+    expect(declared((s) => (s.opinions['0-1'] = -59))).toEqual(none);
+    expect(declared((s) => (s.turn = 3))).toEqual(none);
+    expect(declared((s) => s.truces.push({ sides: [0, 1], until: 20 }))).toEqual(none);
+    expect(declared((s) => s.alliances.push({ sides: [0, 1], until: 99 }))).toEqual(none);
+  });
+});
+
+describe('whole games', () => {
+  let w: World;
+  beforeAll(async () => { w = (await realWorlds())[SU_CHEP]!; });
+
+  test('every order of the computer is one the rules allow', () => {
+    let checked = 0;
+    for (let seed = 0; seed < 4; seed++) {
+      let s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
+      s.alliances.push({ sides: [0, 2], until: 99 });
+      for (const enemy of [4, 1]) declareWar(w, s, 0, enemy);
+      for (let turn = 0; turn < 40 && !s.outcome; turn++) {
+        const mine = s.corps.find((c) => c.faction === 0 && !c.engaged);
+        const target = mine && w.graph.neighbours[mine.at]?.find((next) => orderProblem(w, s, mine, { type: 'attack', to: next }) === null);
+        if (mine && target !== undefined) s = applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: target } }).state;
+        const problems = s.corps.flatMap((c) => {
+          if (c.faction === 0 || c.engaged) return [];
+          checked++;
+          return c.order ? (orderProblem(w, s, c, c.order) ?? []) : ['no order'];
+        });
+        expect(problems).toEqual([]);
+        s = runTurn(w, s).state;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  test('without the player doing anything, lords spread over unowned land and nobody else loses any', () => {
+    let s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'easy', seed: 2 });
+    const wild = s.owner.filter((owner) => owner === 0).length;
+    const events: TurnEvent[] = [];
+    for (let turn = 0; turn < 4; turn++) { const result = runTurn(w, s); s = result.state; events.push(...result.events); }
+    expect(s.owner.filter((owner) => owner === 0).length).toBeLessThan(wild);
+    expect(events.filter((e) => e.type === 'captured').every((e) => e.type === 'captured' && e.from === null)).toBe(true);
+    expect(events.some((e) => e.type === 'occupied')).toBe(false);
+  });
+});
+
+test('wars against chieftains, who never attack, do not keep the lords away', () => {
+  const { w, s } = play({ links: 'me-near me-one me-two', factions: { me: 'me', near: 'near', one: 'one', two: 'two' }, chieftains: ['one', 'two'] });
+  s.turn = 9;
+    s.opinions['0-1'] = -60;
+  for (const chief of [2, 3]) declareWar(w, s, 0, chief);
+  expect(overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).filter((e) => e.type === 'warDeclared').length)).toEqual(new Set(['0', '1']));
+});

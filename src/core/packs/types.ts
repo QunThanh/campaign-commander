@@ -1,0 +1,157 @@
+export const PACK_TYPES = ['maps', 'rules', 'units', 'symbols', 'campaigns'] as const;
+export type PackType = (typeof PACK_TYPES)[number];
+
+export type Point = [number, number];
+/** [x0, y0, x1, y1] in world units. */
+export type Box = [number, number, number, number];
+
+export interface PackManifest { id: string; type: PackType; name: string; format: 1; extends?: string; order?: number }
+export interface PackIssue { pack: string; file: string; path: string; message: string; level: 'error' | 'warning' }
+export interface PackEntry { dir: string; manifest: PackManifest }
+export interface Catalog { packs: Record<PackType, Map<string, PackEntry>>; issues: PackIssue[] }
+
+export interface Province { id: string; name: string; modern: string; px: number; x: number; y: number }
+export interface Tile { layer: 'provinces' | 'base'; file: string; x: number; y: number; w: number; h: number; cols: number; rows: number }
+export interface Region { id: string; code: number; name: string; x: number; y: number }
+export interface Link { a: string; b: string; border: Point[] }
+export interface River { name: string; width: number; lines: Point[][] }
+export interface MapLabel { text: string; x: number; y: number; kind: 'sea' | 'land'; maxZoom?: number }
+export interface MapPack {
+  unitKm: number;
+  home: Box;
+  bounds: Box;
+  zoom: { max: number; mid: number; near: number };
+  provinces: Province[];
+  links: Link[];
+  regions: Region[];
+  tiles: Tile[];
+  rivers: River[];
+  /** [x, y, size] */
+  mountains: [number, number, number][];
+  labels: MapLabel[];
+}
+
+/** What a building does. The balance file says which building of the units pack plays each part. */
+export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower'] as const;
+export const COMBAT_NUMBERS = [
+  'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'capitalMilitia', 'luck', 'jointMinMen',
+  'minMen', 'retreatMinMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'siegeWallFactor', 'siegeMinMen', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
+] as const;
+export const SUPPLY_NUMBERS = [
+  'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax', 'granaryFactor', 'playerSideCap', 'computerCap',
+] as const;
+export const PEACE_NUMBERS = [
+  'capitalBase', 'provinceBase', 'perBuilding', 'maxBuildings', 'menPerPoint', 'capitalProgress', 'demandAt', 'normalPriceUpTo', 'truceTurns',
+  'ceasefireMin', 'ceasefireMax', 'ceasefireRetry',
+] as const;
+export const DIFFICULTY_NUMBERS = ['garrison', 'chieftainMen', 'power'] as const;
+export const CHIEFTAIN_NUMBERS = ['minProvinces', 'maxProvinces', 'share'] as const;
+export const START_NUMBERS = ['capitalMen', 'otherMen', 'playerCorps', 'largeCorps', 'smallCorps', 'largeFrom'] as const;
+export const RAISE_NUMBERS = [
+  'perTurn', 'limit', 'barracksFactor', 'regrowth', 'maxMen', 'cavalryShare', 'stableShare', 'siegeMen', 'siegeFrom', 'baseCorps', 'provincesPerCorps',
+] as const;
+/** Points of friendliness, from -100 to 100, and lengths in turns. */
+export const RELATION_NUMBERS = [
+  'start', 'friend', 'ally', 'hatred', 'driftTurns', 'effortTurns', 'maxEfforts', 'improve', 'provoke', 'warTarget', 'warFriends', 'warHaters', 'unjustWar',
+  'landTaken', 'allianceTurns', 'allianceKept', 'allianceBroken', 'allianceBrokenOthers', 'breakTruce', 'allianceRetry',
+] as const;
+/** What makes a country more or less willing to become an ally. */
+export const ALLIANCE_NUMBERS = [
+  'base', 'perPoint', 'sameCulture', 'otherCulture', 'commonEnemy', 'warOnFriend', 'alliedWithHated', 'weak', 'weakBelow', 'min', 'max',
+] as const;
+export const DIFFICULTIES = ['easy', 'normal', 'hard', 'extreme'] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+export type Numbers<Keys extends readonly string[]> = Record<Keys[number], number>;
+
+/** One class inside the mix a new corps is made of. `lag` counts eras behind the campaign's. */
+export interface MixPart { class: string; lag: number; share: number }
+/** Reached with a number of wins; `bonus` is a share added to attack and defence. */
+export interface Rank { name: string; wins: number; bonus: number }
+/** The map has signs for this many. */
+export const MAX_RANKS = 4;
+export interface Balance {
+  marchSpeed: Record<string, number>;
+  jointAttackBonus: number[];
+  attack: Record<string, number>;
+  defence: Record<string, number>;
+  buildings: Record<(typeof BUILDING_ROLES)[number], string>;
+  siegeClass: string;
+  /** Trained infantry. */
+  regularClass: string;
+  /** Infantry raised from the population without training. */
+  levyClass: string;
+  cavalryClass: string;
+  combat: Numbers<typeof COMBAT_NUMBERS>;
+  supply: Numbers<typeof SUPPLY_NUMBERS>;
+  peace: Numbers<typeof PEACE_NUMBERS>;
+  difficulty: Record<Difficulty, Numbers<typeof DIFFICULTY_NUMBERS>>;
+  chieftains: Numbers<typeof CHIEFTAIN_NUMBERS>;
+  start: Numbers<typeof START_NUMBERS> & { mixes: MixPart[][] };
+  raise: Numbers<typeof RAISE_NUMBERS>;
+  /** Lowest first; empty when experience plays no part. */
+  ranks: Rank[];
+  buildable: string[];
+  maxAllies: number;
+  relations: Numbers<typeof RELATION_NUMBERS>;
+  alliance: Numbers<typeof ALLIANCE_NUMBERS>;
+}
+
+export interface Era { id: string; name: string }
+export interface UnitClass { id: string; name: string; eras: Record<string, string> }
+export interface Building { id: string; name: string; note: string; showAt: 'mid' | 'near' }
+export interface UnitsPack { eras: Era[]; classes: UnitClass[]; buildings: Building[] }
+
+/** How large a corps is: strokes (I, II, III) or crosses (X, XX), from a number of men. */
+export interface SizeMark { from: number; mark: string }
+export interface SymbolStyle {
+  sea: string; coast: string; land: string; unowned: string; river: string; mountain: string;
+  /** Symbols of the player, of allies, of enemies; `ink` is for everybody else. */
+  clothColor: string; allyColor: string; enemyColor: string; ink: string;
+  /** Cards of corps that are neither ours nor hostile. */
+  neutralColor: string;
+  /** From the smallest number of men upwards, starting at 0. */
+  sizeMarks: SizeMark[];
+  provinceBorderPx: number; factionBorderPx: number;
+}
+
+export interface Culture { id: string; name: string }
+/** `culture` is '' in campaigns without cultures. */
+export interface Faction { id: string; name: string; color: string; capital: string; culture: string }
+/** Small powers placed at random on unowned land. `name` holds one "{province}". */
+export interface Chieftains { name: string; colors: string[] }
+export interface Campaign {
+  map: string; rules: string; units: string; symbols: string; era: string; defaultFaction: string;
+  factions: Faction[];
+  /** province id -> faction id; provinces left out are unowned */
+  owners: Record<string, string>;
+  /** province id -> building ids */
+  buildings: Record<string, string[]>;
+  /** province id -> people when the game starts, for every province. Numbers for the game, not history. */
+  population: Record<string, number>;
+  /** Empty when cultures play no part. */
+  cultures: Culture[];
+  /** province id -> culture id, for every province of a campaign with cultures */
+  provinceCultures: Record<string, string>;
+  regionColors: Record<string, string>;
+  /** Shown as the owner of provinces nobody holds. */
+  unownedName: string;
+  chieftains: Chieftains | null;
+}
+
+export interface Raster { tile: Tile; data: Uint16Array }
+
+/** Everything one campaign needs, already validated. */
+export interface Bundle {
+  manifest: PackManifest;
+  campaign: Campaign;
+  map: MapPack;
+  outlines: Record<string, Point[][]>;
+  rasters: Raster[];
+  balance: Balance;
+  units: UnitsPack;
+  style: SymbolStyle;
+  /** Folders to search for images: the pack itself first, then the packs it extends. */
+  symbolsDirs: string[];
+  /** Folders to search for rule code, in the same order. */
+  rulesDirs: string[];
+}

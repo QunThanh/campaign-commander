@@ -1,0 +1,33 @@
+{
+  "sea": "#d7ebf3",
+  "coast": "#8fc3da",
+  "land": "#eceae3",
+  "unowned": "#f8f7f1",
+  "river": "#74b9d8",
+  "mountain": "#6b675c",
+  "ink": "#1b1a18",
+  "clothColor": "#1261b5",
+  "allyColor": "#23823a",
+  "enemyColor": "#d0142c",
+  "neutralColor": "#c3c8cd",
+  "sizeMarks": [
+    {
+      "from": 0,
+      "mark": "II"
+    },
+    {
+      "from": 1000,
+      "mark": "III"
+    },
+    {
+      "from": 3000,
+      "mark": "X"
+    },
+    {
+      "from": 6000,
+      "mark": "XX"
+    }
+  ],
+  "provinceBorderPx": 0.8,
+  "factionBorderPx": 1.7
+}

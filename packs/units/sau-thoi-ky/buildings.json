@@ -1,0 +1,16 @@
+{
+  "buildings": [
+    {"id":"thanh","name":"Thành lũy","note":"+35% phòng thủ khi còn đủ máu, sửa được","showAt":"mid"},
+    {"id":"hao","name":"Hào","note":"+15% phòng thủ, biên giới thành hào","showAt":"near"},
+    {"id":"trai","name":"Trại lính","note":"Tuyển quân được gấp đôi, ra quân chính quy","showAt":"near"},
+    {"id":"ngua","name":"Chuồng ngựa","note":"+20% sức công của kỵ binh, tuyển được nhiều kỵ binh hơn","showAt":"near"},
+    {"id":"ren","name":"Lò rèn","note":"Lên thời kỳ mới","showAt":"near"},
+    {"id":"kho","name":"Kho lương","note":"Quân bị vây, cô lập chỉ hao một nửa","showAt":"near"},
+    {"id":"ruong","name":"Ruộng lúa","note":"Tăng lương thực","showAt":"near"},
+    {"id":"cho","name":"Chợ","note":"Tăng thuế","showAt":"near"},
+    {"id":"ben","name":"Bến thuyền","note":"Đóng thuyền","showAt":"near"},
+    {"id":"thap","name":"Tháp canh","note":"+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh","showAt":"near"},
+    {"id":"bay","name":"Sân bay","note":"Đóng phi đội, từ thời thuốc súng","showAt":"near"},
+    {"id":"phao","name":"Pháo phòng không","note":"Bắn máy bay, khí cầu địch vào tỉnh","showAt":"near"}
+  ]
+}

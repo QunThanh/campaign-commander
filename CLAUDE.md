@@ -1,0 +1,86 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Campaign Commander is a turn-based map strategy game: a desktop app (Electron, TypeScript, React, WebGL2) for macOS and Windows. The user speaks Vietnamese: reply and write in-game text in Vietnamese; code, comments and names stay in English.
+
+## Commands
+
+```bash
+npm run dev                     # app with hot reload
+npm run typecheck
+npm test                        # unit tests (Vitest), a few seconds
+npx vitest run tests/unit/view.test.ts -t "zoom"   # one unit test
+npm run test:e2e                # builds, then drives the real app (Playwright)
+npx playwright test play -g "dragging"             # one e2e test; needs `npm run build` first
+npm run check:packs             # validates packs/; also accepts another folder as argument
+npm run selfplay                # the computer plays whole games and prints balance numbers; `-- 60` for 60 games per difficulty
+npm run bench                   # 10,082 generated provinces; run it alone, timings are sensitive
+npm run build && npm run dist:mac   # or dist:win; output in release/
+```
+
+If `npm install` fails with `EACCES` in `~/.npm`, the cache has root-owned files: set `npm_config_cache` to another folder instead of using sudo.
+
+## Architecture
+
+- `src/core`: packs, game state, turns, commands, saves, camera math. No React, Electron, Node or DOM; imports use explicit `.ts` because `tools/checkPacks.ts` runs it directly in Node.
+- `src/core/game.ts`: `Game` is the only holder of the running state. The interface changes it through `dispatch` (commands), `endTurn` and `replace` (loading), and learns of changes from `subscribe`/`revision`.
+- `src/turnWorker.ts` runs `runTurn` in a Web Worker; `src/ui/turnRunner.ts` talks to it. While a turn is worked out, commands are refused; a failed turn leaves the state as it was.
+- `src/render`: `scene.ts` turns a state into plain lists of what to draw, once per change of state, and is the place that keeps hidden things hidden; `cards.ts` (where cards go and how large their parts are), `drawCard.ts`, `orders.ts` (geometry in `shapes.ts`) and `overlay.ts` only draw those lists on a 2D canvas. `mapLayer.ts` draws province codes to an offscreen buffer, then colours and borders from it, so borders also work across raster tiles.
+- `src/ui`: React. `MapStage.tsx` keeps the camera in a ref and paints at most once per frame; `GameScreen.tsx` puts map, panels and `Game` together; `selection.ts` is a reducer for what is picked and what the next click means. Everything the player reads is in `words.ts` (fixed labels in `TEXT`); `boundaries.test.ts` enforces it. Numbers and reasons come from `core` or `world.rules`, never from the interface.
+- `electron`: window, `packFiles.ts`, which serves files from `packs/` through the preload bridge and refuses paths outside it, and `saves.ts`, one save per campaign in `userData/saves`, written atomically. `src/ui/autosave.ts` saves after every command and turn.
+
+`ui` and `render` may import `core`, never the reverse. `tests/unit/boundaries.test.ts` enforces this, and fails when a province, faction or building from `packs/` is named in the code.
+
+### Turns and rules
+
+- `startGame` makes a `GameState` (plain data), `applyCommand` handles everything the player does, `runTurn` plays a turn for everybody. The last two return a new state plus `TurnEvent`s and never change the one given. Events and problems carry codes and indexes only; the interface puts them into words.
+- Order of a turn (`turn.ts`): march, clashes, bombardment (`bombard.ts`), assaults (`battle.ts`), merging, attrition, corps under 300 men vanish, recruits (`recruit.ts`), walls and garrisons, lost factions, diplomacy of the computer, friendliness (`relations.ts`), next turn, expired pacts and alliances, orders of the computer.
+- Formulas are code in the rule pack (`packs/rules/<id>/*.ts`), numbers are in its `balance.json`. `resolveRules` picks each file along the `extends` chain. Vite bundles the rule code, so in the packaged app only the numbers can be edited. `src/core` never imports from `packs/`; rule files may import from `src/core`.
+- All chance comes from `random(s)`, whose seed is in the state: the same state always gives the same turn. No `Math.random` or `Date`.
+- Inside `withCorpsIndex`, corps may only be moved, added or removed with the functions in `state.ts`.
+- `GameState.occupier` is land taken during a war; `holderOf` is who controls a province now. `Corps.faction` and war sides are plain faction indexes, without the + 1 of `owner`.
+- `Corps.wins` is an average over the men, so it may be a fraction. `addUnit` needs the wins of the men who join; ranks come from `experience.ts` and `ranks` in `balance.json`. Never tell the player the rank of a foreign corps.
+- `GameState.people` and `recruits` are per province; men come from there only, through `recruit.ts`. `opinions` keeps only pairs that differ from the start value: read it with `opinionOf`, change it with `changeOpinion`.
+- `save.ts` writes ids and checks every field when reading. A new field of `GameState` must be added there; `save.test.ts` fails otherwise.
+
+### Packs
+
+The user's main requirement: maps, rules, units, symbols and campaigns are independent and replaceable. Adding a map or campaign must never need a change in `src/`.
+
+- `campaign.json` names one pack of each type and holds owners, buildings, people of every province and cultures. Packs refer to each other only by id. Maps hold geography only; who owns what belongs to the campaign.
+- `loadCatalog` finds packs, `loadBundle` reads and validates one campaign. Every problem becomes a `PackIssue` with file and path; errors lock that campaign in the menu, warnings do not.
+- `extends` merges a pack over its parent key by key (lists are replaced whole). Symbol images fall back along the same chain.
+- In symbol images `#CLOTH` becomes the colour of the side. Pictures of units stand in a coloured frame: there `#CLOTH` is what stands out from it and `#FIELD` the colour of the frame. A building may have `<id>-<era>.svg`, which goes before `<id>.svg`.
+- A province has a stable `id` and a number `px` used in the `*.u16.gz` id rasters. Province index (position in `map.provinces`) is runtime only: never store it.
+- `GameState.owner` holds 0 for unowned, otherwise faction index + 1.
+- In the packaged app packs are plain files in `resources/packs`. `PACKS_DIR` overrides the folder in development and tests only.
+
+E2e tests start the app with their own temporary `--user-data-dir` (`tests/e2e/launch.ts`); never start it without one in a test, or it writes over the user's saved games.
+
+Tests run on packs freshly imported from the mockup into a temporary folder, so editing `packs/` never breaks them; live `packs/` is only checked for errors.
+
+### Mockup
+
+`tools/mockup/` is a read-only copy of the browser prototype. Port rules and drawing from it (`src/js/06-rules.js`, `07-draw-map.js`, `08-orders.js`, `09-battle.js`; expected behaviour in `tests/rules.test.mjs`). `tools/importMockup.mjs` generated the data in `packs/` (not the rule `.ts` files); rerunning it with `--force` overwrites manual edits, so change balance numbers in both places. The images in `packs/symbols/` are newer than the importer: they come from `docs/mockups/ky-hieu/symbols.js`, the draft on which the user settled the look of all symbols.
+
+## Decisions made with the user
+
+- A real desktop app, not a website. Electron was chosen by the user after a benchmark against Godot.
+- The map must scale to the whole world later, so rendering and turn logic must cope with about 10,000 provinces and 2,000 corps. The mockup's path search does not: use a priority queue and look corps up by province.
+- Players never draw: they pick a corps and an order, the game draws arrows and defence lines.
+- Flat symbols only, no 2.5D or 3D.
+- Defence and moats are drawn along the whole province border, defence as one continuous battlement line. No stakes: fortifications are walls and moats only.
+- Corps cards are one piece in the "flag" look: name on top, size mark above the number of men on the right, rank on the left (bar, then one to three stars). Frames: self rectangle, ally square, enemy diamond, others a silver clover.
+- Symbol colours: self blue, allies green, enemies red, others black. Province fill follows the lord, not the relation.
+- Fixed by the user, do not tune: difficulty −10/0/+15/+25% on attack and defence of every computer country, allies included, never of the player; 500 siege men to work the engines, double wall damage, range of 2 provinces, walls only; peace and alliances of 35 turns; friendliness starting at 10, war justified from −60, friends from 30, allies from 60, −10 with neighbours for an unjustified war.
+- Other balance numbers are provisional and may be tuned. `docs/HUONG_DI.md` is the source for game rules: change it together with code and tests. Ask the user about items under "Còn chờ chốt"; do not decide them.
+- Do not present invented numbers as history; uncertain places and dates are listed in `docs/HUONG_DI.md`.
+
+## Open points
+
+- The map does not show Hoàng Sa and Trường Sa (Natural Earth does not include them with Vietnam). The user supplied data that has both (`docs/DU_LIEU_THE_GIOI.md`), not used yet. Raise this with the user before any release.
+- World map, population and religion data for a later phase is described in `docs/DU_LIEU_THE_GIOI.md`. It lies outside the project and is not to be used until the user starts that phase.
+- The app is unsigned and still has the default Electron icon.
+- Steps 1 (shell and map), 2a (combat core), the balance step after it and 2b (playing UI, `docs/superpowers/plans/2026-12-23-buoc-2b-giao-dien-choi.md`) are done: a whole game can be played. Next is step 3, money and pay (`docs/HUONG_DI.md`, "Việc tiếp theo").
+- The repo is `git@github.com:QunThanh/campaign-commander.git`, branch `main`. Commit and push only when the user asks. `docs/` is ignored by git at the user's wish, so it exists on this computer only: look before deleting or overwriting anything there.

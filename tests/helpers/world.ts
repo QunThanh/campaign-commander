@@ -1,0 +1,130 @@
+import { buildGraph } from '../../src/core/graph.ts';
+import type { Balance, Bundle, MapPack } from '../../src/core/packs/types.ts';
+import { resolveRules, type Rules, type World } from '../../src/core/rules.ts';
+import type { Corps, Faction, GameState, Stake, War } from '../../src/core/state.ts';
+import { ruleModules } from '../../src/ruleModules.ts';
+import { tinyBalance } from './tinyBalance.ts';
+
+const CLASSES = { foot: 1, levy: 1, horse: 2, siege: 1 };
+const BUILDINGS = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower', 'farm'];
+
+export const testBalance = (): Balance => ({
+  ...structuredClone(tinyBalance),
+  marchSpeed: CLASSES,
+  attack: { foot: 1, levy: 0.7, horse: 1.35, siege: 0 },
+  defence: { foot: 1.1, levy: 0.9, horse: 0.9, siege: 0 },
+  buildings: { wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', granary: 'granary', tower: 'tower' },
+  regularClass: 'foot', levyClass: 'levy', cavalryClass: 'horse', siegeClass: 'siege',
+  jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
+  start: { ...structuredClone(tinyBalance.start), mixes: [[{ class: 'foot', lag: 0, share: 1 }]] },
+  buildable: ['tower'],
+});
+
+export const shippedRules = (): Rules => {
+  const { rules } = resolveRules(['rules/co-ban'], ruleModules);
+  if (!rules) throw new Error('the shipped rules are incomplete');
+  return rules;
+};
+
+/** A computer that does nothing, so tests about the turn see only the orders they give. */
+const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], recruit: () => {} };
+
+export interface Setup {
+  /** "a-b b-c": provinces are created in order of appearance, 10 km apart on a line. */
+  links: string;
+  /** Faction id -> its provinces, the capital first, or '' for none. The first faction is the player. */
+  factions: Record<string, string>;
+  chieftains?: string[];
+  buildings?: Record<string, string[]>;
+  /** People by province; 10,000 where nothing is given. */
+  people?: Record<string, number>;
+  wars?: string[];
+  alliances?: string[];
+  /** Use the shipped computer player instead of an idle one. */
+  thinking?: boolean;
+}
+
+export interface TestGame {
+  w: World;
+  s: GameState;
+  /** Province index by id. */
+  p: (id: string) => number;
+  /** Faction index by id. */
+  f: (id: string) => number;
+  /** Adds a corps of infantry, or of the given class. */
+  corps: (faction: string, at: string, men: number, more?: Partial<Corps> & { class?: string }) => Corps;
+}
+
+function mapOf(links: string): MapPack {
+  const pairs = links.split(/\s+/).filter(Boolean).map((pair) => pair.split('-') as [string, string?]);
+  const ids = [...new Set(pairs.flat().filter((id) => id !== undefined))];
+  return {
+    unitKm: 1, home: [0, 0, 1, 1], bounds: [0, 0, 1, 1], zoom: { max: 3, mid: 1, near: 2 },
+    provinces: ids.map((id, i) => ({ id, name: id.toUpperCase(), modern: '', px: i + 1, x: i * 10, y: 0 })),
+    links: pairs.flatMap(([a, b]) => (b === undefined ? [] : [{ a, b, border: [] }])),
+    regions: [], tiles: [], rivers: [], mountains: [], labels: [],
+  };
+}
+
+/** A small world and an empty board, built without startGame() so rules can be tested one by one. */
+export function testGame(setup: Setup): TestGame {
+  const map = mapOf(setup.links);
+  const p = (id: string) => {
+    const index = map.provinces.findIndex((province) => province.id === id);
+    if (index < 0) throw new Error(`no province ${id}`);
+    return index;
+  };
+  const names = Object.keys(setup.factions);
+  const f = (id: string) => names.indexOf(id);
+  const lands = names.map((name) => (setup.factions[name] ?? '').split(/\s+/).filter(Boolean));
+  const factions: Faction[] = names.map((id, i) => ({
+    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one',
+  }));
+  const owner = map.provinces.map((province) => lands.findIndex((list) => list.includes(province.id)) + 1);
+  const buildings = map.provinces.map((province) => [...(setup.buildings?.[province.id] ?? [])]);
+  const people = map.provinces.map(({ id }) => setup.people?.[id] ?? 10_000);
+  const owners = Object.fromEntries(map.provinces.flatMap((province, i) => (owner[i] ? [[province.id, names[(owner[i] ?? 0) - 1] ?? '']] : [])));
+  const bundle: Bundle = {
+    manifest: { id: 'test', type: 'campaigns', name: 'Test', format: 1 },
+    campaign: {
+      map: 'm', rules: 'r', units: 'u', symbols: 's', era: 'now', defaultFaction: names[0] ?? '', regionColors: {}, unownedName: 'Nobody', chieftains: null, owners,
+      cultures: [{ id: 'one', name: 'One' }, { id: 'other', name: 'Other' }], provinceCultures: Object.fromEntries(map.provinces.map(({ id }) => [id, 'one'])),
+      factions: factions.map(({ id, name, color, capital, culture }) => ({ id, name, color, culture, capital: map.provinces[capital]?.id ?? '' })),
+      buildings: Object.fromEntries(map.provinces.map((province, i) => [province.id, buildings[i] ?? []])),
+      population: Object.fromEntries(map.provinces.map(({ id }, i) => [id, people[i] ?? 0])),
+    },
+    map, outlines: {}, rasters: [], balance: testBalance(),
+    units: {
+      eras: [{ id: 'now', name: 'Now' }],
+      classes: Object.keys(CLASSES).map((id) => ({ id, name: id, eras: { now: id } })),
+      buildings: BUILDINGS.map((id) => ({ id, name: id, note: '', showAt: 'near' })),
+    },
+    style: {} as Bundle['style'], symbolsDirs: [], rulesDirs: ['rules/co-ban'],
+  };
+  const w: World = { bundle, graph: buildGraph(map), rules: { ...shippedRules(), ai: setup.thinking ? shippedRules().ai : IDLE } };
+  const s: GameState = {
+    turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
+    wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
+    people: [...people], recruits: people.map(() => 0),
+    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, builtTurn: 0, outcome: null,
+  };
+  const pair = (text: string): [number, number] => { const [a = '', b = ''] = text.split('-'); return [f(a), f(b)]; };
+  s.wars = (setup.wars ?? []).map((text) => ({ sides: pair(text), since: 1, stakes: [emptyStake(), emptyStake()] }));
+  s.alliances = (setup.alliances ?? []).map((text) => ({ sides: pair(text), until: 999 }));
+
+  const corps: TestGame['corps'] = (faction, at, men, more = {}) => {
+    const { class: unitClass = 'foot', ...rest } = more;
+    const id = s.nextCorpsId++;
+    const made: Corps = {
+      id, faction: f(faction), number: s.corps.filter((c) => c.faction === f(faction)).length + 1, at: p(at), cameFrom: null,
+      units: [{ class: unitClass, lag: 0, men }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, ...rest,
+    };
+    s.corps.push(made);
+    return made;
+  };
+  return { w, s, p, f, corps };
+}
+
+/** For tests about who fights whom. Tests about points use declareWar(). */
+const emptyStake = (): Stake => ({ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 });
+export const warBetween = (s: GameState, a: number, b: number): War | undefined => s.wars.find(({ sides }) => sides.includes(a) && sides.includes(b));

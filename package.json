@@ -1,0 +1,42 @@
+{
+  "name": "campaign-commander",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turn-based map strategy game",
+  "author": "Campaign Commander",
+  "main": "out/main/main.js",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "import:mockup": "node tools/importMockup.mjs",
+    "check:packs": "node tools/checkPacks.ts",
+    "selfplay": "node tools/selfPlay.ts",
+    "bench": "node tools/makeStressPacks.mjs && npm run build && BENCH=1 playwright test bench",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

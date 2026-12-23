@@ -1,0 +1,174 @@
+import { describe, expect, test } from 'vitest';
+import { applyCommand, type Command } from '../../src/core/commands.ts';
+import { declareWar } from '../../src/core/peace.ts';
+import { menOf } from '../../src/core/state.ts';
+import { testGame, type TestGame } from '../helpers/world.ts';
+
+const problemOf = ({ w, s }: TestGame, command: Command) => {
+  const before = structuredClone(s);
+  const { state, events, problem } = applyCommand(w, s, command);
+  expect(s).toEqual(before);
+  if (problem !== null) expect([state, events]).toEqual([before, []]);
+  return problem;
+};
+const done = ({ w, s }: TestGame, command: Command) => {
+  const before = structuredClone(s);
+  const result = applyCommand(w, s, command);
+  expect(result.problem).toBeNull();
+  expect(s).toEqual(before);
+  return result;
+};
+
+const board = () => testGame({
+  links: 'home-second home-enemy home-lord home-wild lord-sea home-friend', factions: { me: 'home second', enemy: 'enemy', lord: 'lord sea', ally: 'friend' },
+  wars: ['me-enemy'], alliances: ['me-ally'],
+});
+
+describe('orders', () => {
+  test('attack enemies and unowned land; others need a war first', () => {
+    const game = board();
+    const { p, corps } = game;
+    const { id } = corps('me', 'home', 1000);
+    const order = (type: 'attack' | 'move', to: string) => problemOf(game, { type: 'order', corps: id, order: { type, to: p(to) } });
+    expect([order('attack', 'enemy'), order('attack', 'wild'), order('attack', 'lord'), order('attack', 'friend'), order('attack', 'second')]).toEqual([null, null, 'needsWar', 'friendly', 'friendly']);
+    expect([order('move', 'second'), order('move', 'friend'), order('move', 'enemy'), order('move', 'home')]).toEqual([null, null, 'notFriendly', 'badTarget']);
+    expect(problemOf(game, { type: 'order', corps: id, order: { type: 'attack', to: 99 } })).toBe('badTarget');
+    expect(problemOf(game, { type: 'order', corps: id, order: { type: 'move', to: 0.5 } })).toBe('badTarget');
+  });
+
+  test('a target without a way to it is refused', () => {
+    const game = testGame({ links: 'home-lord lord-far x', factions: { me: 'home x', lord: 'lord', enemy: 'far' }, wars: ['me-enemy'] });
+    const { id } = game.corps('me', 'home', 1000);
+    expect(problemOf(game, { type: 'order', corps: id, order: { type: 'attack', to: game.p('far') } })).toBe('noRoute');
+    expect(problemOf(game, { type: 'order', corps: id, order: { type: 'move', to: game.p('x') } })).toBe('noRoute');
+  });
+
+  test('corps in a siege, of others, or unknown take no orders', () => {
+    const game = board();
+    const { p, corps } = game;
+    const busy = corps('me', 'home', 1000, { engaged: true, order: { type: 'attack', to: p('enemy') } });
+    const theirs = corps('enemy', 'enemy', 1000);
+    const orders: ((id: number) => Command)[] = [(id) => ({ type: 'order', corps: id, order: { type: 'defend' } }), (id) => ({ type: 'clearOrder', corps: id }), (id) => ({ type: 'split', corps: id })];
+    for (const make of orders) expect([problemOf(game, make(busy.id)), problemOf(game, make(theirs.id)), problemOf(game, make(77))]).toEqual(['engaged', 'noCorps', 'noCorps']);
+  });
+
+  test('merging needs a partner in the same province, which then defends', () => {
+    const game = board();
+    const { corps } = game;
+    const [one, two, away] = [corps('me', 'home', 1000), corps('me', 'home', 1000), corps('me', 'second', 1000)];
+    const merge = (from: number, into: number): Command => ({ type: 'order', corps: from, order: { type: 'merge', into } });
+    expect([problemOf(game, merge(one.id, away.id)), problemOf(game, merge(one.id, one.id)), problemOf(game, merge(one.id, 77))]).toEqual(['badTarget', 'badTarget', 'badTarget']);
+    game.s = done(game, merge(one.id, two.id)).state;
+    expect(game.s.corps.map((c) => c.order)).toEqual([{ type: 'merge', into: two.id }, { type: 'defend' }, null]);
+    expect(problemOf(game, merge(two.id, one.id))).toBe('badTarget');
+    // Sending the partner away calls the merge off.
+    game.s = done(game, { type: 'order', corps: two.id, order: { type: 'move', to: game.p('second') } }).state;
+    expect(game.s.corps[0]?.order).toBeNull();
+    game.s = done(game, { type: 'clearOrder', corps: two.id }).state;
+    expect(game.s.corps[1]?.order).toBeNull();
+  });
+});
+
+describe('corps', () => {
+  test('splitting halves every unit and loses nobody', () => {
+    const game = board();
+    const c = game.corps('me', 'home', 0, { units: [{ class: 'foot', lag: 0, men: 801 }, { class: 'horse', lag: 1, men: 400 }], cutOffTurns: 2, resting: true, order: { type: 'defend' } });
+    const { state } = done(game, { type: 'split', corps: c.id });
+    const [old, half] = state.corps;
+    expect([menOf(old!), menOf(half!)]).toEqual([601, 600]);
+    expect(half).toMatchObject({ faction: 0, number: 2, at: c.at, order: null, resting: true, cutOffTurns: 2 });
+    expect(old?.order).toBeNull();
+    expect(half!.units.map((u) => [u.class, u.lag])).toEqual([['foot', 0], ['horse', 1]]);
+  });
+
+  test('600 men can be split however they are mixed, 599 cannot', () => {
+    const game = board();
+    const c = game.corps('me', 'home', 0, { units: [{ class: 'foot', lag: 0, men: 301 }, { class: 'horse', lag: 0, men: 299 }] });
+    expect(done(game, { type: 'split', corps: c.id }).state.corps.map(menOf)).toEqual([300, 300]);
+    c.units[0]!.men = 300;
+    expect(problemOf(game, { type: 'split', corps: c.id })).toBe('tooFew');
+  });
+});
+
+describe('diplomacy', () => {
+  test('declaring war', () => {
+    const game = board();
+    const { f, s } = game;
+    expect(problemOf(game, { type: 'declareWar', on: f('ally') })).toBe('alreadyAllied');
+    const { state, events } = done(game, { type: 'declareWar', on: f('lord') });
+    expect([state.wars.length, state.alliances.length]).toEqual([2, 1]);
+    expect(events).toEqual([{ type: 'warDeclared', by: 0, on: f('lord'), just: false }]);
+    s.truces.push({ sides: [f('lord'), 0], until: 9 });
+    expect([f('enemy'), f('lord'), 0, 42].map((on) => problemOf(game, { type: 'declareWar', on }))).toEqual(['atWar', 'truce', 'badTarget', 'badTarget']);
+  });
+
+  test('two allies at most; an alliance can be ended', () => {
+    const game = testGame({ links: 'me-a a-b b-c', factions: { me: 'me', a: 'a', b: 'b', c: 'c' }, alliances: ['me-a', 'b-me'] });
+    expect([1, 3].map((to) => problemOf(game, { type: 'offerAlliance', to }))).toEqual(['alreadyAllied', 'maxAllies']);
+    expect(done(game, { type: 'endAlliance', with: 2 }).state.alliances.map(({ sides }) => sides)).toEqual([[0, 1]]);
+    expect(problemOf(game, { type: 'endAlliance', with: 3 })).toBe('notAllied');
+  });
+
+  test('ceasefires: asking, and answering an offer', () => {
+    const game = board();
+    const { f, s } = game;
+    expect(problemOf(game, { type: 'proposeCeasefire', to: f('lord') })).toBe('notAtWar');
+    expect(problemOf(game, { type: 'answerCeasefire', from: f('enemy'), accept: true })).toBe('noOffer');
+    expect(done(game, { type: 'proposeCeasefire', to: f('enemy') }).events).toHaveLength(1);
+    s.refusals.push({ sides: [0, f('enemy')], until: 3 });
+    expect(problemOf(game, { type: 'proposeCeasefire', to: f('enemy') })).toBe('tooSoon');
+    s.ceasefireOffers = [f('enemy')];
+    expect(done(game, { type: 'answerCeasefire', from: f('enemy'), accept: true }).state).toMatchObject({ wars: [], ceasefireOffers: [] });
+    expect(done(game, { type: 'answerCeasefire', from: f('enemy'), accept: false }).state).toMatchObject({ wars: [{}], ceasefireOffers: [] });
+  });
+
+  test('demanding peace uses the rules of peace and can win the game', () => {
+    const game = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' } });
+    const { w, s, p, f } = game;
+    const demand: Command = { type: 'demandPeace', from: f('enemy'), demand: { provinces: [p('b')], men: 0 } };
+    expect(problemOf(game, demand)).toBe('notAtWar');
+    declareWar(w, s, 0, 1);
+    expect(problemOf(game, demand)).toBe('progress');
+    s.occupier[p('b')] = 1;
+    const { state, events } = done(game, demand);
+    expect(events.map((e) => e.type)).toEqual(['peace', 'eliminated', 'gameOver']);
+    expect([state.outcome, state.owner]).toEqual(['won', [1, 1]]);
+    game.s = state;
+    expect(problemOf(game, demand)).toBe('gameOver');
+  });
+});
+
+describe('building', () => {
+  test('one tower a turn, on own land, only what may be built', () => {
+    const game = board();
+    const { p } = game;
+    const build = (id: string, building = 'tower'): Command => ({ type: 'build', province: p(id), building });
+    expect([problemOf(game, build('enemy')), problemOf(game, build('home', 'wall'))]).toEqual(['notYours', 'notBuildable']);
+    game.s = done(game, build('home')).state;
+    expect(game.s.buildings[p('home')]).toEqual(['tower']);
+    expect(problemOf(game, build('second'))).toBe('oncePerTurn');
+    game.s.turn++;
+    expect(problemOf(game, build('home'))).toBe('alreadyBuilt');
+    expect(problemOf(game, build('second'))).toBeNull();
+  });
+
+  test('repairing a damaged wall can be switched on and off', () => {
+    const game = testGame({ links: 'a-b b-c', factions: { me: 'a b', other: 'c' }, buildings: { a: ['wall'], c: ['wall'] } });
+    const { p, s } = game;
+    const toggle = (id: string): Command => ({ type: 'toggleRepair', province: p(id) });
+    expect([problemOf(game, toggle('a')), problemOf(game, toggle('b')), problemOf(game, toggle('c'))]).toEqual(['notDamaged', 'notDamaged', 'notYours']);
+    s.wall[p('a')] = 40;
+    game.s = done(game, toggle('a')).state;
+    expect(game.s.repairing[p('a')]).toBe(true);
+    expect(done(game, toggle('a')).state.repairing[p('a')]).toBe(false);
+  });
+});
+
+test('splitting cannot get around the limit on corps, which would multiply the men that join every turn', () => {
+  const { w, s, corps } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  const mine = corps('me', 'a', 8000);
+  let state = s;
+  for (let i = 0; i < 2; i++) state = applyCommand(w, state, { type: 'split', corps: mine.id }).state;
+  expect(state.corps).toHaveLength(3);
+  expect(applyCommand(w, state, { type: 'split', corps: mine.id })).toEqual({ state, events: [], problem: 'tooManyCorps' });
+});

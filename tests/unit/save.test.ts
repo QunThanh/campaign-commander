@@ -1,0 +1,134 @@
+import { beforeAll, describe, expect, test } from 'vitest';
+import { applyCommand, orderProblem } from '../../src/core/commands.ts';
+import { buildGraph } from '../../src/core/graph.ts';
+import type { World } from '../../src/core/rules.ts';
+import { fromSave, toSave } from '../../src/core/save.ts';
+import { startGame } from '../../src/core/setup.ts';
+import type { GameState } from '../../src/core/state.ts';
+import { runTurn } from '../../src/core/turn.ts';
+import { LUOC_DO, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
+
+let w: World;
+let other: World;
+/** A position in the middle of a war, with something in every list. */
+let busy: GameState;
+beforeAll(async () => {
+  const worlds = await realWorlds();
+  [w, other] = [worlds[SU_CHEP]!, worlds[LUOC_DO]!];
+  busy = startGame(w, { player: 'dinh-bo-linh', difficulty: 'hard', seed: 5 });
+  busy = applyCommand(w, busy, { type: 'declareWar', on: 4 }).state;
+  for (let turn = 0; turn < 12; turn++) busy = runTurn(w, attackSomething(busy)).state;
+  busy.alliances.push({ sides: [0, 7], until: 30 });
+  busy.opinions['0-3'] = -45;
+  busy.efforts.push({ from: 0, to: 3, kind: 'provoke', until: 40 });
+  busy.truces.push({ sides: [0, 6], until: 30 });
+  busy.refusals.push({ sides: [4, 0], until: 25 });
+  busy.ceasefireOffers.push(4);
+  busy.allianceAsked[7] = 3;
+  busy.corps[0]!.wins = 3.25;
+  busy.repairing[3] = true;
+  busy.occupier[3] = 5;
+  const [first, second] = busy.corps.filter((corps) => corps.faction === 0);
+  if (first && second) first.order = { type: 'merge', into: second.id };
+});
+
+const attackSomething = (s: GameState): GameState => {
+  const corps = s.corps.find((one) => one.faction === s.player && !one.engaged);
+  const to = corps && w.graph.neighbours[corps.at]?.find((next) => orderProblem(w, s, corps, { type: 'attack', to: next }) === null);
+  return corps && to !== undefined ? applyCommand(w, s, { type: 'order', corps: corps.id, order: { type: 'attack', to } }).state : s;
+};
+const played = (world: World, s: GameState, turns: number): GameState => {
+  let now = s;
+  for (let turn = 0; turn < turns; turn++) now = runTurn(world, now).state;
+  return now;
+};
+const edited = (change: (file: any) => void): string => {
+  const file = JSON.parse(toSave(w.bundle, busy));
+  change(file);
+  return JSON.stringify(file);
+};
+
+test('a saved game opens exactly as it was and goes on the same way', () => {
+  const { state, problem } = fromSave(w.bundle, toSave(w.bundle, busy));
+  expect(problem).toBeNull();
+  expect(state).toEqual(busy);
+  expect(played(w, state!, 10)).toEqual(played(w, busy, 10));
+});
+
+test('a campaign without cultures can be saved and opened', () => {
+  const campaign = { ...w.bundle.campaign, cultures: [], provinceCultures: {}, factions: w.bundle.campaign.factions.map((one) => ({ ...one, culture: '' })) };
+  const plain = { ...w, bundle: { ...w.bundle, campaign } };
+  const s = startGame(plain, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 1 });
+  expect(fromSave(plain.bundle, toSave(plain.bundle, s))).toEqual({ state: s, problem: null });
+});
+
+test('a game saved before there was experience still opens, with nobody having any', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => file.corps.forEach((corps: any) => delete corps.wins)));
+  expect(problem).toBeNull();
+  expect(state?.corps.every((corps) => corps.wins === 0)).toBe(true);
+});
+
+test('provinces and factions are written by id, never by index', () => {
+  const file = JSON.parse(toSave(w.bundle, busy));
+  expect(file).toMatchObject({ format: 1, campaign: SU_CHEP, packs: { map: 'bac-bo', rules: 'co-ban', units: 'sau-thoi-ky', symbols: 'ban-do-tac-chien' }, player: 'dinh-bo-linh' });
+  expect(Object.keys(file.provinces).sort()).toEqual(w.bundle.map.provinces.map((province) => province.id).sort());
+  expect(file.corps[0]).toMatchObject({ faction: busy.factions[busy.corps[0]!.faction]!.id, at: w.bundle.map.provinces[busy.corps[0]!.at]!.id });
+});
+
+test('a map whose provinces were put in another order still opens the game correctly', () => {
+  const text = toSave(w.bundle, busy);
+  const map = { ...w.bundle.map, provinces: w.bundle.map.provinces.toReversed() };
+  const turned = { ...w.bundle, map };
+  const { state } = fromSave(turned, text);
+  const last = map.provinces.length - 1;
+  expect(state!.owner).toEqual(busy.owner.toReversed());
+  expect(state!.corps.map((corps) => last - corps.at)).toEqual(busy.corps.map((corps) => corps.at));
+  expect(state!.factions.map((faction) => last - faction.capital)).toEqual(busy.factions.map((faction) => faction.capital));
+  expect(state!.wars.map((war) => war.stakes.map((stake) => last - stake.capital))).toEqual(busy.wars.map((war) => war.stakes.map((stake) => stake.capital)));
+  expect(JSON.parse(toSave(turned, state!))).toEqual(JSON.parse(text));
+  expect(runTurn({ ...w, bundle: turned, graph: buildGraph(map) }, state!).state.turn).toBe(busy.turn + 1);
+});
+
+describe('files that cannot be opened', () => {
+  test('cut off or not a save at all', () => {
+    const text = toSave(w.bundle, busy);
+    for (const bad of ['', 'null', '[]', '{}', '"x"', text.slice(0, text.length / 2)]) expect(fromSave(w.bundle, bad)).toEqual({ state: null, problem: 'broken' });
+  });
+
+  test('every part is needed', () => {
+    for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy)))) {
+      expect([key, fromSave(w.bundle, edited((file) => delete file[key])).problem]).toEqual([key, 'broken']);
+    }
+  });
+
+  test('values that would break the game later', () => {
+    const wrong: ((file: any) => void)[] = [
+      (file) => (file.corps[0].faction = 'khong-co'), (file) => (file.corps[0].units[0].men = -5),
+      (file) => (file.corps[0].units[0].men = 'nhiều'), (file) => (file.corps[0].units = []), (file) => (file.corps[0].wins = -1), (file) => (file.corps[0].wins = 'x'),
+      (file) => (file.corps[1].id = file.corps[0].id), (file) => (file.nextCorpsId = 1), (file) => (file.corps[0].order = { type: 'fly' }),
+      (file) => (file.corps[0].at = 5), (file) => (file.corps[0].order = { type: 'defend' }, file.corps[0].engaged = true),
+      (file) => (file.player = 'khong-co'), (file) => (file.difficulty = 'x'), (file) => (file.factions[1].id = file.factions[0].id), (file) => (file.turn = 0),
+      (file) => (file.wars[0].stakes = []), (file) => (file.wars[0].sides[1] = file.wars[0].sides[0]), (file) => (file.outcome = 'x'),
+      (file) => (file.opinions[0].value = 101), (file) => (file.efforts[0].kind = 'x'), (file) => (file.efforts[0].to = file.efforts[0].from),
+      (file) => ((Object.values(file.provinces)[0] as any).owner = 'khong-co'), (file) => ((Object.values(file.provinces)[0] as any).wall = 'x'),
+    ];
+    wrong.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'broken']));
+  });
+
+  test('things the packs no longer have, or have since', () => {
+    const changed: ((file: any) => void)[] = [
+      (file) => (file.corps[0].at = 'khong-co'), (file) => (file.corps[0].order = { type: 'attack', to: 'khong-co' }), (file) => (file.corps[0].units[0].class = 'khong-co'),
+      (file) => (file.factions[0].culture = 'khong-co'), (file) => (file.provinces['khong-co'] = Object.values(file.provinces)[0]),
+      (file) => delete file.provinces[Object.keys(file.provinces)[0]!], (file) => ((Object.values(file.provinces)[0] as any).buildings = ['khong-co']),
+    ];
+    changed.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'packs']));
+    // Damage that no pack explains counts more.
+    expect(fromSave(w.bundle, edited((file) => { file.corps[0].at = 'khong-co'; file.turn = 0; })).problem).toBe('broken');
+  });
+
+  test('another version, another campaign or other packs', () => {
+    expect(fromSave(w.bundle, edited((file) => (file.format = 2)))).toEqual({ state: null, problem: 'version' });
+    expect(fromSave(other.bundle, toSave(w.bundle, busy))).toEqual({ state: null, problem: 'packs' });
+    for (const pack of ['map', 'rules', 'units', 'symbols']) expect(fromSave(w.bundle, edited((file) => (file.packs[pack] = 'khac'))).problem).toBe('packs');
+  });
+});

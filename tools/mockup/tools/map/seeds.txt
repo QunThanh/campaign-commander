@@ -1,0 +1,52 @@
+Bình Kiều|105.60|19.80|nxx|.|1|1|vùng Triệu Sơn, Thanh Hóa
+Cửu Chân|105.84|19.74|.|.|0|0|vùng thành phố Thanh Hóa
+Nông Cống|105.72|19.48|nxx|.|0|0|nam Thanh Hóa
+Thọ Xuân|105.40|19.60|nxx|.|0|0|tây Thanh Hóa
+Hoa Lư|105.91|20.28|dbl|.|1|1|Ninh Bình
+Trường Yên|105.62|20.38|dbl|.|0|0|tây Ninh Bình
+Đại Hoàng|105.95|20.02|dbl|.|0|0|nam Ninh Bình, bắc Thanh Hóa
+Thạch Thành|105.45|20.15|dbl|.|0|0|bắc Thanh Hóa
+Chu Diên|105.93|20.60|dbl|.|0|0|Ninh Bình (Hà Nam cũ)
+Đằng Châu|106.05|20.66|dbl|pbh|0|1|Hưng Yên
+Bố Hải Khẩu|106.36|20.46|tl|.|1|1|Hưng Yên (Thái Bình cũ)
+Hải Thanh|106.25|20.22|tl|.|0|0|Ninh Bình (Nam Định cũ)
+Vân Đồn|107.42|21.07|pbh|-|1|0|Quảng Ninh
+An Biên|106.68|20.84|pbh|-|0|0|Hải Phòng
+Hải Đông|107.05|21.05|pbh|-|0|0|Quảng Ninh
+Đỗ Động|105.76|20.85|dct|.|1|1|Thanh Oai, Hà Nội
+Quốc Oai|105.62|20.98|dct|.|0|0|tây Hà Nội
+Đường Lâm|105.47|21.13|dct|nnk|0|1|Sơn Tây, Hà Nội
+Ba Vì|105.40|21.00|dct|nnk|0|0|Ba Vì, Hà Nội
+Đà Giang|105.30|20.65|dct|.|0|0|Phú Thọ (Hòa Bình cũ)
+Tây Phù Liệt|105.86|20.94|ns|.|1|1|Thanh Trì, Hà Nội
+Tế Giang|105.97|20.92|ld|.|1|1|Văn Giang, Hưng Yên
+Hồng Châu|106.25|20.78|ld|.|0|0|Hải Phòng (Hải Dương cũ)
+Siêu Loại|106.09|21.03|lk|.|1|1|Thuận Thành, Bắc Ninh
+Nam Sách|106.38|21.05|lk|.|0|0|Hải Phòng (Hải Dương cũ)
+Tiên Du|106.03|21.13|ntt|.|1|1|Tiên Du, Bắc Ninh
+Vũ Ninh|106.25|21.35|ntt|.|0|0|Bắc Ninh (Bắc Giang cũ)
+Lạng Giang|106.45|21.75|ntt|.|0|0|nam Lạng Sơn
+Tam Đái|105.60|21.23|nk|.|1|1|Yên Lạc, Phú Thọ (Vĩnh Phúc cũ)
+Tam Dương|105.55|21.50|nk|.|0|0|Phú Thọ (Vĩnh Phúc cũ)
+Vũ Nhai|105.90|21.65|nk|.|0|0|Thái Nguyên
+Định Hóa|105.62|21.98|nk|.|0|0|bắc Thái Nguyên
+Phong Châu|105.42|21.31|kch|.|1|1|Việt Trì, Phú Thọ
+Đoan Hùng|105.18|21.62|kch|.|0|0|bắc Phú Thọ
+Quy Hóa|104.85|21.88|kch|.|0|0|Lào Cai (Yên Bái cũ)
+Hồi Hồ|105.12|21.38|kt|.|1|1|Cẩm Khê, Phú Thọ
+Thanh Xuyên|105.12|21.05|kt|.|0|0|nam Phú Thọ
+Phù Yên|104.60|21.30|kt|.|0|0|đông Sơn La
+Cổ Loa|105.87|21.12|n4|.|0|0|Đông Anh, Hà Nội
+Hoan Châu|105.66|18.70|nnk|-|1|0|Vinh, Nghệ An
+Diễn Châu|105.45|18.98|nnk|-|0|0|Nghệ An
+Phúc Lộc|106.05|18.38|nnk|-|0|0|Hà Tĩnh
+Hương Khê|105.75|18.15|n3|.|0|0|tây Hà Tĩnh
+Vị Long|105.30|22.35|n1|.|0|0|Tuyên Quang
+Bình Nguyên|105.10|22.95|n1|.|0|0|Tuyên Quang (Hà Giang cũ)
+Quảng Nguyên|106.20|22.70|n1|.|0|0|Cao Bằng
+Lạng Châu|106.55|22.15|n1|.|0|0|bắc Lạng Sơn
+Tô Mậu|107.10|21.45|n6|.|0|0|Quảng Ninh, đông Lạng Sơn
+Lâm Tây|104.12|21.92|.|.|0|0|Sơn La
+Mộc Châu|104.52|20.80|.|.|0|0|Mộc Châu, Sơn La
+Quan Sơn|105.05|20.25|n5|.|0|0|tây Thanh Hóa
+Quỳ Châu|105.05|19.45|n5|.|0|0|tây Nghệ An

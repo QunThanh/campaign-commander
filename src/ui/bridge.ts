@@ -1,0 +1,21 @@
+import type { SaveStore } from '../../electron/saves.ts';
+import type { PackSource } from '../core/packs/source.ts';
+
+/** What electron/preload.ts puts on the window. */
+interface Bridge { packs: PackSource; saves: SaveStore; isE2E: boolean }
+
+const bridge = globalThis as unknown as Bridge;
+
+export const packSource: PackSource = bridge.packs;
+export const saves: SaveStore = bridge.saves;
+
+/** Gives end-to-end tests access to live state. Does nothing in normal use. */
+export function exposeForTests(value: unknown): void {
+  if (bridge.isE2E) Object.assign(globalThis, { __e2e: value });
+}
+
+/** Decides everything left to chance in a new game. Always the same in tests. */
+export function newSeed(): number {
+  if (bridge.isE2E) return 1;
+  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 1;
+}
