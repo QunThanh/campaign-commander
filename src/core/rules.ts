@@ -30,6 +30,8 @@ export interface Rules {
     /** ratio = weaker / stronger, 0..1. Returns the share of men each side keeps. */
     assaultLosses(w: World, ratio: number, won: boolean): { attackers: number; defenders: number };
     clashLosses(w: World, ratio: number): { winner: number; loser: number };
+    /** How many wins a victory counts for in the experience of the corps that won it. */
+    winWorth(w: World, ratio: number): number;
   };
   movement: {
     speed(w: World, corps: Corps): number;
@@ -81,7 +83,7 @@ export interface Rules {
 
 /** Functions each file must export, checked before a game starts instead of crashing in the middle of one. */
 export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & string)[] } = {
-  combat: ['attackPower', 'defencePower', 'fieldPower', 'hasSiege', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses'],
+  combat: ['attackPower', 'defencePower', 'fieldPower', 'hasSiege', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses', 'winWorth'],
   movement: ['speed', 'canPass', 'stepCost'],
   supply: ['strain', 'reinforcement'],
   vision: ['sees'],

@@ -111,19 +111,20 @@ function clashAt(t: Turn, province: number): void {
   if (!found) return;
   const { w, s } = t;
   const { intruders, others, walls } = found;
-  const { fieldPower, fortification, clashLosses } = w.rules.combat;
+  const { fieldPower, fortification, clashLosses, winWorth } = w.rules.combat;
   const attack = fieldPower(w, s, intruders) * luck(t);
   const defence = fieldPower(w, s, others) * (walls ? fortification(w, s, province) : 1);
   const won = attack > defence;
   const [winners, losers] = won ? [intruders, others] : [others, intruders];
   const [winner, loser] = [leaderOf(s, winners), leaderOf(s, losers)];
-  const kept = clashLosses(w, Math.min(attack, defence) / Math.max(attack, defence, 1));
+  const ratio = Math.min(attack, defence) / Math.max(attack, defence, 1);
+  const kept = clashLosses(w, ratio);
   const road = new Set(winners.flatMap((corps) => (corps.order?.type === 'attack' || corps.order?.type === 'move' ? (routeOf(w, s, corps, corps.order.to) ?? []) : [])));
   const factions = partiesOf([...winners, ...losers]);
   const winnerLost = sufferLosses(t, winners, kept.winner, loser);
   const loserLost = sufferLosses(t, losers, kept.loser, winner);
   t.events.push({ type: 'clash', province, winner, loser, factions, winnerLost, loserLost });
-  creditWin(winners);
+  creditWin(winners, winWorth(w, ratio));
   if (won || !walls) for (const corps of winners) corps.resting = true;
   for (const corps of losers) {
     const wayBack = !won && corps.cameFrom !== null && corps.cameFrom !== province ? corps.cameFrom : undefined;
@@ -244,16 +245,17 @@ function assaultAt(t: Turn, plan: Assault): void {
   const wall = s.wall[province] ?? 0;
   if (wall > 0) s.wall[province] = Math.max(0, Math.round(wall - combat.wallDamage(w, side, won)));
 
-  const kept = combat.assaultLosses(w, Math.min(attack, defence) / Math.max(attack, defence, 1), won);
+  const ratio = Math.min(attack, defence) / Math.max(attack, defence, 1);
+  const kept = combat.assaultLosses(w, ratio, won);
   const attackersLost = sufferLosses(t, side, kept.attackers, defender);
   const garrison = s.garrison[province] ?? 0;
   s.garrison[province] = won ? 0 : Math.round(garrison * kept.defenders);
   const defendersLost = sufferLosses(t, defenders, kept.defenders, attacker) + garrison - (s.garrison[province] ?? 0);
   events.push({ type: 'assault', province, attacker, defender, factions: partiesOf([...side, ...defenders], defender), won, attackersLost, defendersLost, wall: s.wall[province] ?? 0, joint });
   // Marching into a province that no corps holds teaches nobody anything.
-  if (won && defenders.length > 0) creditWin(side);
+  if (won && defenders.length > 0) creditWin(side, combat.winWorth(w, ratio));
   if (!won) {
-    creditWin(defenders);
+    creditWin(defenders, combat.winWorth(w, ratio));
     for (const corps of side) corps.engaged = true;
     return;
   }

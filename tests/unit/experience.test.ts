@@ -8,10 +8,10 @@ import { testGame, type Setup } from '../helpers/world.ts';
 
 const attack = (to: number) => ({ order: { type: 'attack', to } }) as const;
 const winsOf = (s: GameState, corps: Corps) => s.corps.find(({ id }) => id === corps.id)?.wins;
-/** Without luck, and without recruits who would thin out the experience. */
+/** Without luck, without recruits who would thin out the experience, and with every win counting for one. */
 const board = (setup: Partial<Setup> = {}) => {
   const game = testGame({ links: 'a-b b-c', factions: { me: 'a', enemy: 'b c' }, wars: ['me-enemy'], people: { a: 0, b: 0, c: 0 }, ...setup });
-  game.w.bundle.balance.combat.luck = 0;
+  Object.assign(game.w.bundle.balance.combat, { luck: 0, closeWinBonus: 0 });
   return game;
 };
 
@@ -70,6 +70,22 @@ describe('a win', () => {
     const enemy = corps('enemy', 'b', 1000);
     const { state } = runTurn(w, s);
     expect([winsOf(state, mine), winsOf(state, enemy)]).toEqual([1, 0]);
+  });
+
+  test('counts for up to two, the closer the fight was', () => {
+    const { w, s, p, corps } = board();
+    w.bundle.balance.combat.closeWinBonus = 1;
+    expect([0, 0.5, 1].map((ratio) => w.rules.combat.winWorth(w, ratio))).toEqual([1, 1.5, 2]);
+    const worth = (men: number) => {
+      s.corps = [];
+      const mine = corps('me', 'a', men, attack(p('b')));
+      corps('enemy', 'b', 5000);
+      return winsOf(runTurn(w, s).state, mine)!;
+    };
+    const [hard, easy] = [worth(9000), worth(60_000)];
+    expect(hard).toBeGreaterThan(1.7);
+    expect(easy).toBeLessThan(1.2);
+    expect(easy).toBeGreaterThan(1);
   });
 
   test('is not a bombardment', () => {

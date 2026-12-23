@@ -8,7 +8,7 @@ export const tinyBalance = {
   siegeClass: 'linh', regularClass: 'linh', levyClass: 'linh', cavalryClass: 'linh',
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.1, wallBonus: 0.35, moatBonus: 0.2, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
-    luck: 0.12, jointMinMen: 1000, minMen: 300, retreatMinMen: 400, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, siegeWallFactor: 2, siegeMinMen: 500, bombardDamage: 15, bombardMax: 45, bombardRange: 2, wallRepair: 25,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, retreatMinMen: 400, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, siegeWallFactor: 2, siegeMinMen: 500, bombardDamage: 15, bombardMax: 45, bombardRange: 2, wallRepair: 25, closeWinBonus: 1,
   },
   supply: {
     cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2, granaryFactor: 0.5,

@@ -40,7 +40,7 @@ If `npm install` fails with `EACCES` in `~/.npm`, the cache has root-owned files
 - All chance comes from `random(s)`, whose seed is in the state: the same state always gives the same turn. No `Math.random` or `Date`.
 - Inside `withCorpsIndex`, corps may only be moved, added or removed with the functions in `state.ts`.
 - `GameState.occupier` is land taken during a war; `holderOf` is who controls a province now. `Corps.faction` and war sides are plain faction indexes, without the + 1 of `owner`.
-- `Corps.wins` is an average over the men, so it may be a fraction. `addUnit` needs the wins of the men who join; ranks come from `experience.ts` and `ranks` in `balance.json`. Never tell the player the rank of a foreign corps.
+- `Corps.wins` is an average over the men, so it may be a fraction. Only victories over a foreign corps count, each for 1 to 2 by how even the fight was (`winWorth` in the rule pack). `addUnit` needs the wins of the men who join; ranks come from `experience.ts` and `ranks` in `balance.json`. Never tell the player the rank of a foreign corps.
 - `GameState.people` and `recruits` are per province; men come from there only, through `recruit.ts`. `opinions` keeps only pairs that differ from the start value: read it with `opinionOf`, change it with `changeOpinion`.
 - `save.ts` writes ids and checks every field when reading. A new field of `GameState` must be added there; `save.test.ts` fails otherwise.
 

@@ -20,7 +20,7 @@ export interface Corps {
   engaged: boolean;
   resting: boolean;
   cutOffTurns: number;
-  /** Battles won, averaged over the men, so it need not be whole. */
+  /** Battles won, hard ones counting for more, averaged over the men: it need not be whole. */
   wins: number;
 }
 export interface Faction { id: string; name: string; color: string; kind: 'major' | 'chieftain'; capital: number; alive: boolean; culture: string }
@@ -169,13 +169,14 @@ export function freeNumber(s: GameState, faction: number): number {
 }
 
 const WINS_PRECISION = 1000;
+/** Without this, corps of equal experience could lose their rank to an inexact sum. */
+export const roundWins = (wins: number): number => Math.round(wins * WINS_PRECISION) / WINS_PRECISION;
 
 /** Adds men who have won `wins` battles to the unit of the same class and age, or as a new unit. */
 export function addUnit(corps: Corps, unit: Unit, wins: number): void {
   if (unit.men <= 0) return;
   const before = menOf(corps);
-  // Rounded, or corps of equal experience could lose their rank to an inexact sum.
-  corps.wins = Math.round(((corps.wins * before + wins * unit.men) / (before + unit.men)) * WINS_PRECISION) / WINS_PRECISION;
+  corps.wins = roundWins((corps.wins * before + wins * unit.men) / (before + unit.men));
   const same = corps.units.find((own) => own.class === unit.class && own.lag === unit.lag);
   if (same) same.men += unit.men;
   if (!same) corps.units.push({ ...unit });

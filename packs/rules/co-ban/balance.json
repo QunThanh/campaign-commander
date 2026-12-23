@@ -8,7 +8,7 @@
   "regularClass": "chinh-quy",
   "levyClass": "quan-dan",
   "cavalryClass": "co-dong",
-  "combat": {"eraLagPenalty":0.12,"stableBonus":0.2,"wallBonus":0.35,"moatBonus":0.15,"towerBonus":0.05,"defendStance":1.25,"attackStance":0.7,"militia":1000,"capitalMilitia":2500,"luck":0.12,"jointMinMen":1000,"minMen":300,"retreatMinMen":400,"wallDamageMin":6,"wallDamageMax":60,"wallDamagePerMan":0.0035,"siegeWallFactor":2,"siegeMinMen":500,"bombardDamage":15,"bombardMax":45,"bombardRange":2,"wallRepair":25},
+  "combat": {"eraLagPenalty":0.12,"stableBonus":0.2,"wallBonus":0.35,"moatBonus":0.15,"towerBonus":0.05,"defendStance":1.25,"attackStance":0.7,"militia":1000,"capitalMilitia":2500,"luck":0.12,"jointMinMen":1000,"minMen":300,"retreatMinMen":400,"wallDamageMin":6,"wallDamageMax":60,"wallDamagePerMan":0.0035,"siegeWallFactor":2,"siegeMinMen":500,"bombardDamage":15,"bombardMax":45,"bombardRange":2,"wallRepair":25,"closeWinBonus":1},
   "supply": {"cutOffFirst":0.04,"cutOffStep":0.02,"cutOffMax":0.12,"surroundedPerProvince":0.03,"surroundedMax":0.12,"totalMax":0.2,"granaryFactor":0.5,"playerSideCap":9000,"computerCap":6000},
   "peace": {"capitalBase":10,"provinceBase":2,"perBuilding":1,"maxBuildings":4,"menPerPoint":1000,"capitalProgress":0.5,"demandAt":0.8,"normalPriceUpTo":50,"truceTurns":35,"ceasefireMin":0.05,"ceasefireMax":0.95,"ceasefireRetry":3},
   "difficulty": {

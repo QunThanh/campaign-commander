@@ -102,5 +102,8 @@ const combat: Rules['combat'] = {
   },
 
   clashLosses: (_w, ratio) => ({ winner: 1 - CLASH_WINNER_LOSES * ratio, loser: CLASH_LOSER_KEEPS }),
+
+  // The closer the fight, the more the men learn from it.
+  winWorth: (w, ratio) => 1 + w.bundle.balance.combat.closeWinBonus * ratio,
 };
 export default combat;

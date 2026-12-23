@@ -36,6 +36,7 @@ export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'granary', 
 export const COMBAT_NUMBERS = [
   'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'capitalMilitia', 'luck', 'jointMinMen',
   'minMen', 'retreatMinMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'siegeWallFactor', 'siegeMinMen', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
+  'closeWinBonus',
 ] as const;
 export const SUPPLY_NUMBERS = [
   'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax', 'granaryFactor', 'playerSideCap', 'computerCap',

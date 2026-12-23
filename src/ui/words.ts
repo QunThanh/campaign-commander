@@ -338,7 +338,7 @@ export const TEXT = {
   corps: {
     name: 'Quân đoàn', number: (number: number) => `Quân đoàn ${number}`, of: (number: number, country: string) => `Quân đoàn ${number} của ${country}`,
     place: (country: string, province: string) => `${country}, ở ${province}`, at: (number: number, province: string) => `Quân đoàn ${number}, ${province}`,
-    men: 'Quân số', rank: 'Cấp bậc', wins: 'Trận thắng', winsNote: 'Tính trung bình theo số quân, nên lính mới vào sẽ làm giảm.', speed: 'Tốc độ', perTurn: (provinces: number) => `${provinces} tỉnh mỗi lượt`, resting: 'Nghỉ lượt này để chỉnh đốn sau trận đánh.',
+    men: 'Quân số', rank: 'Cấp bậc', wins: 'Kinh nghiệm', winsNote: 'Mỗi trận thắng được từ 1 điểm, trận ngang sức được nhiều hơn. Tính trung bình theo số quân, nên lính mới vào sẽ làm giảm.', speed: 'Tốc độ', perTurn: (provinces: number) => `${provinces} tỉnh mỗi lượt`, resting: 'Nghỉ lượt này để chỉnh đốn sau trận đánh.',
     own: 'Quân của bạn', count: (count: number) => `Quân của bạn (${count})`, none: 'Bạn không còn quân đoàn nào.',
   },
   orders: {
