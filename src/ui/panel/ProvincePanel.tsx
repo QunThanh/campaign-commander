@@ -1,33 +1,30 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { buildableAt, buildProblem, isHeld, type Command } from '../../core/commands.ts';
 import { friendly } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
-import { raiseProblem } from '../../core/recruit.ts';
-import { corpsAt, holderOf, menOf, type CorpsKind } from '../../core/state.ts';
-import { cultureWords, hiddenWords, kindName, numberWords, PROBLEM_WORDS, TEXT, totalWords, unitsWords } from '../words.ts';
+import type { Building } from '../../core/packs/types.ts';
+import { corpsAt, holderOf, menOf } from '../../core/state.ts';
+import { onDark } from '../../render/colors.ts';
+import { Banner, Icon, PackSymbol } from '../art.tsx';
+import type { Selection } from '../selection.ts';
+import { cultureWords, hiddenWords, mainCultureWords, numberWords, PROBLEM_WORDS, TEXT, totalWords } from '../words.ts';
+import { Act, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
+import { RaisePage } from './RaisePage.tsx';
 
 interface Props {
   game: Game;
   province: number;
+  page: Selection['page'];
   isLocked: boolean;
   onCommand: (command: Command) => void;
   onCorps: (corps: number) => void;
   onFaction: (faction: number) => void;
+  onPage: (page: Selection['page']) => void;
+  onClose: () => void;
 }
 
-const KINDS: CorpsKind[] = ['infantry', 'cavalry', 'siege'];
-
-/** A button with a line that says what it gives, or why it cannot be used. */
-function Choice({ name, note, isOff, onClick }: { name: string; note: string; isOff: boolean; onClick: () => void }) {
-  return (
-    <li>
-      <button type="button" disabled={isOff} onClick={onClick}>{name}</button>
-      <span className="muted">{note}</span>
-    </li>
-  );
-}
-
-export function ProvincePanel({ game, province: index, isLocked, onCommand, onCorps, onFaction }: Props) {
+export function ProvincePanel(props: Props) {
+  const { game, province: index, page, isLocked, onCommand, onCorps, onFaction, onPage, onClose } = props;
   const { world, state, bundle } = game;
   const { map, campaign, units, balance, style } = bundle;
   const province = map.provinces[index];
@@ -36,99 +33,98 @@ export function ProvincePanel({ game, province: index, isLocked, onCommand, onCo
   const owner = (state.owner[index] ?? 0) - 1;
   const holder = holderOf(state, index) - 1;
   const faction = state.factions[owner];
+  const color = faction?.color ?? style.unowned;
   const seatOf = state.factions.find((one) => one.alive && one.capital === index);
   const isMine = owner === state.player;
-  const buildable = buildableAt(world, state, index);
-  const buildings = (state.buildings[index] ?? []).flatMap((id) => units.buildings.find((building) => building.id === id) ?? []);
-  const wall = state.buildings[index]?.includes(balance.buildings.wall) ? (state.wall[index] ?? 0) : null;
+  const built = state.buildings[index] ?? [];
+  const known = (id: string) => units.buildings.find((building) => building.id === id) ?? [];
+  const buildings = built.flatMap(known);
+  const buildable = buildableAt(world, state, index).filter((id) => !built.includes(id));
+  const wall = built.includes(balance.buildings.wall) ? (state.wall[index] ?? 0) : null;
+  const cultures = state.cultures[index] ?? {};
+
+  if (page === 'raise' && isMine) return <RaisePage key={index} game={game} province={index} isLocked={isLocked} onCommand={onCommand} onBack={() => onPage(null)} onClose={onClose} />;
+  if (page === 'build' && buildable.length > 0) return <BuildPage {...props} name={province.name} color={onDark(color)} buildings={buildable.flatMap(known)} />;
 
   return (
-    <section className="province" aria-label={TEXT.province.name}>
-      <div>
-        <h2>{province.name}</h2>
-        {province.modern && <p className="muted">{TEXT.province.modern} <span>{province.modern}</span></p>}
-      </div>
-      <div>
-        <p className="owner"><i style={{ background: faction?.color ?? style.unowned }} /><span>{faction?.name ?? campaign.unownedName}</span></p>
-        {seatOf && <p className="muted">{TEXT.province.seatOf(seatOf.name)}</p>}
+    <Panel place="details" name={TEXT.province.name} about={index}>
+      <Head
+        title={province.name} above={province.modern && <>{TEXT.province.modern} <span>{province.modern}</span></>} note={seatOf ? TEXT.province.seatOf(seatOf.name) : (faction?.name ?? campaign.unownedName)}
+        banner={<Banner color={color} land={[index]} />} onClose={onClose}
+      />
+      <div className="body">
         {holder !== owner && <p className="problem">{TEXT.province.heldBy(state.factions[holder]?.name ?? '?')}</p>}
-      </div>
-      {owner >= 0 && !isMine && <div className="buttons"><button type="button" onClick={() => onFaction(owner)}>{TEXT.province.showCountry}</button></div>}
-      <dl className="facts">
-        <dt>{TEXT.province.people}</dt><dd>{numberWords(state.people[index] ?? 0)}</dd>
-        {campaign.cultures.length > 0 && [<dt key="cultures">{TEXT.province.cultures}</dt>, <dd key="cultures/shares">{cultureWords(bundle, state.cultures[index] ?? {})}</dd>]}
-        {isMine && [<dt key="recruits">{TEXT.province.recruits}</dt>, <dd key="recruits/men">{numberWords(world.rules.recruit.available(world, state, index))}</dd>]}
-        {wall !== null && [<dt key="wall">{TEXT.province.wall}</dt>, <dd key="wall/left">{numberWords(wall)}/100</dd>]}
-      </dl>
-      {wall !== null && wall < 100 && isHeld(state, index) && (
-        <div className="buttons">
-          <button type="button" disabled={isLocked} onClick={() => onCommand({ type: 'toggleRepair', province: index })}>{state.repairing[index] ? TEXT.province.stopRepair : TEXT.province.repair}</button>
-        </div>
-      )}
-      <div>
-        <h3>{TEXT.province.troops}</h3>
-        <Troops game={game} province={index} onCorps={onCorps} />
-      </div>
-      {isMine && <Raise key={index} game={game} province={index} isLocked={isLocked} onCommand={onCommand} />}
-      {!isMine && isHeld(state, index) && <p className="muted">{TEXT.province.noRaise}</p>}
-      <div>
-        <h3>{TEXT.province.buildings}</h3>
-        {buildings.length === 0 && <p className="muted">{TEXT.province.noBuildings}</p>}
-        <ul className="buildings">
-          {buildings.map((building) => <li key={building.id}><strong>{building.name}</strong><span>{building.note}</span></li>)}
-        </ul>
-        {buildable.length > 0 && (
-          <ul className="choices">
-            {buildable.map((id) => {
-              const building = units.buildings.find((one) => one.id === id);
-              const problem = buildProblem(world, state, index, id);
-              return <Choice key={id} name={TEXT.province.build(building?.name ?? id)} note={problem ? PROBLEM_WORDS[problem] : (building?.note ?? '')} isOff={isLocked || problem !== null} onClick={() => onCommand({ type: 'build', province: index, building: id })} />;
-            })}
-          </ul>
+        <Tiles
+          tiles={[
+            { name: TEXT.province.people, value: numberWords(state.people[index] ?? 0) },
+            ...(isMine ? [{ name: TEXT.province.recruits, value: numberWords(world.rules.recruit.available(world, state, index)) }] : []),
+            ...(wall === null ? [] : [{ name: TEXT.province.wall, value: `${numberWords(wall)}/100` }]),
+            ...(campaign.cultures.length > 0 ? [{ name: TEXT.province.cultures, value: mainCultureWords(bundle, cultures), title: cultureWords(bundle, cultures) }] : []),
+          ]}
+        />
+        {Object.keys(cultures).length > 1 && <p className="muted">{cultureWords(bundle, cultures)}</p>}
+        {wall !== null && wall < 100 && isHeld(state, index) && (
+          <Act name={state.repairing[index] ? TEXT.province.stopRepair : TEXT.province.repair} icon="round-shield" isOff={isLocked} onClick={() => onCommand({ type: 'toggleRepair', province: index })} />
         )}
+        <div className="row">
+          <h3>{TEXT.province.troops}</h3>
+          <Troops game={game} province={index} onCorps={onCorps} />
+        </div>
+        <div className="row">
+          <h3>{TEXT.province.buildings}</h3>
+          <Buildings key={index} buildings={buildings} color={onDark(color)} onAdd={buildable.length > 0 ? () => onPage('build') : null} />
+        </div>
+        {isMine && <Act name={TEXT.province.raise} icon="team-upgrade" kind="main" isOff={isLocked} onClick={() => onPage('raise')} />}
+        {!isMine && isHeld(state, index) && <p className="muted">{TEXT.province.noRaise}</p>}
+        {!isMine && faction && <Act name={TEXT.province.showCountry(faction.name)} icon="shaking-hands" kind="main" onClick={() => onFaction(owner)} />}
       </div>
-    </section>
+    </Panel>
   );
 }
 
-/** How many men to call up, all of them unless the player says otherwise, and into what kind of corps. */
-function Raise({ game, province, isLocked, onCommand }: Pick<Props, 'game' | 'province' | 'isLocked' | 'onCommand'>) {
-  const { world, state, bundle } = game;
-  const { available, units, engines } = world.rules.recruit;
-  const most = available(world, state, province);
-  /** Null stands for everybody there is. */
-  const [wanted, setWanted] = useState<number | null>(null);
-  const men = wanted ?? most;
-
-  const noteOf = (kind: CorpsKind): string => {
-    const problem = raiseProblem(world, state, state.player, province, kind, men);
-    if (problem === 'tooFewPeople' && kind === 'siege' && men <= most) return TEXT.province.perEngine(numberWords(bundle.balance.combat.menPerEngine));
-    if (problem) return PROBLEM_WORDS[problem];
-    const words = unitsWords(bundle, units(world, state, province, kind, men));
-    return kind === 'siege' ? TEXT.province.withEngines(words, engines(world, kind, men), kindName(bundle, kind)) : words;
-  };
-  const raise = (kind: CorpsKind) => {
-    onCommand({ type: 'raise', province, kind, men });
-    setWanted(null);
-  };
-
+/** Pictures of what stands in a province. The line below tells about the one that is pointed at. */
+function Buildings({ buildings, color, onAdd }: { buildings: Building[]; color: string; onAdd: (() => void) | null }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const building = buildings.find(({ id }) => id === shown);
+  const hint = buildings.length > 0 ? TEXT.province.buildingHint : TEXT.province.noBuildings;
   return (
-    <div>
-      <h3>{TEXT.province.raise}</h3>
-      <label className="men">
-        <span>{TEXT.province.men}<small>{TEXT.province.raiseNote}</small></span>
-        <input type="number" min={1} max={most} value={men} disabled={isLocked || most === 0} onChange={(event) => setWanted(Math.floor(Number(event.target.value) || 0))} />
-      </label>
-      <ul className="choices">
-        {KINDS.map((kind) => (
-          <Choice key={kind} name={kindName(bundle, kind)} note={noteOf(kind)} isOff={isLocked || raiseProblem(world, state, state.player, province, kind, men) !== null} onClick={() => raise(kind)} />
+    <>
+      <div className="icons">
+        {buildings.map(({ id, name }) => (
+          <button key={id} type="button" className="medal" aria-label={name} onPointerEnter={() => setShown(id)} onFocus={() => setShown(id)}>
+            <PackSymbol kind="buildings" id={id} cloth={color} field="#ffffff" />
+          </button>
         ))}
-      </ul>
-    </div>
+        {onAdd && <button type="button" className="add" aria-label={TEXT.province.addBuilding} title={TEXT.province.addBuilding} onClick={onAdd}><Icon name="plus" /></button>}
+      </div>
+      <p className="muted">{building ? TEXT.province.aboutBuilding(building.name, building.note) : hint}</p>
+    </>
   );
 }
 
-function Troops({ game, province, onCorps }: { game: Game; province: number; onCorps: (corps: number) => void }): ReactNode {
+interface BuildProps extends Props { name: string; color: string; buildings: Building[] }
+function BuildPage({ game, province, name, color, buildings, isLocked, onCommand, onPage, onClose }: BuildProps) {
+  return (
+    <Panel place="details" name={TEXT.province.addBuilding} about={province}>
+      <Head title={TEXT.province.addBuilding} note={TEXT.province.buildNote(name)} onBack={() => onPage(null)} onClose={onClose} />
+      <ul className="lines">
+        {buildings.map(({ id, name: building, note }) => {
+          const problem = buildProblem(game.world, game.state, province, id);
+          return (
+            <li key={id}>
+              <button type="button" aria-label={TEXT.province.build(building)} aria-description={problem ? PROBLEM_WORDS[problem] : note} disabled={isLocked || problem !== null} onClick={() => onCommand({ type: 'build', province, building: id })}>
+                <PackSymbol className="medal building" kind="buildings" id={id} cloth={color} field="#ffffff" />
+                <span className="grow">{building}<small>{note}</small>{problem && <small className="problem">{PROBLEM_WORDS[problem]}</small>}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+function Troops({ game, province, onCorps }: { game: Game; province: number; onCorps: (corps: number) => void }) {
   const { world, state, bundle } = game;
   const here = corpsAt(state, province);
   const ours = here.filter((corps) => friendly(state, corps.faction, state.player));
@@ -138,22 +134,25 @@ function Troops({ game, province, onCorps }: { game: Game; province: number; onC
   const garrison = holderOf(state, province) === 0 ? (state.garrison[province] ?? 0) : 0;
 
   return (
-    <ul className="troops">
-      {ours.map((corps) => (
-        <li key={corps.id}>
-          <button type="button" onClick={() => onCorps(corps.id)}>
-            <i style={{ background: state.factions[corps.faction]?.color }} />
-            <span>{corps.faction === state.player ? TEXT.corps.number(corps.number) : TEXT.corps.of(corps.number, state.factions[corps.faction]?.name ?? '?')}</span>
-            <strong>{numberWords(menOf(corps))}</strong>
-          </button>
-        </li>
-      ))}
-      {strangers.map((faction) => (
-        <li key={`f${faction}`} className="muted">{state.factions[faction]?.name}: {totalWords(bundle, others.filter((corps) => corps.faction === faction))}</li>
-      ))}
-      {garrison > 0 && <li className="muted">{TEXT.province.garrison(numberWords(garrison))}</li>}
-      {seen === 'nothing' && <li className="muted">{hiddenWords(world, state, province)}</li>}
-      {seen !== 'nothing' && here.length === 0 && garrison === 0 && <li className="muted">{TEXT.province.noCorps}</li>}
-    </ul>
+    <>
+      {ours.length > 0 && (
+        <div className="chips">
+          {ours.map((corps) => {
+            const { cloth, field, style } = sideOf(game, corps.faction);
+            const men = numberWords(menOf(corps));
+            const country = corps.faction === state.player ? undefined : TEXT.corps.of(corps.number, state.factions[corps.faction]?.name ?? '?');
+            return (
+              <button key={corps.id} type="button" className="corps" style={style} aria-label={TEXT.corps.cardOf(corps.number, men)} title={country} onClick={() => onCorps(corps.id)}>
+                <Face units={corps.units} hasEngines={corps.engines > 0} cloth={cloth} field={field} /><span>{TEXT.corps.card(corps.number)}</span><span>{men}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {strangers.map((faction) => <p key={faction}>{state.factions[faction]?.name}: {totalWords(bundle, others.filter((corps) => corps.faction === faction))}</p>)}
+      {garrison > 0 && <p>{TEXT.province.garrison(numberWords(garrison))}</p>}
+      {seen === 'nothing' && <p className="muted">{hiddenWords(world, state, province)}</p>}
+      {seen !== 'nothing' && here.length === 0 && garrison === 0 && <p className="muted">{TEXT.province.noCorps}</p>}
+    </>
   );
 }

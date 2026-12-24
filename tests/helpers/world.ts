@@ -102,7 +102,7 @@ export function testGame(setup: Setup): TestGame {
       classes: Object.keys(CLASSES).map((id) => ({ id, name: id, eras: { now: id } })),
       buildings: BUILDINGS.map((id) => ({ id, name: id, note: '', showAt: 'near' })),
     },
-    style: {} as Bundle['style'], symbolsDirs: [], rulesDirs: ['rules/co-ban'],
+    style: {} as Bundle['style'], flags: {}, symbolsDirs: [], rulesDirs: ['rules/co-ban'],
   };
   const w: World = { bundle, graph: buildGraph(map), rules: { ...shippedRules(), ai: setup.thinking ? shippedRules().ai : IDLE } };
   const s: GameState = {

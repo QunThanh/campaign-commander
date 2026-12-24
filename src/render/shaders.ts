@@ -89,22 +89,19 @@ vec3 baseColor(uint code) {
 
 vec3 provinceColor(uint code) {
   uvec4 state = stateOf(code);
-  bool selected = (state.b & 1u) == 1u;
   int province = 0;
   int faction = 0;
-  float selectedWidth = selected ? 2.0 : 1.0;
   for (int i = 0; i < 8; i++) {
-    uint near = codesAt(RING[i] * uBorder.x * selectedWidth).g;
+    uint near = codesAt(RING[i] * uBorder.x).g;
     uint wide = codesAt(RING[i] * uBorder.y).g;
     if (near != code) province++;
     if (wide != code && stateOf(wide).rg != state.rg) faction++;
   }
   uint shown = state.g != 0u && onStripe() ? state.g : state.r;
   vec3 color = colorAt(uFactionColors, int(shown));
-  if ((state.b & 2u) != 0u) color = mix(color, uAttack, 0.35);
-  if ((state.b & 4u) != 0u) color = mix(color, uMove, 0.35);
-  if (selected) color = mix(color, vec3(1.0), 0.4);
-  float line = max(strength(province) * (selected ? 1.0 : 0.33), strength(faction));
+  if ((state.b & 1u) != 0u) color = mix(color, uAttack, 0.35);
+  if ((state.b & 2u) != 0u) color = mix(color, uMove, 0.35);
+  float line = max(strength(province) * 0.33, strength(faction));
   return mix(color, uInk, line);
 }
 

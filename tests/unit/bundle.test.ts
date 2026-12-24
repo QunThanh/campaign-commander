@@ -41,6 +41,22 @@ test('a child symbols pack looks in its own folder first, then its parent', asyn
   expect((await load(files)).bundle?.symbolsDirs).toEqual(['symbols/kieu-hai', 'symbols/kieu-mot']);
 });
 
+test('a campaign may bring flags along; a file that fits no faction is only reported', async () => {
+  const flags = { 'campaigns/thu/flags/do.svg': '<svg/>', 'campaigns/thu/flags/ai-do.svg': '<svg/>', 'campaigns/thu/flags/xanh.txt': '' };
+  const { bundle, issues } = await load({ ...tinyPacks(), ...flags });
+  expect(bundle?.flags).toEqual({ do: 'campaigns/thu/flags/do.svg' });
+  expect(issues.map(({ file, level }) => [file, level])).toEqual([['packs/campaigns/thu/flags/ai-do.svg', 'warning'], ['packs/campaigns/thu/flags/xanh.txt', 'warning']]);
+  expect((await load(tinyPacks())).bundle?.flags).toEqual({});
+});
+
+test('a campaign has the flags of the one it extends, except those it replaces', async () => {
+  const child = { 'campaigns/con/pack.json': JSON.stringify({ id: 'con', type: 'campaigns', name: 'Con', format: 1, extends: 'thu' }), 'campaigns/con/campaign.json': '{}' };
+  const flags = { 'campaigns/thu/flags/do.svg': '', 'campaigns/thu/flags/xanh.png': '', 'campaigns/con/flags/do.png': '' };
+  const source = memorySource({ ...tinyPacks(), ...child, ...flags });
+  const { bundle } = await loadBundle(source, await loadCatalog(source), 'con');
+  expect(bundle?.flags).toEqual({ do: 'campaigns/con/flags/do.png', xanh: 'campaigns/thu/flags/xanh.png' });
+});
+
 const cases: [string, string, string, (files: Files) => Files][] = [
   ['no colour for allies', 'style.json', 'allyColor', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (delete s.allyColor))],
   ['no colour for others', 'style.json', 'neutralColor', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (delete s.neutralColor))],

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { NOTHING_SELECTED, select, type Selection } from '../../src/ui/selection.ts';
+import { NOTHING_SELECTED, select, shownList, type Selection } from '../../src/ui/selection.ts';
 import { testGame } from '../helpers/world.ts';
 
 const game = () => testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b', third: 'c' } });
@@ -53,6 +53,29 @@ test('the place that is looked at moves along with the selected corps', () => {
 test('closing the panel of a country closes the question about a war with it too', () => {
   const open = some({ province: 2, faction: 1, confirmWar: { on: 1, attack: null } });
   expect(select(open, { type: 'closeFaction' })).toEqual(some({ province: 2 }));
+});
+
+test('a list opens alone, closes with the same button and waits behind the panel of a country', () => {
+  const open = select(some({ province: 1, corps: [7], page: 'raise' }), { type: 'list', list: 'countries' });
+  expect(open).toEqual(some({ list: 'countries' }));
+  expect(select(open, { type: 'list', list: 'countries' })).toEqual(NOTHING_SELECTED);
+  expect(select(open, { type: 'list', list: 'log' })).toEqual(some({ list: 'log' }));
+  const country = select(open, { type: 'openFaction', faction: 1 });
+  expect([shownList(open), shownList(country), shownList(select(country, { type: 'closeFaction' }))]).toEqual(['countries', null, 'countries']);
+  // Hidden behind the country it is not "open": its button brings it back.
+  expect(select(country, { type: 'list', list: 'countries' })).toEqual(open);
+  expect(select(open, { type: 'escape' })).toEqual(NOTHING_SELECTED);
+});
+
+test('a page of a province closes with Escape, once the work is done, and when the land is lost', () => {
+  const { s } = game();
+  const open = select(some({ province: 0 }), { type: 'page', page: 'raise' });
+  expect(open).toEqual(some({ province: 0, page: 'raise' }));
+  expect(select(open, { type: 'escape' })).toEqual(some({ province: 0 }));
+  expect(select(open, { type: 'done' })).toEqual(some({ province: 0 }));
+  expect(select(open, { type: 'stateChanged', state: s })).toBe(open);
+  s.occupier[0] = 2;
+  expect(select(open, { type: 'stateChanged', state: s })).toEqual(some({ province: 0 }));
 });
 
 test('a corps in a fight keeps its panel but not its unfinished order', () => {

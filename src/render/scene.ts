@@ -65,7 +65,7 @@ function precedenceOf({ cavalryClass, siegeClass, regularClass, levyClass }: Bal
 }
 
 /** The picture of the engines when there are any, else of the newest unit. */
-function imageOf(bundle: Bundle, units: readonly Unit[], hasEngines = false): string | null {
+export function imageOf(bundle: Bundle, units: readonly Unit[], hasEngines = false): string | null {
   const { balance } = bundle;
   if (hasEngines) return `${balance.siegeClass}-${eraBehind(bundle, 0)}`;
   const [best] = [...units].sort((a, b) => a.lag - b.lag || precedenceOf(balance, a.class) - precedenceOf(balance, b.class));

@@ -1,37 +1,48 @@
-import { useState } from 'react';
 import type { Game } from '../../core/game.ts';
+import type { TurnEvent } from '../../core/state.ts';
+import { Icon } from '../art.tsx';
+import type { IconName } from '../icons.ts';
 import { eventWords, placeOf, TEXT } from '../words.ts';
-import { Fold } from './Fold.tsx';
+import { Head, Panel } from './parts.tsx';
+
+const EVENT_ICONS: Record<TurnEvent['type'], IconName> = {
+  marched: 'walking-boot', clash: 'crossed-swords', assault: 'crossed-swords', bombarded: 'catapult', captured: 'flying-flag', occupied: 'flying-flag', liberated: 'flying-flag',
+  chieftainJoined: 'rally-the-troops', merged: 'backup', attrition: 'flame', retreated: 'walking-boot', destroyed: 'cancel', wallRepaired: 'round-shield', orderCancelled: 'cancel',
+  warDeclared: 'sword-clash', allianceEnded: 'cancel', effortEnded: 'shaking-hands', allied: 'shaking-hands', ceasefireOffered: 'dove', ceasefire: 'dove', peace: 'peace-dove', eliminated: 'cancel', gameOver: 'crown',
+};
+
+interface Line { words: string; place: number | null; icon: IconName }
+
+/** What the player hears of the last turn, and of what its own commands have caused since. */
+export const logLines = (game: Game): Line[] => game.events.flatMap((event) => {
+  const words = eventWords(game, event);
+  return words === null ? [] : [{ words, place: placeOf(game.state, event), icon: EVENT_ICONS[event.type] }];
+});
 
 interface Props {
   game: Game;
   /** The turn this game was started or opened in. */
   startTurn: number;
   onShow: (province: number) => void;
+  onClose: () => void;
 }
 
-/** What happened in the last turn, and what the player's own commands have caused since. */
-export function LogPanel({ game, startTurn, onShow }: Props) {
-  const { state, events } = game;
-  // Closed for one turn only: the next turn opens it again.
-  const [closedIn, setClosedIn] = useState<number | null>(null);
-  const isOpen = closedIn !== state.turn;
-  const lines = events.flatMap((event) => {
-    const words = eventWords(game, event);
-    return words === null ? [] : [{ words, place: placeOf(state, event) }];
-  });
-  const isLogLost = state.turn > 1 && state.turn === startTurn;
-  if (state.turn === 1 && lines.length === 0) return null;
-
+export function LogPanel({ game, startTurn, onShow, onClose }: Props) {
+  const { turn } = game.state;
+  const lines = logLines(game);
+  const isLogLost = turn > 1 && turn === startTurn;
   return (
-    <Fold name={TEXT.log.name} title={TEXT.log.title(lines.length)} isOpen={isOpen} onToggle={() => setClosedIn(isOpen ? state.turn : null)}>
-      {isLogLost && <p className="muted">{TEXT.log.notSaved}</p>}
-      {!isLogLost && lines.length === 0 && <p className="muted">{TEXT.log.empty}</p>}
-      <ol className="log">
-        {lines.map(({ words, place }, i) => (
-          <li key={i}>{place === null ? <p>{words}</p> : <button type="button" onClick={() => onShow(place)}>{words}</button>}</li>
+    <Panel place="list" name={TEXT.log.name} about={turn}>
+      <Head title={TEXT.log.name} note={TEXT.log.note} onClose={onClose} />
+      {isLogLost && <p className="body muted">{TEXT.log.notSaved}</p>}
+      {!isLogLost && lines.length === 0 && <p className="body muted">{TEXT.log.empty}</p>}
+      <ol className="lines log">
+        {lines.map(({ words, place, icon }, i) => (
+          <li key={i}>
+            <button type="button" disabled={place === null} onClick={() => place !== null && onShow(place)}><Icon name={icon} /><span className="grow">{words}</span></button>
+          </li>
         ))}
       </ol>
-    </Fold>
+    </Panel>
   );
 }

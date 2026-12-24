@@ -64,6 +64,7 @@ export function CampaignMenu({ campaigns, packIssues, isOpening, onNew, onContin
           <Issues issues={packIssues} level="error" />
         </section>
       )}
+      <p className="credit">{TEXT.menu.credit}</p>
     </main>
   );
 }

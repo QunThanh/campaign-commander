@@ -1,74 +1,93 @@
+import type { ReactNode } from 'react';
 import { orderProblem, type Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
-import { menOf, type Corps } from '../../core/state.ts';
+import type { Corps } from '../../core/state.ts';
 import type { SendAction } from '../../core/targets.ts';
+import { Icon, SiegeIcon } from '../art.tsx';
 import { groupOrder, isTogether, mergeCommands } from '../group.ts';
 import type { Selection } from '../selection.ts';
-import { kindName, numberWords, PROBLEM_WORDS, targetHint, TEXT } from '../words.ts';
+import { kindName, PROBLEM_WORDS, targetHint, TEXT } from '../words.ts';
+import { Act } from './parts.tsx';
 
 interface Props {
   game: Game;
   /** The own corps that take the orders, at least one. */
   corps: readonly Corps[];
   action: Selection['action'];
-  /** Number of provinces the chosen order could go to. */
-  targets: number;
   isLocked: boolean;
   onAction: (action: Selection['action']) => void;
   onCommands: (commands: readonly Command[]) => void;
 }
 
-const SEND: SendAction[] = ['attack', 'move', 'bombard'];
+const SEND: SendAction[] = ['attack', 'bombard', 'move'];
+export const ORDER_ICONS: Record<SendAction | 'defend' | 'merge', ReactNode> = {
+  attack: <Icon name="crossed-swords" />, bombard: <SiegeIcon />, move: <Icon name="walking-boot" />, defend: <Icon name="round-shield" />, merge: <Icon name="backup" />,
+};
 
-export function OrderBar({ game, corps, action, targets, isLocked, onAction, onCommands }: Props) {
-  const { world, state } = game;
-  const [first] = corps;
-  if (!first) return null;
+interface OrderProps { name: string; icon: ReactNode; isPressed?: boolean; isOff: boolean; why?: string | undefined; onClick: () => void }
+const Order = ({ name, icon, isPressed, isOff, why, onClick }: OrderProps) => (
+  <button type="button" aria-pressed={isPressed} disabled={isOff} title={isOff ? why : undefined} onClick={onClick}><span className="medal">{icon}</span>{name}</button>
+);
+
+export function OrderBar({ game, corps, action, isLocked, onAction, onCommands }: Props) {
   const isGroup = corps.length > 1;
   const isApart = !isTogether(corps);
   const isEngaged = corps.every(({ engaged }) => engaged);
   const isOff = isLocked || isEngaged;
-  const men = corps.reduce((sum, one) => sum + menOf(one), 0);
   const withEngines = corps.filter(({ engines }) => engines > 0).length;
   /** Corps with engines only fire at walls, all others only attack. */
   const canUse: Record<SendAction, boolean> = { attack: withEngines < corps.length, move: true, bombard: withEngines > 0 };
-  const actions = SEND.filter((id) => canUse[id]);
-  const mates = isGroup ? [] : state.corps.filter((other) => orderProblem(world, state, first, { type: 'merge', into: other.id }) === null);
   const merging = mergeCommands(corps);
+  const siege = kindName(game.bundle, 'siege');
+  const isDefending = corps.every(({ order }) => order?.type === 'defend');
+  const hasOrder = corps.some(({ order }) => order);
   const choose = (id: Selection['action']) => onAction(action === id ? null : id);
   const onMerge = () => (merging ? onCommands(merging) : choose('merge'));
 
   return (
-    <section className="orders" aria-label={TEXT.orders.name}>
-      <h3>{isGroup ? TEXT.orders.groupTitle(corps.length, numberWords(men)) : TEXT.orders.title(first.number, numberWords(men))}</h3>
-      <div className="buttons">
-        {actions.map((id) => (
-          <button key={id} type="button" aria-pressed={action === id} disabled={isOff} onClick={() => choose(id)}>{TEXT.orders[id]}</button>
-        ))}
-        <button type="button" disabled={isOff || corps.every(({ order }) => order?.type === 'defend')} onClick={() => onCommands(groupOrder(corps, { type: 'defend' }))}>{TEXT.orders.defend}</button>
-        <button type="button" aria-pressed={action === 'merge'} disabled={isOff || (isGroup && !merging)} onClick={onMerge}>{TEXT.orders.merge}</button>
-        <button type="button" disabled={isOff || isApart} onClick={() => onCommands(corps.map(({ id }) => ({ type: 'split', corps: id })))}>{TEXT.orders.split}</button>
-        {corps.some(({ order }) => order) && (
-          <button type="button" disabled={isOff} onClick={() => onCommands(corps.flatMap(({ id, order }) => (order ? [{ type: 'clearOrder', corps: id }] : [])))}>{TEXT.orders.clear}</button>
-        )}
+    <section className="row" aria-label={TEXT.orders.name}>
+      <div className="orders">
+        {SEND.filter((id) => canUse[id]).map((id) => <Order key={id} name={TEXT.orders[id]} icon={ORDER_ICONS[id]} isPressed={action === id} isOff={isOff} onClick={() => choose(id)} />)}
+        <Order name={TEXT.orders.defend} icon={ORDER_ICONS.defend} isOff={isOff || isDefending} why={isDefending ? TEXT.orders.defending : undefined} onClick={() => onCommands(groupOrder(corps, { type: 'defend' }))} />
+        <Order name={TEXT.orders.merge} icon={ORDER_ICONS.merge} isPressed={action === 'merge'} isOff={isOff || (isGroup && !merging)} why={isApart ? TEXT.orders.apart : undefined} onClick={onMerge} />
+        <Order name={TEXT.orders.split} icon={<Icon name="split-arrows" />} isOff={isOff || isApart} why={isApart ? TEXT.orders.apart : undefined} onClick={() => onCommands(corps.map(({ id }) => ({ type: 'split', corps: id })))} />
+        <Order
+          name={TEXT.orders.clear} icon={<Icon name="cancel" />} isOff={isOff || !hasOrder} why={hasOrder ? undefined : TEXT.orders.noOrders}
+          onClick={() => onCommands(corps.flatMap(({ id, order }) => (order ? [{ type: 'clearOrder', corps: id }] : [])))}
+        />
       </div>
       {isEngaged && <p className="muted">{PROBLEM_WORDS.engaged}</p>}
-      {withEngines > 0 && <p className="muted">{TEXT.orders.engines(kindName(game.bundle, 'siege'))}</p>}
-      {merging && withEngines > 0 && withEngines < corps.length && <p className="muted">{TEXT.orders.mergeEngines(kindName(game.bundle, 'siege'))}</p>}
-      {isApart && <p className="muted">{TEXT.orders.apart}</p>}
-      {action && action !== 'merge' && <p className="hint" role="status">{targetHint(action, targets)}</p>}
-      {action === 'merge' && mates.length === 0 && <p className="hint" role="status">{TEXT.orders.noMates}</p>}
-      {action === 'merge' && mates.length > 0 && (
-        <div className="hint">
-          <p>{TEXT.orders.mergeNote}</p>
-          {mates.some(({ engines }) => (engines > 0) !== (withEngines > 0)) && <p>{TEXT.orders.mergeEngines(kindName(game.bundle, 'siege'))}</p>}
-          <div className="buttons">
-            {mates.map((mate) => (
-              <button key={mate.id} type="button" onClick={() => onCommands(groupOrder([first], { type: 'merge', into: mate.id }))}>{TEXT.orders.mergeInto(mate.number)}</button>
-            ))}
-          </div>
-        </div>
-      )}
+      {withEngines > 0 && <p className="muted">{TEXT.orders.engines(siege)}</p>}
+      {merging && withEngines > 0 && withEngines < corps.length && <p className="muted">{TEXT.orders.mergeEngines(siege)}</p>}
     </section>
+  );
+}
+
+interface HintProps extends Pick<Props, 'game' | 'corps' | 'onCommands'> {
+  action: SendAction | 'merge';
+  /** Number of provinces the chosen order could go to. */
+  targets: number;
+  onCancel: () => void;
+}
+
+/** What to do next once an order is chosen. */
+export function OrderHint({ game, corps, action, targets, onCommands, onCancel }: HintProps) {
+  const { world, state, bundle } = game;
+  const [first] = corps;
+  if (!first) return null;
+  if (action !== 'merge') return <div className="notice"><p role="status">{targetHint(action, targets)}</p><Act name={TEXT.cancel} onClick={onCancel} /></div>;
+  const mates = state.corps.filter((other) => orderProblem(world, state, first, { type: 'merge', into: other.id }) === null);
+  const isMixed = mates.some(({ engines }) => (engines > 0) !== (first.engines > 0));
+  return (
+    <div className="notice">
+      <div className="row">
+        <p role="status">{mates.length > 0 ? TEXT.orders.mergeNote : TEXT.orders.noMates}</p>
+        {isMixed && <p className="muted">{TEXT.orders.mergeEngines(kindName(bundle, 'siege'))}</p>}
+        <div className="chips">
+          {mates.map((mate) => <Act key={mate.id} name={TEXT.orders.mergeInto(mate.number)} onClick={() => onCommands(groupOrder([first], { type: 'merge', into: mate.id }))} />)}
+          <Act name={TEXT.cancel} onClick={onCancel} />
+        </div>
+      </div>
+    </div>
   );
 }

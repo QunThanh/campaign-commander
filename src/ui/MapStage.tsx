@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
 import type { Box, Point } from '../core/packs/types.ts';
-import { fit, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type Lod, type View } from '../core/view.ts';
+import { fit, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type View } from '../core/view.ts';
 import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
 import { MapLayer, type Marks } from '../render/mapLayer.ts';
+import { MiniMap } from '../render/miniMap.ts';
 import { Overlay } from '../render/overlay.ts';
 import { SymbolSet } from '../render/symbols.ts';
+import { Icon } from './art.tsx';
 import { exposeForTests, packSource } from './bridge.ts';
+import type { IconName } from './icons.ts';
+import { COVERED } from './layout.ts';
 import { TEXT } from './words.ts';
 
 const DRAG_START = 6; // CSS pixels before a press becomes a drag
@@ -14,6 +18,8 @@ const PICK_REACH = 14; // CSS pixels around a centre that still pick the provinc
 const KEY_PAN = 80;
 const KEY_ZOOM = 1.25;
 const BUTTON_ZOOM = 1.5;
+/** The most room the small map takes, in CSS pixels. */
+const MINI = { w: 181, h: 232 };
 const LEFT = 0;
 const RIGHT = 2;
 /** Adds a corps to the others: Cmd on a Mac, where Ctrl and a click are the right button, Ctrl elsewhere. */
@@ -55,19 +61,22 @@ interface Props {
   /** The own corps in a box the player drew. */
   onBox: (corps: number[]) => void;
   onEscape: () => void;
-  onExit: () => void;
-  children?: ReactNode;
 }
 
-export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, onEscape, onExit, children }: Props) {
+export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, onEscape }: Props) {
   const { bundle } = game;
   const { selected } = marks;
-  const [lod, setLod] = useState<Lod>('mid');
   const [failure, setFailure] = useState('');
   const [missing, setMissing] = useState<string[]>([]);
 
   const limits = useMemo<Limits>(() => ({ bounds: bundle.map.bounds, maxZoom: bundle.map.zoom.max }), [bundle]);
   const wholeMap = useMemo(() => grow(boxOf(Object.values(bundle.outlines).flat(2)) ?? bundle.map.bounds, 0.03), [bundle]);
+
+  const miniSize = useMemo(() => {
+    const [x0, y0, x1, y1] = wholeMap;
+    const scale = Math.min(MINI.w / (x1 - x0), MINI.h / (y1 - y0));
+    return { width: Math.round((x1 - x0) * scale), height: Math.round((y1 - y0) * scale) };
+  }, [wholeMap]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -78,6 +87,8 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
   const isSpaceDownRef = useRef(false);
   const cardsRef = useRef<Overlay['cards']>([]);
   const dragRef = useRef<Drag | null>(null);
+  const miniRef = useRef<HTMLCanvasElement>(null);
+  const frameBoxRef = useRef<HTMLElement>(null);
   const paintRef = useRef<() => void>(() => {});
   const frameRef = useRef(0);
 
@@ -92,15 +103,15 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
 
   const moveTo = useCallback((next: View) => {
     viewRef.current = next;
-    setLod(lodOf(next.k, bundle.map.zoom));
     requestPaint();
-  }, [bundle, requestPaint]);
+  }, [requestPaint]);
 
+  /** Puts a province in the middle of what the panels leave free. */
   const centreOn = useCallback((index: number) => {
     const province = bundle.map.provinces[index];
     const view = viewRef.current;
     if (!province || view.w === 0) return;
-    const [x, y] = [province.x - view.w / view.k / 2, province.y - view.h / view.k / 2];
+    const [x, y] = [province.x - (view.w + COVERED) / view.k / 2, province.y - view.h / view.k / 2];
     moveTo(panBy({ ...view, x, y }, 0, 0, limits));
   }, [bundle, limits, moveTo]);
   useImperativeHandle(ref, () => ({ centreOn }), [centreOn]);
@@ -180,8 +191,23 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
   const onShowProvince = useCallback(() => {
     const id = bundle.map.provinces[selected ?? -1]?.id;
     const box = id ? boxOf((bundle.outlines[id] ?? []).flat()) : null;
-    if (box) moveTo(fit(viewRef.current, grow(box, 0.1), limits));
+    if (!box) return;
+    // Fitted into the part of the window beside the panels.
+    const view = viewRef.current;
+    const beside = fit({ ...view, w: Math.max(1, view.w - COVERED) }, grow(box, 0.1), limits);
+    moveTo(panBy({ ...beside, w: view.w, x: beside.x - COVERED / beside.k }, 0, 0, limits));
   }, [bundle, limits, moveTo, selected]);
+
+  /** A press on the small map, or a drag over it, takes the camera there. */
+  const onMiniPointer = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    if ((event.buttons & 1) === 0) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const [x0, y0, x1, y1] = wholeMap;
+    const view = viewRef.current;
+    const x = x0 + ((event.clientX - box.left) / box.width) * (x1 - x0);
+    const y = y0 + ((event.clientY - box.top) / box.height) * (y1 - y0);
+    moveTo(panBy({ ...view, x: x - view.w / view.k / 2, y: y - view.h / view.k / 2 }, 0, 0, limits));
+  }, [limits, moveTo, wholeMap]);
 
   useEffect(() => {
     shownRef.current = { marks, corps: new Set(corps) };
@@ -190,11 +216,12 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
 
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage || !mapRef.current || !overlayRef.current) return;
+    if (!stage || !mapRef.current || !overlayRef.current || !miniRef.current) return;
     const symbols = new SymbolSet(packSource, bundle.symbolsDirs, bundle.style, bundle.campaign.era, () => {
       setMissing((known) => (known.length === symbols.missing.length ? known : [...symbols.missing]));
       requestPaint();
     });
+    const mini = new MiniMap(miniRef.current, game, wholeMap);
     let layer: MapLayer;
     let overlay: Overlay;
     try {
@@ -207,7 +234,10 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     paintRef.current = () => {
       const shown = shownRef.current;
       layer.draw(viewRef.current, shown.marks, devicePixelRatio);
-      overlay.draw(viewRef.current, shown.corps, devicePixelRatio);
+      overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio);
+      mini.draw(devicePixelRatio);
+      const [left, top, width, height] = mini.frameOf(viewRef.current).map((share) => `${share * 100}%`);
+      if (frameBoxRef.current) Object.assign(frameBoxRef.current.style, { left, top, width, height });
       cardsRef.current = overlay.cards;
     };
     const stopGame = game.subscribe(requestPaint);
@@ -257,7 +287,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       layer.dispose();
       exposeForTests(undefined);
     };
-  }, [bundle, game, limits, moveTo, requestPaint]);
+  }, [bundle, game, limits, moveTo, requestPaint, wholeMap]);
 
   useEffect(() => {
     const pan = (dx: number, dy: number) => moveTo(panBy(viewRef.current, dx, dy, limits));
@@ -287,7 +317,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     const onKeyDown = (event: KeyboardEvent) => {
       // Keys belong to a field that is typed in while it has focus; shortcuts belong to the system.
       const isTyping = event.target instanceof HTMLInputElement && event.target.type !== 'checkbox';
-      if (isTyping || event.metaKey || event.ctrlKey || event.altKey || holdSpace(event)) return;
+      if ((isTyping && event.key !== 'Escape') || event.metaKey || event.ctrlKey || event.altKey || holdSpace(event)) return;
       const action = actions[event.key];
       if (!action) return;
       event.preventDefault();
@@ -304,29 +334,36 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
   }, [dropDrag, limits, moveTo, onEscape, zoomCentre]);
 
   return (
-    <section className="map-stage">
-      <div className="map-area">
-        <div
-          className="stage" ref={stageRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-          onPointerCancel={dropDrag} onLostPointerCapture={dropDrag} onContextMenu={(event) => event.preventDefault()}
-        >
-          <canvas ref={mapRef} data-layer="map" />
-          <canvas ref={overlayRef} data-layer="overlay" tabIndex={-1} />
-          <div ref={boxRef} className="select-box" hidden />
-          {failure && <p className="failure" role="alert">{failure}</p>}
-          {missing.length > 0 && <p className="notice" role="status">{TEXT.map.missing(missing.map((name) => `${name}.svg`))}</p>}
+    <>
+      <div
+        className="stage" ref={stageRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+        onPointerCancel={dropDrag} onLostPointerCapture={dropDrag} onContextMenu={(event) => event.preventDefault()}
+      >
+        <canvas ref={mapRef} data-layer="map" />
+        <canvas ref={overlayRef} data-layer="overlay" tabIndex={-1} />
+        <div className="shade" />
+        <div ref={boxRef} className="select-box" hidden />
+        {failure && <p className="failure" role="alert">{failure}</p>}
+      </div>
+      <aside className="mini" aria-label={TEXT.map.small}>
+        <nav>
+          <Tool icon="minus" name={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)} />
+          <Tool icon="plus" name={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)} />
+          <Tool icon="magnifying-glass" name={TEXT.map.province} isOff={selected === null} onClick={onShowProvince} />
+          <Tool icon="position-marker" name={TEXT.map.home} onClick={() => moveTo(fit(viewRef.current, bundle.map.home, limits))} />
+          <Tool icon="world" name={TEXT.map.whole} onClick={() => moveTo(fit(viewRef.current, wholeMap, limits))} />
+        </nav>
+        <div className="small-map" style={miniSize} onPointerDown={onMiniPointer} onPointerMove={onMiniPointer}>
+          <canvas ref={miniRef} />
+          <i ref={frameBoxRef} />
         </div>
-        <p className="lod">{TEXT.map.levels[lod]}</p>
-        {children}
-      </div>
-      <div className="toolbar">
-        <button type="button" onClick={onExit}>{TEXT.map.exit}</button>
-        <button type="button" onClick={() => moveTo(fit(viewRef.current, wholeMap, limits))}>{TEXT.map.whole}</button>
-        <button type="button" onClick={() => moveTo(fit(viewRef.current, bundle.map.home, limits))}>{TEXT.map.home}</button>
-        <button type="button" disabled={selected === null} onClick={onShowProvince}>{TEXT.map.province}</button>
-        <button type="button" aria-label={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)}>−</button>
-        <button type="button" aria-label={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)}>+</button>
-      </div>
-    </section>
+      </aside>
+      {missing.length > 0 && <p className="missing" role="status">{TEXT.map.missing(missing.map((name) => `${name}.svg`))}</p>}
+    </>
   );
 }
+
+interface ToolProps { icon: IconName; name: string; isOff?: boolean; onClick: () => void }
+const Tool = ({ icon, name, isOff = false, onClick }: ToolProps) => (
+  <button type="button" className="plain" aria-label={name} data-tip={name} disabled={isOff} onClick={onClick}><Icon name={icon} /></button>
+);

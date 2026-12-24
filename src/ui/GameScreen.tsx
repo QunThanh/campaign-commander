@@ -6,26 +6,32 @@ import { toSave } from '../core/save.ts';
 import { holderOf, type GameState } from '../core/state.ts';
 import { attackable } from '../core/march.ts';
 import type { SendAction } from '../core/targets.ts';
+import { BundleContext } from './art.tsx';
 import { createAutosave } from './autosave.ts';
 import { saves } from './bridge.ts';
 import type { Marks } from '../render/mapLayer.ts';
 import { toggleProvince, viewDraft, type Draft } from './demand.ts';
 import { GameOver } from './GameOver.tsx';
 import { groupOrder, groupTargets, sendAll } from './group.ts';
+import { LAYOUT } from './layout.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
 import { CorpsPanel } from './panel/CorpsPanel.tsx';
+import { CountriesPanel } from './panel/CountriesPanel.tsx';
 import { FactionPanel } from './panel/FactionPanel.tsx';
 import { GroupPanel } from './panel/GroupPanel.tsx';
 import { LogPanel } from './panel/LogPanel.tsx';
+import { MenuPanel } from './panel/MenuPanel.tsx';
 import { Offers } from './panel/Offers.tsx';
-import { OrderBar } from './panel/OrderBar.tsx';
+import { OrderBar, OrderHint } from './panel/OrderBar.tsx';
+import { Act, Ask } from './panel/parts.tsx';
 import { PeaceTable } from './panel/PeaceTable.tsx';
 import { ProvincePanel } from './panel/ProvincePanel.tsx';
+import { Rail } from './panel/Rail.tsx';
 import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
-import { NOTHING_SELECTED, select, type Selection } from './selection.ts';
+import { NOTHING_SELECTED, select, shownList, type Selection } from './selection.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
 import { refusalWords, TEXT } from './words.ts';
 
@@ -48,10 +54,10 @@ export function GameScreen({ world, start, onExit }: Props) {
   const [hasFailed, setHasFailed] = useState(false);
   const [isUnsaved, setIsUnsaved] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   // State updates arrive too late to stop the second click of a double click.
   const endingRef = useRef(false);
   const mapRef = useRef<MapHandle>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   useSyncExternalStore(useCallback((listener) => game.subscribe(listener), [game]), () => game.revision);
 
   const autosave = useMemo(() => {
@@ -159,8 +165,9 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [confirmWar, run, sendCorps]);
   const onEscape = useCallback(() => {
     setProblem('');
+    if (isMenuOpen) return setIsMenuOpen(false);
     send({ type: 'escape' });
-  }, []);
+  }, [isMenuOpen]);
 
   const onEndTurn = useCallback(async () => {
     if (endingRef.current) return;
@@ -178,23 +185,36 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [game, save]);
 
   const onLeave = useCallback(async () => {
+    setIsMenuOpen(false);
     if (await autosave.flush()) return onExit(world);
     setIsLeaving(true);
   }, [autosave, onExit, world]);
 
   useEffect(() => close, [close]);
   useEffect(() => game.subscribe(() => send({ type: 'stateChanged', state: game.state })), [game]);
-  // A selected corps that marches changes the province, but nobody has chosen anything then.
-  const chosenProvince = selection.corps.length === 0 ? selection.province : null;
-  // What was just chosen is at the top, while the click may have been far below.
-  useEffect(() => {
-    // Not returned: scrollTo() gives a promise, which React would take for a clean-up function.
-    void panelRef.current?.scrollTo(0, 0);
-  }, [confirmWar, faction, isDrafting, isLeaving, selection.corps, chosenProvince]);
   // A new game is on disk before its first turn.
   useEffect(save, [save]);
 
+  const list = shownList(selection);
+  const onClose = () => {
+    setProblem('');
+    send({ type: 'picked', province: null, corps: null });
+  };
+  const renderList = () => {
+    if (list === 'army') return <CorpsList game={game} onCorps={onCorps} onClose={onClose} />;
+    if (list === 'countries') return <CountriesPanel game={game} onFaction={onFaction} onClose={onClose} />;
+    if (list === 'wars') return <WarsPanel game={game} onFaction={onFaction} onClose={onClose} />;
+    return list && <LogPanel game={game} startTurn={start.turn} onShow={onShow} onClose={onClose} />;
+  };
   const renderDetails = () => {
+    if (draft && demand) {
+      return (
+        <PeaceTable
+          game={game} draft={draft} view={demand} isLocked={isLocked} onDraft={onDraft} onCancel={onEscape}
+          onSign={() => onCommand({ type: 'demandPeace', from: draft.from, demand: { provinces: draft.provinces, men: draft.men } })}
+        />
+      );
+    }
     if (faction !== null) {
       return (
         <FactionPanel
@@ -203,48 +223,45 @@ export function GameScreen({ world, start, onExit }: Props) {
         />
       );
     }
-    if (corps.length > 1) return <GroupPanel game={game} corps={corps} onCorps={onCorps} />;
-    if (corps[0]) return <CorpsPanel game={game} corps={corps[0]} />;
-    if (selection.province === null) return <p className="muted">{TEXT.game.pick}</p>;
-    return <ProvincePanel game={game} province={selection.province} isLocked={isLocked} onCommand={onCommand} onCorps={onCorps} onFaction={onFaction} />;
+    const orders = isOwn && <OrderBar game={game} corps={corps} action={action} isLocked={isLocked} onAction={onAction} onCommands={onCommands} />;
+    if (corps.length > 1) return <GroupPanel game={game} corps={corps} onCorps={onCorps} onClose={onClose}>{orders}</GroupPanel>;
+    if (corps[0]) return <CorpsPanel game={game} corps={corps[0]} onClose={onClose}>{orders}</CorpsPanel>;
+    if (selection.province === null) return null;
+    return (
+      <ProvincePanel
+        game={game} province={selection.province} page={selection.page} isLocked={isLocked} onCommand={onCommand} onCorps={onCorps} onFaction={onFaction}
+        onPage={(page) => send({ type: 'page', page })} onClose={onClose}
+      />
+    );
   };
 
   return (
-    <main className="game-screen">
-      <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} onExit={onLeave}>
-        {isUnsaved && <p className="notice" role="alert">{TEXT.game.unsaved}</p>}
-        {isOwn && !draft && faction === null && (
-          <OrderBar game={game} corps={corps} action={action} targets={targets.size} isLocked={isLocked} onAction={onAction} onCommands={onCommands} />
-        )}
-      </MapStage>
-      <aside className="side">
-        <TopBar game={game} isEnding={isEnding} hasFailed={hasFailed} onEndTurn={onEndTurn} />
-        <GameOver game={game} onExit={onLeave} />
-        {problem && <p className="problem refused" role="alert">{problem}</p>}
-        <div className="panel" ref={panelRef}>
-          {isLeaving && (
-            <section className="question" role="alertdialog" aria-label={TEXT.game.leaving}>
-              <p>{TEXT.game.leavingQuestion}</p>
-              <div className="buttons">
-                <button type="button" className="danger" onClick={() => onExit(world)}>{TEXT.game.leave}</button>
-                <button type="button" onClick={() => setIsLeaving(false)}>{TEXT.game.stay}</button>
-              </div>
-            </section>
-          )}
-          <Offers game={game} isLocked={isLocked} onCommand={onCommand} />
-          {confirmWar && <WarQuestion game={game} on={confirmWar.on} onYes={onDeclareWar} onNo={onEscape} />}
-          {draft && demand && (
-            <PeaceTable
-              game={game} draft={draft} view={demand} isLocked={isLocked} onDraft={onDraft} onCancel={onEscape}
-              onSign={() => onCommand({ type: 'demandPeace', from: draft.from, demand: { provinces: draft.provinces, men: draft.men } })}
-            />
-          )}
-          {!draft && renderDetails()}
-          <LogPanel game={game} startTurn={start.turn} onShow={onShow} />
-          <WarsPanel game={game} onFaction={onFaction} />
-          <CorpsList game={game} selected={selection.corps} onCorps={onCorps} />
+    <BundleContext value={world.bundle}>
+      <main className="game-screen" style={LAYOUT}>
+        <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} />
+        <div className="hud">
+          {renderList()}
+          {renderDetails()}
+          <Rail game={game} open={list} onList={(next) => { setProblem(''); send({ type: 'list', list: next }); }} />
+          <TopBar game={game} isEnding={isEnding} onEndTurn={onEndTurn} onFaction={onFaction} onMenu={() => setIsMenuOpen(!isMenuOpen)} />
+          <div className="notices">
+            {isMenuOpen && <MenuPanel onExit={onLeave} onClose={() => setIsMenuOpen(false)} />}
+            {isLeaving && (
+              <Ask icon="cancel" name={TEXT.game.leaving} title={TEXT.game.leaving} text={TEXT.game.leavingQuestion}>
+                <Act name={TEXT.game.stay} onClick={() => setIsLeaving(false)} />
+                <Act name={TEXT.game.leave} kind="danger" onClick={() => onExit(world)} />
+              </Ask>
+            )}
+            <GameOver game={game} onExit={onLeave} />
+            {isUnsaved && <p className="notice bad" role="alert">{TEXT.game.unsaved}</p>}
+            {hasFailed && <p className="notice bad" role="alert">{TEXT.game.turnFailed}</p>}
+            {problem && <p className="notice bad" role="alert">{problem}</p>}
+            {confirmWar && <WarQuestion game={game} on={confirmWar.on} onYes={onDeclareWar} onNo={onEscape} />}
+            {!confirmWar && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}
+            <Offers game={game} isLocked={isLocked} onCommand={onCommand} />
+          </div>
         </div>
-      </aside>
-    </main>
+      </main>
+    </BundleContext>
   );
 }

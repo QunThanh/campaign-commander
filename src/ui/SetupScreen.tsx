@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { DIFFICULTIES, type Difficulty } from '../core/packs/types.ts';
 import type { World } from '../core/rules.ts';
 import { playableLords } from '../core/setup.ts';
+import { BundleContext, Flag } from './art.tsx';
 import type { SavedNote } from './savedGames.ts';
 import { DIFFICULTY_NAMES, difficultyNote, replaceQuestion, TEXT } from './words.ts';
 
@@ -28,6 +29,7 @@ export function SetupScreen({ world, saved, onStart, onCancel }: Props) {
   }, [question, start]);
 
   return (
+    <BundleContext value={world.bundle}>
     <main className="setup">
       <h1>{manifest.name}</h1>
       <div className="setup-choices">
@@ -37,7 +39,7 @@ export function SetupScreen({ world, saved, onStart, onCancel }: Props) {
             {lords.map(({ id, name, color, capital, provinces }) => (
               <label key={id} className="choice">
                 <input type="radio" name="lord" value={id} checked={player === id} onChange={() => setPlayer(id)} />
-                <i style={{ background: color }} />
+                <Flag id={id} color={color} index={campaign.factions.findIndex((faction) => faction.id === id)} />
                 <span><strong>{name}</strong><small>{TEXT.setup.seat(map.provinces[capital]?.name ?? '?', provinces)}</small></span>
               </label>
             ))}
@@ -71,5 +73,6 @@ export function SetupScreen({ world, saved, onStart, onCancel }: Props) {
         </div>
       )}
     </main>
+    </BundleContext>
   );
 }

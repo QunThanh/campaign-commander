@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { CardBox } from '../../src/render/cards.ts';
 import { mix } from '../../src/render/colors.ts';
 import { editJson, tinyPacks, type Files } from '../helpers/tinyPacks.ts';
-import { cardsOf, changeState, colorsAt, isClose, setOverlayVisible, worldToPage } from './helpers.ts';
+import { cardsOf, changeState, clickMap, colorsAt, isClose, setOverlayVisible, worldToPage } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -65,9 +65,8 @@ test('clicking a card selects that corps', async () => {
   // Before the change is painted there are two cards as well, but in two provinces.
   await expect.poll(async () => (await mine()).map((card) => card.province)).toEqual([0, 0]);
   for (const card of await mine()) {
-    const { x, y } = await ribbonOf(page, card);
-    await page.mouse.click(x, y);
-    await expect(page.getByRole('complementary').getByRole('heading', { name: `Quân đoàn ${card.item.number}` })).toBeVisible();
+    await clickMap(page, await ribbonOf(page, (await mine()).find(({ corps }) => corps === card.corps)!));
+    await expect(page.getByRole('main').getByRole('heading', { name: `Quân đoàn ${card.item.number}` })).toBeVisible();
   }
   await app.close();
 });
@@ -77,10 +76,9 @@ test('experience is shown on the card and explained in the panel', async () => {
   await changeState(page, (s) => { s.corps[0]!.wins = 5.27; });
   await expect.poll(async () => (await cardsOf(page)).find((card) => card.corps === 1)?.item.rank).toBe(2);
   const card = (await cardsOf(page)).find((one) => one.corps === 1)!;
-  const { x, y } = await ribbonOf(page, card);
-  await page.mouse.click(x, y);
-  const panel = page.getByRole('complementary').getByRole('region', { name: 'Quân đoàn', exact: true });
-  await expect(panel.getByText('Úy, +6% công và thủ')).toBeVisible();
+  await clickMap(page, await ribbonOf(page, card));
+  const panel = page.getByRole('main').getByRole('region', { name: 'Quân đoàn', exact: true });
+  await expect(panel.getByText('Úy, +6%')).toBeVisible();
   await expect(panel.getByText('5,2, lên Tá khi đạt 10')).toBeVisible();
   await app.close();
 });

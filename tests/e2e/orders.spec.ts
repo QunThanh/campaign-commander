@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Command } from '../../src/core/commands.ts';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { cardsOf, changeState, colorsAt, isClose, stateOf, worldToPage, type E2EHook } from './helpers.ts';
+import { cardsOf, changeState, clickMap, colorsAt, isClose, stateOf, worldToPage, type E2EHook } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -23,21 +23,20 @@ test('an order becomes an arrow over the border, and goes away with the order', 
 });
 
 const open = async () => openCampaign({ PACKS_DIR: await writePacks(tinyPacks()) });
-const side = (page: Page) => page.getByRole('complementary');
+const side = (page: Page) => page.getByRole('main');
 /** The panel of the chosen corps; the list of all corps tells the orders again. */
 const corpsPanel = (page: Page) => side(page).getByRole('region', { name: 'Quân đoàn', exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 /** Corners that neither cards, symbols nor the order bar cover. */
 const CORNER: Record<string, [number, number]> = { b: [18, 8], c: [2, 12], d: [18, 12] };
 const clickProvince = async (page: Page, id: string) => {
-  const { x, y } = await worldToPage(page, ...CORNER[id]!);
-  await page.mouse.click(x, y);
+  await clickMap(page, await worldToPage(page, ...CORNER[id]!));
 };
 const clickCard = async (page: Page, province: number) => {
   await expect.poll(async () => (await cardsOf(page)).some((card) => card.province === province && card.corps !== null)).toBe(true);
   const card = (await cardsOf(page)).find((one) => one.province === province && one.corps !== null)!;
   const box = await page.evaluate(() => { const { left, top } = document.querySelector('canvas')!.getBoundingClientRect(); return { left, top }; });
-  await page.mouse.click(box.left + card.cx, box.top + card.cy);
+  await clickMap(page, { x: box.left + card.cx, y: box.top + card.cy });
 };
 /** One corps of mine, in the given province. */
 const alone = (page: Page, at: number) => changeState(page, (s, place) => {
@@ -98,7 +97,8 @@ test('attacking a country at peace asks first', async () => {
   await button(page, 'Tiến công').click();
   await clickProvince(page, 'd');
   const question = side(page).getByRole('alertdialog', { name: 'Tuyên chiến' });
-  await expect(question).toContainText('Tuyên chiến với Phe Xanh? Đây là cuộc chiến vô lý');
+  await expect(question).toContainText('Tuyên chiến với Phe Xanh?');
+  await expect(question).toContainText('Đây là cuộc chiến vô lý');
   await question.getByRole('button', { name: 'Thôi' }).click();
   await expect(question).toHaveCount(0);
   expect((await stateOf(page)).wars).toEqual([]);
@@ -175,7 +175,7 @@ test('several corps are picked with a box or with Cmd and a click, and take orde
   await expect.poll(async () => (await stateOf(page)).corps.map(({ order }) => order?.type)).toEqual(['defend', 'defend', 'defend']);
 
   await page.keyboard.down(COMMAND);
-  await page.mouse.click(away.x, away.y);
+  await clickMap(page, await cardOf(page, 3));
   await page.keyboard.up(COMMAND);
   await expect(side(page).getByRole('heading', { name: '2 quân đoàn', exact: true })).toBeVisible();
   await button(page, 'Tiến công').click();
@@ -200,7 +200,7 @@ test('a group asks once before a war, and says who could not take the order', as
   });
   await clickCard(page, 1);
   await page.keyboard.down(COMMAND);
-  for (const id of [1, 2]) { const { x, y } = await cardOf(page, id); await page.mouse.click(x, y); }
+  for (const id of [1, 2]) await clickMap(page, await cardOf(page, id));
   await page.keyboard.up(COMMAND);
   await button(page, 'Tiến công').click();
   await clickProvince(page, 'd');

@@ -1,46 +1,64 @@
+import type { ReactNode } from 'react';
 import type { Game } from '../../core/game.ts';
 import { menOf, type Corps } from '../../core/state.ts';
 import { oddsOf } from '../../core/targets.ts';
+import { Icon } from '../art.tsx';
 import { experienceWords, kindName, numberWords, oddsWords, orderWords, provinceName, strainWords, TEXT, unitName } from '../words.ts';
+import { ORDER_ICONS } from './OrderBar.tsx';
+import { CorpsBanner, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
 
-interface Props { game: Game; corps: Corps }
+interface Props { game: Game; corps: Corps; onClose: () => void; children?: ReactNode }
 
-export function CorpsPanel({ game, corps }: Props) {
+/** Everything about one corps; its orders are the children. */
+export function CorpsPanel({ game, corps, onClose, children }: Props) {
   const { world, state, bundle } = game;
-  const faction = state.factions[corps.faction];
+  const { cloth, field, style } = sideOf(game, corps.faction);
   const strain = world.rules.supply.strain(world, state, corps);
   const experience = experienceWords(world, corps);
+  const hasRanks = bundle.balance.ranks.length > 0;
   const [back, upTo] = [world.rules.recruit.recovery(world, state, corps), world.rules.recruit.recoversTo(world, corps)];
   const target = corps.order?.type === 'attack' ? corps.order.to : null;
+  const at = provinceName(bundle, corps.at);
+  const working = world.rules.combat.workingEngines(world, corps);
 
   return (
-    <section className="corps" aria-label={TEXT.corps.name}>
-      <div>
-        <h2>{TEXT.corps.number(corps.number)}</h2>
-        <p className="owner"><i style={{ background: faction?.color }} /><span>{TEXT.corps.place(faction?.name ?? '?', provinceName(bundle, corps.at))}</span></p>
+    <Panel place="details" name={TEXT.corps.name} about={corps.id}>
+      <Head
+        title={TEXT.corps.number(corps.number)} banner={<CorpsBanner game={game} corps={corps} />} onClose={onClose}
+        note={corps.faction === state.player ? TEXT.corps.place(at) : TEXT.corps.foreignPlace(state.factions[corps.faction]?.name ?? '?', at)}
+      />
+      <div className="body">
+        <Tiles
+          tiles={[
+            { name: TEXT.corps.men, value: numberWords(menOf(corps)) },
+            ...(hasRanks ? [{ name: TEXT.corps.rank, value: experience.short, title: experience.rank }] : []),
+            { name: TEXT.corps.speed, value: TEXT.corps.perTurn(world.rules.movement.speed(world, corps)) },
+            ...(corps.engines > 0 ? [{ name: kindName(bundle, 'siege'), value: `${working}/${corps.engines}`, title: TEXT.corps.working(working, corps.engines) }] : []),
+          ]}
+        />
+        <div className="row">
+          <ul className={corps.units.length > 2 ? 'units small' : 'units'} style={style}>
+            {corps.units.map((unit) => (
+              <li key={`${unit.class}/${unit.lag}`}>
+                <Face units={[unit]} cloth={cloth} field={field} />
+                <div><strong>{numberWords(unit.men)}</strong><small>{unitName(bundle, unit)}</small></div>
+              </li>
+            ))}
+          </ul>
+          {hasRanks && <p className="muted" title={TEXT.corps.winsNote}>{TEXT.corps.wins} <span>{experience.wins}</span></p>}
+          {corps.lost > 0 && menOf(corps) < upTo && <p className="muted">{back > 0 ? TEXT.corps.recovering(numberWords(back), numberWords(upTo)) : TEXT.corps.notRecovering}</p>}
+          {strain && <p className="problem">{strainWords(strain)}</p>}
+        </div>
+        <div className="order">
+          {corps.order ? ORDER_ICONS[corps.order.type] : <Icon name="hourglass" />}
+          <div>
+            <p>{orderWords(game, corps)}</p>
+            {target !== null && <p className="muted">{oddsWords(oddsOf(world, state, corps, target))}</p>}
+            {corps.resting && <p className="muted">{TEXT.corps.resting}</p>}
+          </div>
+        </div>
+        {children}
       </div>
-      <dl className="facts">
-        <dt>{TEXT.corps.men}</dt><dd>{numberWords(menOf(corps))}</dd>
-        {corps.units.map((unit) => [
-          <dt key={`${unit.class}/${unit.lag}`} className="part">{unitName(bundle, unit)}</dt>,
-          <dd key={`${unit.class}/${unit.lag}/men`}>{numberWords(unit.men)}</dd>,
-        ])}
-        {corps.engines > 0 && [<dt key="engines">{kindName(bundle, 'siege')}</dt>, <dd key="engines/number">{TEXT.corps.working(world.rules.combat.workingEngines(world, corps), corps.engines)}</dd>]}
-        {corps.lost > 0 && menOf(corps) < upTo && [<dt key="recovery">{TEXT.corps.recovery}</dt>, <dd key="recovery/men">{back > 0 ? TEXT.corps.recovering(numberWords(back), numberWords(upTo)) : TEXT.corps.notRecovering}</dd>]}
-        {bundle.balance.ranks.length > 0 && (
-          <>
-            <dt>{TEXT.corps.rank}</dt><dd>{experience.rank}</dd>
-            <dt title={TEXT.corps.winsNote}>{TEXT.corps.wins}</dt><dd>{experience.wins}</dd>
-          </>
-        )}
-        <dt>{TEXT.corps.speed}</dt><dd>{TEXT.corps.perTurn(world.rules.movement.speed(world, corps))}</dd>
-      </dl>
-      <div>
-        <p className="order">{orderWords(game, corps)}</p>
-        {target !== null && <p className="muted">{oddsWords(oddsOf(world, state, corps, target))}</p>}
-        {corps.resting && <p className="muted">{TEXT.corps.resting}</p>}
-        {strain && <p className="problem">{strainWords(strain)}</p>}
-      </div>
-    </section>
+    </Panel>
   );
 }

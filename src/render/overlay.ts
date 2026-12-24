@@ -2,8 +2,9 @@ import type { Game } from '../core/game.ts';
 import { holderOf } from '../core/state.ts';
 import { lodOf, toScreen, type Lod, type View } from '../core/view.ts';
 import { FONT, placeCards, symbolRadius, type CardBox } from './cards.ts';
-import { drawCard } from './drawCard.ts';
+import { drawCard, SELECTED_RING } from './drawCard.ts';
 import { placeLabels, type LabelItem } from './labels.ts';
+import type { Marks } from './mapLayer.ts';
 import { Crossings, drawMarks, drawOrders, drawWallBar, EdgeLayer } from './orders.ts';
 import { colorOf, sceneOf, type Scene } from './scene.ts';
 import type { SymbolSet } from './symbols.ts';
@@ -16,6 +17,7 @@ const MAX_WIDTHS = 20_000;
 const MARGIN = 120; // CSS pixels around the window that still count as visible
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const CHOSEN_LINE = 3.5; // CSS pixels
 const FAR_MARK = 6; // side of the squares that stand for corps on the whole map
 
 /** Everything drawn above the map with the 2D canvas: rivers, mountains, symbols and names. */
@@ -33,6 +35,7 @@ export class Overlay {
   private boxes: CardBox[] = [];
   private readonly showAt: Map<string, 'mid' | 'near'>;
   private readonly widths = new Map<string, number>();
+  private readonly outlines = new Map<number, Path2D>();
   private dpr = 1;
 
   constructor(canvas: HTMLCanvasElement, game: Game, symbols: SymbolSet) {
@@ -63,7 +66,7 @@ export class Overlay {
     return this.boxes;
   }
 
-  draw(view: View, selected: ReadonlySet<number>, dpr: number): void {
+  draw(view: View, marks: Marks, selected: ReadonlySet<number>, dpr: number): void {
     this.dpr = dpr;
     const { canvas, context, game } = this;
     const width = Math.round(view.w * dpr);
@@ -81,6 +84,7 @@ export class Overlay {
     const { map, style } = game.bundle;
     const scene = this.currentScene();
     if (lod !== 'far') this.edges.draw(context, view, dpr, scene.edges);
+    this.drawChosen(view, dpr, marks);
     drawOrders(context, view, scene, this.crossings, style);
     this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700));
     const labels = this.geographyLabels(view);
@@ -89,8 +93,8 @@ export class Overlay {
       if (x < -MARGIN || y < -MARGIN || x > view.w + MARGIN || y > view.h + MARGIN) return;
       this.drawProvince(i, x, y, view.k, lod, labels, scene);
     });
-    const marks = lod === 'far' ? [] : drawMarks(context, view, scene, map, style);
-    const taken = [...marks, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
+    const fights = lod === 'far' ? [] : drawMarks(context, view, scene, map, style);
+    const taken = [...fights, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
     for (const label of placeLabels(labels, taken)) this.drawText(label);
     const look = { symbols: this.symbols, style, dpr };
     for (const box of this.boxes) drawCard(context, box, box.corps !== null && selected.has(box.corps), look);
@@ -124,6 +128,35 @@ export class Overlay {
         context.strokeRect(x - FAR_MARK / 2 + i * (FAR_MARK + 2), y - FAR_MARK - 4, FAR_MARK, FAR_MARK);
       });
     }
+  }
+
+  /** A line around the selected province, or around all that are chosen. */
+  private drawChosen(view: View, dpr: number, { selected, chosen }: Marks): void {
+    const { context, game: { bundle: { style } } } = this;
+    const provinces = new Set([...(selected === null ? [] : [selected]), ...(chosen ?? [])]);
+    if (provinces.size === 0) return;
+    context.save();
+    context.setTransform(view.k * dpr, 0, 0, view.k * dpr, -view.x * view.k * dpr, -view.y * view.k * dpr);
+    context.lineJoin = 'round';
+    for (const [color, width] of [[style.ink, CHOSEN_LINE + 5], [SELECTED_RING, CHOSEN_LINE]] as const) {
+      context.strokeStyle = color;
+      context.lineWidth = width / view.k;
+      for (const province of provinces) context.stroke(this.outlineOf(province));
+    }
+    context.restore();
+  }
+
+  private outlineOf(index: number): Path2D {
+    const known = this.outlines.get(index);
+    if (known) return known;
+    const path = new Path2D();
+    const { map, outlines } = this.game.bundle;
+    for (const ring of outlines[map.provinces[index]?.id ?? ''] ?? []) {
+      ring.forEach(([x, y], i) => (i === 0 ? path.moveTo(x, y) : path.lineTo(x, y)));
+      path.closePath();
+    }
+    this.outlines.set(index, path);
+    return path;
   }
 
   private drawRivers(view: View, dpr: number): void {

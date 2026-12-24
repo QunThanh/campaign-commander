@@ -5,7 +5,7 @@ import {
   ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS,
 } from './types.ts';
 import type {
-  Balance, Bundle, Campaign, Catalog, Chieftains, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+  Balance, Bundle, Campaign, Catalog, Chieftains, Faction, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
 } from './types.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -450,6 +450,26 @@ async function checkImages(loader: Loader, chain: PackEntry[], units: UnitsPack,
   }));
 }
 
+const FLAG_FILE = /^(.+)\.(svg|png|jpg|webp)$/i;
+
+/** Flags are optional files named after the faction, as in flags/<faction>.svg. A campaign's own go before those of the one it extends. */
+async function readFlags({ source, issues }: Loader, chain: PackEntry[], factions: Faction[]): Promise<Record<string, string>> {
+  const known = new Set(factions.map(({ id }) => id));
+  const flags: Record<string, string> = {};
+  for (const { dir } of chain) {
+    for (const file of (await source.list(`${dir}/flags`)).filter((name) => !name.startsWith('.')).sort()) {
+      const path = `${dir}/flags/${file}`;
+      const id = FLAG_FILE.exec(file)?.[1];
+      if (id === undefined || !known.has(id)) {
+        new Checker(dir, path, issues).warn('', 'Ảnh cờ phải là svg, png, jpg hoặc webp và mang mã của một phe trong chiến dịch. Ảnh này không được dùng.');
+        continue;
+      }
+      flags[id] ??= path;
+    }
+  }
+  return flags;
+}
+
 async function readMapFiles(loader: Loader, chain: PackEntry[]) {
   const mapDocument = await loader.document(chain, 'map.json');
   const map = mapDocument ? readMap(mapDocument) : null;
@@ -495,7 +515,8 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
     new Checker(campaignId, 'campaigns', issues).error('', `Không có chiến dịch "${campaignId}".`);
     return fail();
   }
-  const campaignDocument = await loader.document(loader.chain('campaigns', campaignId), 'campaign.json');
+  const campaignChain = loader.chain('campaigns', campaignId);
+  const campaignDocument = await loader.document(campaignChain, 'campaign.json');
   if (!campaignDocument) return fail();
   const campaign = readCampaign(campaignDocument);
 
@@ -514,11 +535,12 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
   const units = await readUnitsFiles(loader, unitsChain);
   const style = await readStyleFile(loader, symbolsChain);
   if (units) await checkImages(loader, symbolsChain, units, campaign.era);
+  const flags = await readFlags(loader, campaignChain, campaign.factions);
   if (balance && units) checkBalanceCodes(balance, units);
   checkReferences(campaign, map, units, campaignDocument.check);
 
   if (issues.some((issue) => issue.level === 'error')) return fail();
   const dirs = (chain: PackEntry[]) => chain.map((pack) => pack.dir);
   if (!map || !outlines || !balance || !units || !style) return fail();
-  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
+  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, flags, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
 }

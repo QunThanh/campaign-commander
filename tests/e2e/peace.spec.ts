@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, colorsAt, isClose, screenOf, setOverlayVisible, stateOf } from './helpers.ts';
+import { changeState, clickMap, colorsAt, isClose, openList, screenOf, setOverlayVisible, stateOf } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
-const side = (page: Page) => page.getByRole('complementary');
-const button = (page: Page, name: string) => side(page).getByRole('button', { name, exact: true });
-const pickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await page.mouse.click(x + 60, y + 60); };
+const side = (page: Page) => page.getByRole('main');
+const button = (page: Page, name: string | RegExp) => side(page).getByRole('button', { name, exact: typeof name === 'string' });
+const pickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await clickMap(page, { x: x + 60, y: y + 60 }); };
 
 /** Fails the test when the page reports an error. */
 const open = async () => {
@@ -31,6 +31,7 @@ const winning = (page: Page) => changeState(page, (s) => {
 test('peace is signed for land picked on the map', async () => {
   const { page, close } = await open();
   await winning(page);
+  await openList(page, 'Chiến sự');
   await side(page).getByRole('region', { name: 'Chiến sự' }).getByRole('button', { name: 'Phe Xanh' }).click();
   await button(page, 'Đòi bồi thường').click();
   const table = side(page).getByRole('region', { name: 'Đòi bồi thường' });
@@ -52,6 +53,7 @@ test('peace is signed for land picked on the map', async () => {
   await table.getByRole('spinbutton').fill('0');
   await button(page, 'Ký hòa bình').click();
   await expect(table).toHaveCount(0);
+  await openList(page, 'Nhật ký');
   await expect(side(page).getByText('Bạn thắng Phe Xanh và ký hòa bình, nhận Tỉnh C.')).toBeVisible();
   const state = await stateOf(page);
   expect([state.owner, state.occupier, state.wars, state.truces]).toEqual([[1, 1, 1, 2], [0, 0, 0, 0], [], [{ sides: [0, 1], until: 11 }]]);
@@ -69,6 +71,7 @@ test('a ceasefire that is offered can be taken', async () => {
   await offer.getByRole('button', { name: 'Nhận' }).click();
   await expect(offer).toHaveCount(0);
   expect((await stateOf(page)).wars).toEqual([]);
+  await openList(page, 'Nhật ký');
   await expect(side(page).getByText('Phe Xanh và bạn đã ngưng chiến.').or(side(page).getByText('Bạn và Phe Xanh đã ngưng chiến.'))).toBeVisible();
   await close();
 });
@@ -76,7 +79,7 @@ test('a ceasefire that is offered can be taken', async () => {
 test('relations are worked on, and a war starts from the panel of a country', async () => {
   const { page, close } = await open();
   await pickProvince(page, 'd');
-  await button(page, 'Xem nước này').click();
+  await button(page, /^Xem nước /).click();
   const panel = side(page).getByRole('region', { name: 'Nước', exact: true });
   await expect(panel.getByRole('meter', { name: 'Thân thiện với bạn' })).toHaveAttribute('aria-valuetext', '10, Bình thường');
   await expect(button(page, 'Liên minh')).toBeDisabled();
@@ -88,15 +91,16 @@ test('relations are worked on, and a war starts from the panel of a country', as
   await button(page, 'Dừng').click();
   await button(page, 'Tuyên chiến').click();
   await side(page).getByRole('alertdialog').getByRole('button', { name: 'Tuyên chiến' }).click();
-  await expect(side(page).getByRole('region', { name: 'Chiến sự' })).toBeVisible();
   await expect(button(page, 'Đòi bồi thường')).toBeDisabled();
+  await openList(page, 'Chiến sự');
+  await expect(side(page).getByRole('region', { name: 'Chiến sự' })).toContainText('Phe Xanh');
   await close();
 });
 
 test('the panel of a country closes at once, even while it asks about a war', async () => {
   const { page, close } = await open();
   await pickProvince(page, 'd');
-  await button(page, 'Xem nước này').click();
+  await button(page, /^Xem nước /).click();
   await button(page, 'Tuyên chiến').click();
   await expect(side(page).getByRole('alertdialog')).toBeVisible();
   await button(page, 'Đóng').click();
@@ -109,7 +113,7 @@ test('an alliance is left only after a question', async () => {
   const { page, close } = await open();
   await changeState(page, (s) => { s.alliances = [{ sides: [0, 1], until: 30 }]; });
   await pickProvince(page, 'd');
-  await button(page, 'Xem nước này').click();
+  await button(page, /^Xem nước /).click();
   await button(page, 'Hủy liên minh').click();
   const question = side(page).getByRole('alertdialog', { name: 'Hủy liên minh' });
   await question.getByRole('button', { name: 'Thôi' }).click();
@@ -123,7 +127,7 @@ test('an alliance is left only after a question', async () => {
 test('the panel of a country closes when the country is gone', async () => {
   const { page, close } = await open();
   await pickProvince(page, 'd');
-  await button(page, 'Xem nước này').click();
+  await button(page, /^Xem nước /).click();
   await expect(side(page).getByRole('region', { name: 'Nước', exact: true })).toBeVisible();
   await changeState(page, (s) => { s.factions[1]!.alive = false; s.owner[3] = 1; s.corps = s.corps.filter((corps) => corps.faction === 0); });
   await expect(side(page).getByRole('region', { name: 'Nước', exact: true })).toHaveCount(0);

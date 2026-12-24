@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mapReady, screenOf, stateOf } from './helpers.ts';
+import { clickMap, mapReady, openList, screenOf, stateOf } from './helpers.ts';
 import { launchApp, newUserData, openCampaign } from './launch.ts';
 
-const side = (page: Page) => page.getByRole('complementary');
+const side = (page: Page) => page.getByRole('main');
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const clickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await page.mouse.click(x, y); };
+const clickProvince = async (page: Page, id: string) => { await clickMap(page, await screenOf(page, id)); };
 
 /** Collects everything the page complains about. */
 const watch = (page: Page) => {
@@ -29,27 +29,30 @@ test('a whole war with mouse and buttons, saved in the middle', async () => {
 
   // Somebody has to stay at home while the others attack.
   await clickProvince(page, 'hoa-lu');
+  await button(page, 'Tuyển quân').click();
   await button(page, 'Bộ binh').click();
   await expect.poll(async () => (await stateOf(page)).corps.filter(({ faction }) => faction === 0).length).toBe(4);
 
   // A neighbour whose land in the hills has no wall.
   await clickProvince(page, 'da-giang');
-  await button(page, 'Xem nước này').click();
+  await button(page, /^Xem nước /).click();
   await button(page, 'Gây thù').click();
   await expect(side(page).getByText('Đang gây thù, còn 30 lượt.')).toBeVisible();
   await endTurn(page);
   await button(page, 'Tuyên chiến').click();
   await side(page).getByRole('alertdialog').getByRole('button', { name: 'Tuyên chiến' }).click();
-  await expect(side(page).getByRole('region', { name: 'Chiến sự' })).toBeVisible();
+  await openList(page, 'Chiến sự');
+  await expect(side(page).getByRole('region', { name: 'Chiến sự' }).getByRole('meter')).toHaveCount(2);
 
   const own = side(page).getByRole('region', { name: 'Quân của bạn' });
   for (const number of [1, 2, 3]) {
+    await openList(page, 'Quân của bạn');
     await own.getByRole('button', { name: new RegExp(`^Quân đoàn ${number},`) }).click();
     await button(page, 'Tiến công').click();
-    // Choosing a corps moves the map to it; the target is still in the window.
     await clickProvince(page, 'da-giang');
     await expect(side(page).getByRole('region', { name: 'Quân đoàn', exact: true }).getByText(/^Tiến công /)).toBeVisible();
   }
+  await openList(page, 'Nhật ký');
   const log = side(page).getByRole('region', { name: 'Nhật ký' });
   let hasFought = false;
   for (let turn = 0; turn < 5 && !hasFought; turn++) {

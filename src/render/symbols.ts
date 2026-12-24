@@ -42,6 +42,17 @@ function rasterise(image: CanvasImageSource, width: number, height: number): HTM
   return levels;
 }
 
+/** Reads the picture of a unit or building from the first folder that has it. Buildings may look different in every era. */
+export async function readSymbol(source: PackSource, dirs: readonly string[], era: string, kind: 'buildings' | 'units', id: string): Promise<string | null> {
+  const files = kind === 'buildings' ? [`${id}-${era}`, id] : [id];
+  for (const path of dirs.flatMap((dir) => files.map((file) => `${dir}/${kind}/${file}.svg`))) {
+    const svg = await source.readText(path);
+    if (svg !== null) return svg;
+  }
+  return null;
+}
+export const tint = (svg: string, cloth: string, field: string): string => svg.replaceAll('#CLOTH', cloth).replaceAll('#FIELD', field);
+
 /** Loads images of a symbols pack on demand, tinted by replacing #CLOTH, the colour of the symbol, and #FIELD, the ground it stands on. */
 export class SymbolSet {
   /** Images that are absent or unreadable, as "kind/id". */
@@ -67,24 +78,18 @@ export class SymbolSet {
     const levels = this.images.get(key);
     if (levels !== undefined) return levels?.findLast((level) => level.width >= size) ?? levels?.[0] ?? null;
     this.images.set(key, null);
-    // Buildings may look different in every era.
-    const files = kind === 'buildings' ? [`${id}-${this.era}`, id] : [id];
-    void this.load(kind, id, files, (svg) => svg.replaceAll('#CLOTH', cloth).replaceAll('#FIELD', field)).then((loaded) => {
+    void this.load(kind, id, cloth, field).then((loaded) => {
       this.images.set(key, loaded);
       this.onReady();
     });
     return null;
   }
 
-  private async load(kind: string, id: string, files: string[], tint: (svg: string) => string): Promise<HTMLCanvasElement[]> {
-    for (const path of this.dirs.flatMap((dir) => files.map((file) => `${dir}/${kind}/${file}.svg`))) {
-      const svg = await this.source.readText(path);
-      if (svg === null) continue;
-      const image = await this.decode(tint(svg));
-      // An SVG with zero width or height loads but shows nothing.
-      if (image && image.naturalWidth > 0 && image.naturalHeight > 0) return rasterise(image, image.naturalWidth, image.naturalHeight);
-      break;
-    }
+  private async load(kind: 'buildings' | 'units', id: string, cloth: string, field: string): Promise<HTMLCanvasElement[]> {
+    const svg = await readSymbol(this.source, this.dirs, this.era, kind, id);
+    const image = svg === null ? null : await this.decode(tint(svg, cloth, field));
+    // An SVG with zero width or height loads but shows nothing.
+    if (image && image.naturalWidth > 0 && image.naturalHeight > 0) return rasterise(image, image.naturalWidth, image.naturalHeight);
     const name = `${kind}/${id}`;
     if (!this.missing.includes(name)) this.missing.push(name);
     return this.fallback;

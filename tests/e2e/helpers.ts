@@ -22,8 +22,14 @@ export const changeState = <T = undefined>(page: Page, change: (state: GameState
     game.replace(state);
   }, [change.toString(), value] as const);
 
+/** Waits until the last change is painted: cards are where the last frame has put them. */
+const painted = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /** Cards of corps on the map, in pixels of the map. */
-export const cardsOf = (page: Page): Promise<CardBox[]> => page.evaluate(() => [...(globalThis as HookWindow).__e2e!.cards()]);
+export const cardsOf = async (page: Page): Promise<CardBox[]> => {
+  await painted(page);
+  return page.evaluate(() => [...(globalThis as HookWindow).__e2e!.cards()]);
+};
 
 /** Position of a province centre in page pixels. */
 export const screenOf = (page: Page, id: string): Promise<{ x: number; y: number }> =>
@@ -58,9 +64,40 @@ export const setOverlayVisible = (page: Page, visible: boolean): Promise<void> =
     if (overlay) overlay.style.visibility = show ? 'visible' : 'hidden';
   }, visible);
 
-/** Colours of the visible page at some points, as [r, g, b]. */
+type Spot = { x: number; y: number };
+/** Moves the map when a panel lies over the given point, as the player would. Returns where the point is now. */
+const uncover = async (page: Page, spot: Spot): Promise<Spot> => {
+  const now = await page.evaluate(({ x, y }) => {
+    if (document.elementFromPoint(x, y)?.closest('.stage')) return { x, y };
+    const { view, moveTo } = (globalThis as HookWindow).__e2e!;
+    // Right of the panels, below the notices.
+    const free = { x: (484 + innerWidth) / 2, y: innerHeight * 0.55 };
+    const v = view();
+    moveTo({ ...v, x: v.x + (x - free.x) / v.k, y: v.y + (y - free.y) / v.k });
+    return free;
+  }, spot);
+  await painted(page);
+  return now;
+};
+
+/** Clicks the map at a point given in page pixels. */
+export const clickMap = async (page: Page, spot: Spot): Promise<void> => {
+  const { x, y } = await uncover(page, spot);
+  await page.mouse.click(x, y);
+};
+
+/** Opens a list from the buttons at the left. */
+export const openList = (page: Page, name: string): Promise<void> => page.getByRole('navigation', { name: 'Danh sách' }).getByRole('button', { name, exact: true }).click();
+
+/** From a game back to the menu of campaigns. */
+export const leaveGame = async (page: Page): Promise<void> => {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+};
+
+/** Colours of the map at some points, as [r, g, b], without what lies on top of it. */
 export async function colorsAt(page: Page, points: { x: number; y: number }[]): Promise<number[][]> {
-  const png = await page.screenshot({ scale: 'css' });
+  const png = await page.screenshot({ scale: 'css', style: '.shade, .hud, .mini, .missing { visibility: hidden !important; }' });
   return page.evaluate(async ([data, at]) => {
     const bytes = Uint8Array.from(atob(data as string), (c) => c.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes]));

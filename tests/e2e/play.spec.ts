@@ -2,13 +2,15 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { editJson, tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, colorsAt, isClose, mapReady, screenOf, stateOf, setOverlayVisible, type E2EHook } from './helpers.ts';
+import { lodOf } from '../../src/core/view.ts';
+import { cardsOf, changeState, clickMap, colorsAt, isClose, leaveGame, mapReady, openList, screenOf, stateOf, setOverlayVisible, type E2EHook } from './helpers.ts';
 import { launchApp, openCampaign, startCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
 const viewOf = (page: Page) => page.evaluate(() => ({ ...(globalThis as unknown as { __e2e: E2EHook }).__e2e.view() }));
-const clickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await page.mouse.click(x, y); };
-const panel = (page: Page) => page.getByRole('complementary');
+const clickProvince = async (page: Page, id: string) => { await clickMap(page, await screenOf(page, id)); };
+const panel = (page: Page) => page.getByRole('main');
+const provincePanel = (page: Page) => panel(page).getByRole('region', { name: 'Tỉnh', exact: true });
 
 test('the menu lists campaigns in order', async () => {
   const { app, page } = await launchApp();
@@ -89,11 +91,12 @@ test('clicking a province shows its details; Escape clears it', async () => {
   const { app, page } = await openCampaign();
   await clickProvince(page, 'hoa-lu');
   for (const text of ['Hoa Lư', 'Ninh Bình', 'Đinh Bộ Lĩnh']) await expect(panel(page).getByText(text, { exact: true }).first()).toBeVisible();
-  await expect(panel(page).locator('.buildings strong')).toHaveText(['Thành lũy', 'Hào', 'Trại lính', 'Lò rèn', 'Kho lương', 'Ruộng lúa', 'Bến thuyền']);
-  // A long panel scrolls; it must not make the map taller than the window.
-  expect(await page.evaluate(() => document.querySelector('.map-stage')!.clientHeight - innerHeight)).toBe(0);
+  const names = await provincePanel(page).locator('.icons .medal').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
+  expect(names).toEqual(['Thành lũy', 'Hào', 'Trại lính', 'Lò rèn', 'Kho lương', 'Ruộng lúa', 'Bến thuyền']);
+  await provincePanel(page).getByRole('button', { name: 'Lò rèn' }).hover();
+  await expect(provincePanel(page).getByText(/^Lò rèn: ./)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(panel(page).getByText('Bấm vào một tỉnh')).toBeVisible();
+  await expect(provincePanel(page)).toHaveCount(0);
   await app.close();
 });
 
@@ -140,9 +143,9 @@ test('dragging with the left button draws a box that picks own corps on the whol
   const stage = (await page.locator('.stage').boundingBox())!;
   const box = page.locator('.select-box');
   const draw = async () => {
-    await page.mouse.move(stage.x + 5, stage.y + 5);
+    await page.mouse.move(stage.x + 5, stage.y + stage.height - 5);
     await page.mouse.down();
-    await page.mouse.move(stage.x + stage.width - 5, stage.y + stage.height - 5, { steps: 5 });
+    await page.mouse.move(stage.x + stage.width - 5, stage.y + 5, { steps: 5 });
     await expect(box).toBeVisible();
   };
   const before = await viewOf(page);
@@ -150,7 +153,7 @@ test('dragging with the left button draws a box that picks own corps on the whol
   await page.keyboard.press('Escape');
   await expect(box).toBeHidden();
   await page.mouse.up();
-  await expect(panel(page).getByText('Bấm vào một tỉnh')).toBeVisible();
+  await expect(panel(page).getByRole('region', { name: 'Các quân đoàn đang chọn' })).toHaveCount(0);
   await draw();
   await page.mouse.up();
   await expect(box).toBeHidden();
@@ -167,13 +170,14 @@ test('the wheel zooms towards the cursor and the detail level follows', async ()
   const before = await screenOf(page, 'hoa-lu');
   await page.mouse.move(before.x, before.y);
   const { k } = await viewOf(page);
+  const zoom = await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.bundle.map.zoom);
   for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -120);
   await expect.poll(async () => (await viewOf(page)).k).toBeGreaterThan(k * 1.5);
   const after = await screenOf(page, 'hoa-lu');
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2);
-  await expect(page.getByText('Mức gần')).toBeVisible();
+  expect(lodOf((await viewOf(page)).k, zoom)).toBe('near');
   await page.getByRole('button', { name: 'Toàn bản đồ' }).click();
-  await expect(page.getByText('Mức xa')).toBeVisible();
+  await expect.poll(async () => lodOf((await viewOf(page)).k, zoom)).toBe('far');
   await app.close();
 });
 
@@ -189,7 +193,7 @@ test('after a resize the map stays sharp and clicks still hit', async () => {
 
 test('going back to the menu and opening another campaign works', async () => {
   const { app, page } = await openCampaign();
-  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+  await leaveGame(page);
   await startCampaign(page, 'Loạn 12 sứ quân (theo lược đồ)');
   await clickProvince(page, 'dang-chau');
   await expect(panel(page).getByText('Đinh Bộ Lĩnh', { exact: true }).first()).toBeVisible();
@@ -199,15 +203,18 @@ test('going back to the menu and opening another campaign works', async () => {
 const open = async () => openCampaign({ PACKS_DIR: await writePacks(tinyPacks()) });
 const button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 /** Beside the symbol and below the cards. */
-const pickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await page.mouse.click(x + 60, y + 60); };
+const pickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await clickMap(page, { x: x + 60, y: y + 60 }); };
 
 test('one building a turn, then the button says why not', async () => {
   const { app, page } = await open();
   await pickProvince(page, 'a');
+  await button(page, 'Dựng công trình').click();
   await button(page, 'Dựng Trại').click();
-  await expect(button(page, 'Dựng Trại')).toBeDisabled();
-  await expect(panel(page).getByText('Tỉnh đã có công trình này.')).toBeVisible();
+  await expect(button(page, 'Trại')).toBeVisible();
+  // Everything there is stands here now.
+  await expect(button(page, 'Dựng công trình')).toHaveCount(0);
   await pickProvince(page, 'b');
+  await button(page, 'Dựng công trình').click();
   await expect(button(page, 'Dựng Trại')).toBeDisabled();
   await expect(panel(page).getByText('Mỗi lượt chỉ dựng được một công trình.')).toBeVisible();
   await button(page, 'Hết lượt').click();
@@ -218,6 +225,7 @@ test('one building a turn, then the button says why not', async () => {
 test('a corps of as many men as the player wants is raised, also where one stands already', async () => {
   const { app, page } = await open();
   await pickProvince(page, 'b');
+  await button(page, 'Tuyển quân').click();
   const men = panel(page).getByRole('spinbutton', { name: 'Số lính' });
   await expect(men).toHaveValue('5000');
   await men.fill('5001');
@@ -227,9 +235,10 @@ test('a corps of as many men as the player wants is raised, also where one stand
   await expect(panel(page).getByText('901 Lính giáo').first()).toBeVisible();
   const before = (await stateOf(page)).corps.length;
   await button(page, 'Bộ binh').click();
-  await expect(panel(page).getByRole('button', { name: /^Quân đoàn \d+ 901$/ })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Quân đoàn \d+, 901 quân$/ })).toBeVisible();
   expect((await stateOf(page)).corps).toHaveLength(before + 1);
   // What is left is offered next.
+  await button(page, 'Tuyển quân').click();
   await expect(men).toHaveValue('4099');
   await men.fill('499');
   await expect(panel(page).getByText('Cần ít nhất 500 lính cho một máy.')).toBeVisible();
@@ -255,7 +264,7 @@ test('hidden soldiers stay hidden in the panel, with a way to find out', async (
   const { app, page } = await open();
   await pickProvince(page, 'd');
   await expect(panel(page).getByText('Chưa rõ quân số vì có tường che.')).toBeVisible();
-  await expect(panel(page).getByRole('region', { name: 'Tỉnh', exact: true })).not.toContainText('quân:');
+  await expect(provincePanel(page)).not.toContainText('quân:');
   await app.close();
 });
 
@@ -270,29 +279,52 @@ test('the last enemy falls, and the game says so and stops', async () => {
     s.corps = [{ ...s.corps[0]!, at: 2, units: [{ ...s.corps[0]!.units[0]!, men: 9000 }], order: { type: 'attack', to: 3 } }];
   });
   await button(page, 'Hết lượt').click();
+  await openList(page, 'Nhật ký');
   await expect(panel(page).getByText('Bạn tạm chiếm Tỉnh D của Phe Xanh.')).toBeVisible();
   await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.dispatch({ type: 'demandPeace', from: 1, demand: { provinces: [3], men: 0 } }));
   await expect(panel(page).getByText('Bạn đã thống nhất đất nước ở lượt 2.')).toBeVisible();
   await expect(button(page, 'Hết lượt')).toBeDisabled();
   await pickProvince(page, 'a');
+  await expect(button(page, 'Tuyển quân')).toBeDisabled();
+  await button(page, 'Dựng công trình').click();
   await expect(button(page, 'Dựng Trại')).toBeDisabled();
   await button(page, 'Về menu').click();
   await expect(page.getByRole('list', { name: 'Chiến dịch' })).toBeVisible();
   await app.close();
 });
 
-test('what was chosen is shown at the top of the panel, however far it was scrolled', async () => {
+test('in a small window the map fills everything, and a corps picked from the list is not under its panel', async () => {
   const { app, page } = await openCampaign();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
-  // Wars make the panel long.
+  await expect.poll(() => page.evaluate(() => innerHeight)).toBe(600);
+  await expect.poll(() => page.locator('canvas[data-layer="map"]').boundingBox()).toEqual({ x: 0, y: 0, width: 960, height: 600 });
+  await openList(page, 'Quân của bạn');
+  await panel(page).getByRole('region', { name: 'Quân của bạn' }).getByRole('button', { name: /^Quân đoàn 1,/ }).click();
+  const corps = panel(page).getByRole('region', { name: 'Quân đoàn', exact: true });
+  await expect(corps.getByRole('heading', { name: 'Quân đoàn 1' })).toBeInViewport();
+  const { id } = (await stateOf(page)).corps.find(({ faction, number }) => faction === 0 && number === 1)!;
+  const box = (await corps.boundingBox())!;
+  await expect.poll(async () => ((await cardsOf(page)).find((card) => card.corps === id)?.cx ?? 0) > box.x + box.width).toBe(true);
+  await app.close();
+});
+
+test('a panel starts at the top again when it is about something else', async () => {
+  const { app, page } = await openCampaign();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
   await changeState(page, (s) => {
     const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-    s.wars = [1, 2, 3].map((other) => ({ sides: [s.player, s.player === other ? 0 : other], since: 1, stakes: [none, none] }));
+    s.wars = [{ sides: [1, 2], since: 1, stakes: [none, none] }];
   });
-  const own = panel(page).getByRole('region', { name: 'Quân của bạn' }).getByRole('button').last();
-  await own.scrollIntoViewIfNeeded();
-  await own.click();
-  await expect(panel(page).getByRole('heading', { name: /^Quân đoàn \d+$/ })).toBeInViewport();
+  await openList(page, 'Ngoại giao');
+  const names = (await stateOf(page)).factions.map(({ name }) => name);
+  await panel(page).getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: names[1]! }).click();
+  const country = panel(page).getByRole('region', { name: 'Nước', exact: true });
+  // A spacer makes it scroll whatever the panel holds.
+  await country.locator('.scroll').evaluate((element) => { element.append(Object.assign(document.createElement('div'), { style: 'height:900px' })); element.scrollTo(0, 60); });
+  expect(await country.locator('.scroll').evaluate((element) => element.scrollTop)).toBe(60);
+  await country.getByRole('button', { name: names[2]!, exact: true }).click();
+  await expect(country.getByRole('heading', { name: names[2]! })).toBeInViewport();
+  expect(await country.locator('.scroll').evaluate((element) => element.scrollTop)).toBe(0);
   await app.close();
 });
 
@@ -302,19 +334,53 @@ test('a bar without progress is empty', async () => {
     const none = { land: { 3: 20 }, capital: 3, landPoints: 20, men: 1000, killed: 0 };
     s.wars = [{ sides: [0, 1], since: 1, stakes: [none, none] }];
   });
+  await openList(page, 'Chiến sự');
   const fill = panel(page).getByRole('meter', { name: 'Tiến độ của bạn' }).locator('.fill');
   expect(await fill.evaluate((element) => element.getBoundingClientRect().width)).toBe(0);
   await app.close();
 });
 
-test('the buttons below the map cover none of it', async () => {
+test('nothing at the edge can push the screen aside', async () => {
   const { app, page } = await openCampaign();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
-  await expect.poll(() => page.evaluate(() => innerHeight)).toBe(600);
-  const [map, first] = [page.locator('canvas[data-layer="map"]'), page.getByRole('button', { name: 'Chọn chiến dịch' })];
+  await page.getByRole('button', { name: 'Toàn bản đồ' }).focus();
+  await page.evaluate(() => document.querySelector('.game-screen')!.scrollTo(80, 80));
+  expect(await page.evaluate(() => { const { scrollLeft, scrollTop } = document.querySelector('.game-screen')!; return [scrollLeft, scrollTop]; })).toEqual([0, 0]);
+  await app.close();
+});
+
+test('a press on the small map takes the camera there', async () => {
+  const { app, page } = await openCampaign();
+  const small = (await page.locator('.small-map').boundingBox())!;
+  const { k } = await viewOf(page);
+  const [x, y] = [small.x + small.width * 0.5, small.y + small.height * 0.4];
+  await page.mouse.click(x, y);
+  // The frame shows what the window shows, so its middle is where the press was.
   await expect.poll(async () => {
-    const [canvas, button] = [await map.boundingBox(), await first.boundingBox()];
-    return canvas !== null && button !== null && canvas.y + canvas.height <= button.y;
-  }).toBe(true);
+    const frame = (await page.locator('.small-map i').boundingBox())!;
+    return Math.hypot(frame.x + frame.width / 2 - x, frame.y + frame.height / 2 - y);
+  }).toBeLessThan(3);
+  expect((await viewOf(page)).k).toBe(k);
+  await app.close();
+});
+
+test('the menu explains the controls; Escape closes it before anything else', async () => {
+  const { app, page } = await openCampaign();
+  await clickProvince(page, 'hoa-lu');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  await expect(menu).toContainText('chọn nhiều quân đoàn');
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(provincePanel(page)).toBeVisible();
+  await app.close();
+});
+
+test('a campaign can bring pictures of flags; other countries get a plain one', async () => {
+  const flag = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 60" width="90" height="60"><rect width="90" height="60" fill="#00aa00"/></svg>';
+  const { app, page } = await openCampaign({ PACKS_DIR: await writePacks({ ...tinyPacks(), 'campaigns/thu/flags/do.svg': flag }) });
+  await expect(page.locator('.home .flag image')).toHaveCount(1);
+  await openList(page, 'Ngoại giao');
+  await expect(panel(page).getByRole('region', { name: 'Ngoại giao' }).locator('.flag')).toHaveCount(1);
+  await expect(panel(page).getByRole('region', { name: 'Ngoại giao' }).locator('.flag image')).toHaveCount(0);
   await app.close();
 });

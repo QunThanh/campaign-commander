@@ -5,7 +5,7 @@ import { CODES_FRAGMENT, MAP_FRAGMENT, SCREEN_VERTEX, TILE_VERTEX } from './shad
 
 const STATE_SIZE = 256; // 256 x 256 covers every uint16 province number
 const COLOR_WIDTH = 256;
-const [SELECTED, ATTACK, MOVE] = [1, 2, 4];
+const [ATTACK, MOVE] = [1, 2];
 const STRIPE_PERIOD = 10; // CSS pixels, as in the shader
 const BASE_CODES = 256;
 
@@ -163,15 +163,14 @@ export class MapLayer {
   private uploadState({ gl, state }: Resources, marks: Marks): void {
     const { revision, state: { owner, occupier }, bundle } = this.game;
     const { uploaded } = this;
-    if (uploaded?.revision === revision && uploaded.marks.selected === marks.selected && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone
-      && uploaded.marks.chosen === marks.chosen) return;
+    if (uploaded?.revision === revision && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone) return;
     this.uploaded = { revision, marks };
     const target = marks.tone === 'attack' ? ATTACK : MOVE;
     bundle.map.provinces.forEach((province, i) => {
       const at = province.px * 4;
       this.stateData[at] = owner[i] ?? 0;
       this.stateData[at + 1] = occupier[i] ?? 0;
-      this.stateData[at + 2] = (i === marks.selected || marks.chosen?.has(i) ? SELECTED : 0) | (marks.targets.has(i) ? target : 0);
+      this.stateData[at + 2] = marks.targets.has(i) ? target : 0;
     });
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, state);

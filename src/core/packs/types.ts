@@ -158,6 +158,8 @@ export interface Bundle {
   balance: Balance;
   units: UnitsPack;
   style: SymbolStyle;
+  /** Pictures of flags that the campaign brings along, by faction id. The interface makes up the others. */
+  flags: Record<string, string>;
   /** Folders to search for images: the pack itself first, then the packs it extends. */
   symbolsDirs: string[];
   /** Folders to search for rule code, in the same order. */

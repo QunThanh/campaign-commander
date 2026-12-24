@@ -1,16 +1,14 @@
 import type { Game } from '../../core/game.ts';
 import { TEXT, warQuestion } from '../words.ts';
+import { Act, Ask } from './parts.tsx';
 
 interface Props { game: Game; on: number; onYes: () => void; onNo: () => void }
 
 export function WarQuestion({ game, on, onYes, onNo }: Props) {
   return (
-    <div className="question" role="alertdialog" aria-label={TEXT.country.war}>
-      <p>{warQuestion(game.world, game.state, on)}</p>
-      <div className="buttons">
-        <button type="button" className="danger" onClick={onYes}>{TEXT.country.war}</button>
-        <button type="button" onClick={onNo}>{TEXT.cancel}</button>
-      </div>
-    </div>
+    <Ask icon="sword-clash" name={TEXT.country.war} {...warQuestion(game.world, game.state, on)}>
+      <Act name={TEXT.cancel} onClick={onNo} />
+      <Act name={TEXT.country.war} kind="danger" onClick={onYes} />
+    </Ask>
   );
 }

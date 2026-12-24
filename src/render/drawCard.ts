@@ -4,7 +4,8 @@ import { cardLayout, FONT, markOf, type CardBox, type CardLayout } from './cards
 import { cardColors, type CardColors } from './colors.ts';
 import type { SymbolSet } from './symbols.ts';
 
-const SELECTED_RING = '#ffd84a';
+/** What the player has chosen, on cards and on the map. */
+export const SELECTED_RING = '#ffd873';
 const GOLD = '#ffd34d';
 const TOP_RANK = 4; // three stars
 const TWO_TONES_FROM = 32; // frame size from which the ribbon has a lighter edge

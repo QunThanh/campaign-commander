@@ -27,7 +27,7 @@ If `npm install` fails with `EACCES` in `~/.npm`, the cache has root-owned files
 - `src/core/game.ts`: `Game` is the only holder of the running state. The interface changes it through `dispatch` (commands), `endTurn` and `replace` (loading), and learns of changes from `subscribe`/`revision`.
 - `src/turnWorker.ts` runs `runTurn` in a Web Worker; `src/ui/turnRunner.ts` talks to it. While a turn is worked out, commands are refused; a failed turn leaves the state as it was.
 - `src/render`: `scene.ts` turns a state into plain lists of what to draw, once per change of state, and is the place that keeps hidden things hidden; `cards.ts` (where cards go and how large their parts are), `drawCard.ts`, `orders.ts` (geometry in `shapes.ts`) and `overlay.ts` only draw those lists on a 2D canvas. `mapLayer.ts` draws province codes to an offscreen buffer, then colours and borders from it, so borders also work across raster tiles.
-- `src/ui`: React. `MapStage.tsx` keeps the camera in a ref and paints at most once per frame; `GameScreen.tsx` puts map, panels and `Game` together; `selection.ts` is a reducer for what is picked (several corps at once: box or Cmd+click) and what the next click means; `group.ts` turns one order into commands for all of them. Everything the player reads is in `words.ts` (fixed labels in `TEXT`); `boundaries.test.ts` enforces it. Numbers and reasons come from `core` or `world.rules`, never from the interface.
+- `src/ui`: React. The map fills the window and the panels lie over it (`layout.ts` holds how much they cover; what the player asks to see is centred beside them). `art.tsx` draws icons, flags and pictures from the packs, `panel/parts.tsx` holds what all panels share. `MapStage.tsx` keeps the camera in a ref, owns the small map (`render/miniMap.ts`) and paints at most once per frame; `GameScreen.tsx` puts map, panels and `Game` together; `selection.ts` is a reducer for what is picked (several corps at once: box or Cmd+click), which list or page is open and what the next click means; `group.ts` turns one order into commands for all of them. Everything the player reads is in `words.ts` (fixed labels in `TEXT`); `boundaries.test.ts` enforces it. Numbers and reasons come from `core` or `world.rules`, never from the interface.
 - `electron`: window, `packFiles.ts`, which serves files from `packs/` through the preload bridge and refuses paths outside it, and `saves.ts`, one save per campaign in `userData/saves`, written atomically. `src/ui/autosave.ts` saves after every command and turn.
 
 `ui` and `render` may import `core`, never the reverse. `tests/unit/boundaries.test.ts` enforces this, and fails when a province, faction or building from `packs/` is named in the code.
@@ -54,11 +54,12 @@ The user's main requirement: maps, rules, units, symbols and campaigns are indep
 - `loadCatalog` finds packs, `loadBundle` reads and validates one campaign. Every problem becomes a `PackIssue` with file and path; errors lock that campaign in the menu, warnings do not.
 - `extends` merges a pack over its parent key by key (lists are replaced whole). Symbol images fall back along the same chain.
 - In symbol images `#CLOTH` becomes the colour of the side. Pictures of units stand in a coloured frame: there `#CLOTH` is what stands out from it and `#FIELD` the colour of the frame. A building may have `<id>-<era>.svg`, which goes before `<id>.svg`.
+- A campaign may bring flags: `flags/<faction id>.svg` (or png, jpg, webp), found along the `extends` chain. A country without one gets a plain flag in its colour, so a new campaign needs no drawing.
 - A province has a stable `id` and a number `px` used in the `*.u16.gz` id rasters. Province index (position in `map.provinces`) is runtime only: never store it.
 - `GameState.owner` holds 0 for unowned, otherwise faction index + 1.
 - In the packaged app packs are plain files in `resources/packs`. `PACKS_DIR` overrides the folder in development and tests only.
 
-E2e tests start the app with their own temporary `--user-data-dir` (`tests/e2e/launch.ts`); never start it without one in a test, or it writes over the user's saved games.
+E2e tests start the app with their own temporary `--user-data-dir` (`tests/e2e/launch.ts`); never start it without one in a test, or it writes over the user's saved games. Panels cover parts of the map: click it with `clickMap`, which moves the camera when something lies over the point.
 
 Tests run on packs freshly imported from the mockup into a temporary folder, so editing `packs/` never breaks them; live `packs/` is only checked for errors.
 
@@ -72,6 +73,7 @@ Tests run on packs freshly imported from the mockup into a temporary folder, so 
 - The map must scale to the whole world later, so rendering and turn logic must cope with about 10,000 provinces and 2,000 corps. The mockup's path search does not: use a priority queue and look corps up by province.
 - Players never draw: they pick a corps and an order, the game draws arrows and defence lines.
 - Flat symbols only, no 2.5D or 3D.
+- The interface is dark and game-like, with a neutral frame of dark metal and thin brass: no decoration of one culture or era, because campaigns differ. Beside the name of a country stands its flag. The settled draft is `docs/mockups/giao-dien-choi/`. Icons come from game-icons.net (CC BY 3.0): the credit in the menu must stay.
 - Defence and moats are drawn along the whole province border, defence as one continuous battlement line. No stakes: fortifications are walls and moats only.
 - Corps cards are one piece in the "flag" look: name on top, size mark above the number of men on the right, rank on the left (bar, then one to three stars). Frames: self rectangle, ally square, enemy diamond, others a silver clover.
 - Symbol colours: self blue, allies green, enemies red, others black. Province fill follows the lord, not the relation.

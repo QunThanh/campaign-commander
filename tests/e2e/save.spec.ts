@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { mapReady, stateOf } from './helpers.ts';
+import { leaveGame, mapReady, openList, stateOf } from './helpers.ts';
 import { launchApp, newUserData, openCampaign } from './launch.ts';
 
 const FIRST = 'loan-12-su-quan-su-chep';
@@ -34,6 +34,7 @@ test('a game goes on after the app was closed', async () => {
   await mapReady(again.page);
   await expect(again.page.getByText('Lượt 3', { exact: true })).toBeVisible();
   expect(await stateOf(again.page)).toEqual(before);
+  await openList(again.page, 'Nhật ký');
   const log = again.page.getByRole('region', { name: 'Nhật ký' });
   await expect(log).toContainText('Nhật ký không được lưu cùng ván');
   await endTurn(again.page, 4);
@@ -82,7 +83,7 @@ test('a save that cannot be read is told apart from none, and asked about', asyn
 test('starting anew asks before a game is lost, and the menu knows the turn at once', async () => {
   const { app, page } = await openCampaign();
   await endTurn(page, 2);
-  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+  await leaveGame(page);
   await expect(page.getByRole('button', { name: 'Chơi tiếp, lượt 2' })).toBeVisible();
   await page.getByRole('button', { name: 'Ván mới' }).first().click();
   await page.getByRole('button', { name: 'Bắt đầu', exact: true }).click();
@@ -91,7 +92,7 @@ test('starting anew asks before a game is lost, and the menu knows the turn at o
   await page.getByRole('button', { name: 'Về menu' }).click();
   await page.getByRole('button', { name: 'Chơi tiếp, lượt 2' }).click();
   await mapReady(page);
-  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+  await leaveGame(page);
   await page.getByRole('button', { name: 'Ván mới' }).first().click();
   await page.getByRole('button', { name: 'Bắt đầu', exact: true }).click();
   await page.getByRole('button', { name: 'Bỏ ván cũ, bắt đầu' }).click();
@@ -115,16 +116,16 @@ test('leaving a game that is not on disk tries again, and asks when that fails t
   writeFileSync(path.join(userData, 'saves'), '');
   const { app, page } = await openCampaign({}, userData);
   await endTurn(page, 2);
-  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+  await leaveGame(page);
   const question = page.getByRole('alertdialog', { name: 'Rời ván chưa lưu' });
   await question.getByRole('button', { name: 'Ở lại' }).click();
   await expect(question).toHaveCount(0);
-  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+  await leaveGame(page);
   await expect(question).toBeVisible();
   // There is room again.
   rmSync(path.join(userData, 'saves'));
   await question.getByRole('button', { name: 'Ở lại' }).click();
-  await page.getByRole('button', { name: 'Chọn chiến dịch' }).click();
+  await leaveGame(page);
   await expect(page.getByRole('button', { name: 'Chơi tiếp, lượt 2' })).toBeVisible();
   await app.close();
 });

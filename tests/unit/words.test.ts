@@ -46,9 +46,9 @@ test('an order is told with its target and the turns it takes', () => {
 
 test('a war is asked about with its reason or its price', () => {
   const { w, s } = board();
-  expect(warQuestion(w, s, 2)).toBe('Tuyên chiến với third? Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm 10 thân thiện.');
+  expect(warQuestion(w, s, 2)).toEqual({ title: 'Tuyên chiến với third?', text: 'Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm 10 thân thiện.' });
   s.opinions['0-2'] = -60;
-  expect(warQuestion(w, s, 2)).toBe('Tuyên chiến với third? Hai bên đang thù ghét nhau nên đây là cuộc chiến hợp lý.');
+  expect(warQuestion(w, s, 2).text).toBe('Hai bên đang thù ghét nhau nên đây là cuộc chiến hợp lý.');
 });
 
 test('soldiers have the name of their own era', () => {

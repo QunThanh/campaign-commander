@@ -4,6 +4,7 @@ import type { Catalog, Difficulty, PackIssue } from '../core/packs/types.ts';
 import type { World } from '../core/rules.ts';
 import { startGame } from '../core/setup.ts';
 import type { GameState } from '../core/state.ts';
+import { Paints } from './art.tsx';
 import { newSeed, packSource } from './bridge.ts';
 import { CampaignMenu, type CampaignEntry } from './CampaignMenu.tsx';
 import { GameScreen } from './GameScreen.tsx';
@@ -91,7 +92,10 @@ export function App() {
     void checkAll();
   }, []);
 
-  if (screen.kind === 'game') return <GameScreen key={screen.key} world={screen.world} start={screen.start} onExit={onExit} />;
-  if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} onStart={onStart} onCancel={onCancel} />;
-  return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} />;
+  const renderScreen = () => {
+    if (screen.kind === 'game') return <GameScreen key={screen.key} world={screen.world} start={screen.start} onExit={onExit} />;
+    if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} onStart={onStart} onCancel={onCancel} />;
+    return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} />;
+  };
+  return <><Paints />{renderScreen()}</>;
 }

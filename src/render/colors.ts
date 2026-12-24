@@ -16,6 +16,9 @@ function lightnessOf(hex: string): number {
   return (red * 0.299 + green * 0.587 + blue * 0.114) / 255;
 }
 
+/** The colour itself, or a lighter one when it would be lost on a dark panel. */
+export const onDark = (hex: string): string => (lightnessOf(hex) < 0.4 ? mix(hex, '#ffffff', 0.45) : hex);
+
 /** `band` is the ribbon behind the frame, `trim` the thin line inside the frame, `text` stands out from both. */
 export interface CardColors { frame: string; band: string; trim: string; text: string }
 
