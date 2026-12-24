@@ -2,8 +2,9 @@ import type { Bundle, MapPack, Point, SymbolStyle } from '../core/packs/types.ts
 import { toScreen, type View } from '../core/view.ts';
 import { FONT, symbolRadius } from './cards.ts';
 import { mix } from './colors.ts';
+import type { Crossings } from './crossings.ts';
 import type { Taken } from './labels.ts';
-import { colorOf, type EdgeItem, type OrderItem, type Scene } from './scene.ts';
+import { colorOf, type EdgeItem, type Scene } from './scene.ts';
 import { areaOf, arrowShape, edgeShapes, smooth, walk } from './shapes.ts';
 
 const MAX_EDGES = 400;
@@ -100,45 +101,6 @@ function drawEdge(context: Context, { moat, wall }: EdgePaths, step: number, col
   context.miterLimit = 1.6;
   stroke(wall, '#fff', 0.62);
   stroke(wall, color, 0.3);
-}
-
-/** Where the ways between neighbours cross the border. */
-export class Crossings {
-  private readonly map: MapPack;
-  private readonly middles = new Map<string, Point>();
-  private readonly routes = new WeakMap<OrderItem, Point[]>();
-
-  constructor(map: MapPack) {
-    this.map = map;
-    for (const { a, b, border } of map.links) {
-      const { length, at } = walk(border);
-      if (!(length > 0)) continue;
-      const { x, y } = at(length / 2);
-      this.middles.set(`${a}/${b}`, [x, y]);
-      this.middles.set(`${b}/${a}`, [x, y]);
-    }
-  }
-
-  /** World points an order runs through: middles of provinces, and of the borders in between. */
-  routeOf(order: OrderItem): Point[] {
-    const known = this.routes.get(order);
-    if (known) return known;
-    const provinces = order.path.flatMap((index) => this.map.provinces[index] ?? []);
-    const route = provinces.flatMap((province, i): Point[] => {
-      const crossing = i === 0 ? undefined : this.middles.get(`${provinces[i - 1]?.id}/${province.id}`);
-      return crossing ? [crossing, [province.x, province.y]] : [[province.x, province.y]];
-    });
-    this.routes.set(order, route);
-    return route;
-  }
-
-  /** The part of the route up to the province before the target, and the rest. */
-  split(order: OrderItem): { march: Point[]; last: Point[] } {
-    const route = this.routeOf(order);
-    const from = order.path.length < 2 ? undefined : this.map.provinces[order.path.at(-2) ?? -1];
-    const at = route.findIndex(([x, y]) => x === from?.x && y === from.y);
-    return at < 0 ? { march: route, last: [] } : { march: route.slice(0, at + 1), last: route.slice(at) };
-  }
 }
 
 export function drawOrders(context: Context, view: View, { orders }: Scene, crossings: Crossings, style: SymbolStyle): void {

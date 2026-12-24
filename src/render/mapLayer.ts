@@ -1,16 +1,17 @@
 import type { Game } from '../core/game.ts';
 import type { Raster } from '../core/packs/types.ts';
 import type { View } from '../core/view.ts';
+import { SELECTED_RING } from './drawCard.ts';
 import { CODES_FRAGMENT, MAP_FRAGMENT, SCREEN_VERTEX, TILE_VERTEX } from './shaders.ts';
 
 const STATE_SIZE = 256; // 256 x 256 covers every uint16 province number
 const COLOR_WIDTH = 256;
-const [ATTACK, MOVE] = [1, 2];
+const [ATTACK, MOVE, COUNTRY] = [1, 2, 4];
 const STRIPE_PERIOD = 10; // CSS pixels, as in the shader
 const BASE_CODES = 256;
 
-/** Provinces to point out: the selected one, and those the next click may choose, and those `chosen` so far. */
-export interface Marks { selected: number | null; targets: ReadonlySet<number>; tone: 'attack' | 'move'; chosen?: ReadonlySet<number> | undefined }
+/** Provinces to point out: the selected one, those the next click may choose, those `chosen` so far, and all that belong to one `country`. */
+export interface Marks { selected: number | null; targets: ReadonlySet<number>; tone: 'attack' | 'move'; chosen?: ReadonlySet<number> | undefined; country?: number | null }
 
 const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -163,14 +164,15 @@ export class MapLayer {
   private uploadState({ gl, state }: Resources, marks: Marks): void {
     const { revision, state: { owner, occupier }, bundle } = this.game;
     const { uploaded } = this;
-    if (uploaded?.revision === revision && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone) return;
+    if (uploaded?.revision === revision && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone && uploaded.marks.country === marks.country) return;
     this.uploaded = { revision, marks };
     const target = marks.tone === 'attack' ? ATTACK : MOVE;
+    const country = (marks.country ?? -1) + 1;
     bundle.map.provinces.forEach((province, i) => {
       const at = province.px * 4;
       this.stateData[at] = owner[i] ?? 0;
       this.stateData[at + 1] = occupier[i] ?? 0;
-      this.stateData[at + 2] = marks.targets.has(i) ? target : 0;
+      this.stateData[at + 2] = (marks.targets.has(i) ? target : 0) | (country > 0 && owner[i] === country ? COUNTRY : 0);
     });
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, state);
@@ -217,6 +219,7 @@ export class MapLayer {
     gl.uniform1f(at('uDensity'), dpr);
     gl.uniform3fv(at('uAttack'), channels(style.enemyColor).map((c) => c / 255));
     gl.uniform3fv(at('uMove'), channels(style.clothColor).map((c) => c / 255));
+    gl.uniform3fv(at('uGlow'), channels(SELECTED_RING).map((c) => c / 255));
     // Worked out here because far from the origin the shader's numbers are too coarse.
     gl.uniform2f(at('uStripes'), ((view.x + view.y) * view.k * Math.SQRT1_2) % STRIPE_PERIOD, screen.height);
     const textures = { uScreen: screen.texture, uState: state, uBaseColors: baseColors, uFactionColors: factionColors };

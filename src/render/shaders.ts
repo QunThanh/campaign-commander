@@ -51,6 +51,7 @@ uniform float uDensity;     // device pixels per CSS pixel
 uniform vec2 uStripes;      // where the stripes start on the diagonal, and the height of the canvas in device pixels
 uniform vec3 uAttack;
 uniform vec3 uMove;
+uniform vec3 uGlow;         // the line around the country that is pointed out
 out vec4 outColor;
 
 const vec2 RING[8] = vec2[8](
@@ -102,7 +103,14 @@ vec3 provinceColor(uint code) {
   if ((state.b & 1u) != 0u) color = mix(color, uAttack, 0.35);
   if ((state.b & 2u) != 0u) color = mix(color, uMove, 0.35);
   float line = max(strength(province) * 0.33, strength(faction));
-  return mix(color, uInk, line);
+  if ((state.b & 4u) == 0u) return mix(color, uInk, line);
+  int rim = 0;
+  for (int i = 0; i < 8; i++) {
+    uint beyond = codesAt(RING[i] * 6.0).g;
+    if (beyond != code && (stateOf(beyond).b & 4u) == 0u) rim++;
+  }
+  color = mix(mix(color, vec3(1.0), 0.3), uInk, strength(province) * 0.33);
+  return mix(mix(color, uGlow, strength(rim)), uInk, strength(faction));
 }
 
 void main() {

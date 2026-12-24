@@ -426,11 +426,12 @@ export const TEXT = {
     exit: 'Chọn chiến dịch', whole: 'Toàn bản đồ', home: 'Về vùng chính', province: 'Vào tỉnh', zoomOut: 'Thu nhỏ', zoomIn: 'Phóng to',
   },
   game: {
-    turn: (turn: number) => `Lượt ${turn}`, endTurn: 'Hết lượt', ending: 'Đang tính…', turnFailed: 'Lượt này không tính được. Ván chưa thay đổi, bạn thử lại nhé.',
+    turn: (turn: number) => `Lượt ${turn}`, endTurn: 'Hết lượt', endTurnKey: 'Phím cách', ending: 'Đang tính…', turnFailed: 'Lượt này không tính được. Ván chưa thay đổi, bạn thử lại nhé.',
     unsaved: 'Chưa lưu được ván này. Hãy kiểm tra ổ đĩa còn chỗ trống không; game sẽ thử lại sau lệnh hoặc lượt kế tiếp.',
     menu: 'Menu', saved: 'Ván được tự lưu',
     controls: [
       ['Bấm', 'chọn tỉnh hoặc quân đoàn'], ['Kéo chuột', 'chọn nhiều quân đoàn'], ['Cmd hoặc Ctrl + bấm', 'thêm, bớt quân đoàn'], ['Kéo chuột phải', 'di chuyển bản đồ, hoặc giữ phím cách rồi kéo'],
+      ['Phím cách', 'hết lượt'], ['A', 'tiến công bằng quân đoàn đang chọn'],
       ['Con lăn', 'phóng to, thu nhỏ'], ['Esc', 'quay lại một bước'],
     ] as [string, string][],
     provinces: 'Số tỉnh', people: 'Dân', men: 'Tổng quân', corps: 'Số quân đoàn', money: 'Tiền',
@@ -452,7 +453,7 @@ export const TEXT = {
   orders: {
     name: 'Lệnh', 
     apart: 'Gộp và tách đôi chỉ dùng được khi các quân đoàn đứng cùng một tỉnh.',
-    attack: 'Tiến công', move: 'Di chuyển', bombard: 'Bắn phá tường', defend: 'Phòng thủ', merge: 'Gộp', split: 'Tách đôi', clear: 'Hủy lệnh',
+    attack: 'Tiến công', attackKey: 'Phím A', move: 'Di chuyển', bombard: 'Bắn phá tường', defend: 'Phòng thủ', merge: 'Gộp', split: 'Tách đôi', clear: 'Hủy lệnh',
     engines: (name: string) => `Quân đoàn có ${name.toLocaleLowerCase('vi')} chỉ bắn phá tường, không tiến công.`,
     mergeEngines: (name: string) => `Sau khi gộp, cả quân đoàn có ${name.toLocaleLowerCase('vi')} nên không tiến công được nữa.`,
     fewMen: (men: string) => `Phải có ít nhất ${men} lính mới đánh chiếm được tỉnh.`,

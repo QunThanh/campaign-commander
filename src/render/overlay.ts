@@ -2,10 +2,11 @@ import type { Game } from '../core/game.ts';
 import { holderOf } from '../core/state.ts';
 import { lodOf, toScreen, type Lod, type View } from '../core/view.ts';
 import { FONT, placeCards, symbolRadius, type CardBox } from './cards.ts';
+import { Crossings } from './crossings.ts';
 import { drawCard, SELECTED_RING } from './drawCard.ts';
 import { placeLabels, type LabelItem } from './labels.ts';
 import type { Marks } from './mapLayer.ts';
-import { Crossings, drawMarks, drawOrders, drawWallBar, EdgeLayer } from './orders.ts';
+import { drawMarks, drawOrders, drawWallBar, EdgeLayer } from './orders.ts';
 import { colorOf, sceneOf, type Scene } from './scene.ts';
 import type { SymbolSet } from './symbols.ts';
 
@@ -86,7 +87,7 @@ export class Overlay {
     if (lod !== 'far') this.edges.draw(context, view, dpr, scene.edges);
     this.drawChosen(view, dpr, marks);
     drawOrders(context, view, scene, this.crossings, style);
-    this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700));
+    this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700), this.crossings);
     const labels = this.geographyLabels(view);
     map.provinces.forEach((province, i) => {
       const [x, y] = toScreen(view, province.x, province.y);

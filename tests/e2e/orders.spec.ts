@@ -5,15 +5,18 @@ import { cardsOf, changeState, clickMap, colorsAt, isClose, stateOf, worldToPage
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
+/** A place on the arrow from a to c that neither the symbol of a nor the card of the corps covers. */
+const ARROW: [number, number] = [5, 7.8];
+
 const dispatch = (page: Page, command: Command) =>
   page.evaluate((given) => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.dispatch(given), command);
 
 test('an order becomes an arrow over the border, and goes away with the order', async () => {
   const { app, page } = await openCampaign({ PACKS_DIR: await writePacks(tinyPacks()) });
   await changeState(page, (s) => { s.corps[0]!.at = 0; });
-  // Half way from the middle of a to the middle of c, where the two provinces meet.
-  const middle = await worldToPage(page, 5, 10);
-  const isBlue = async () => isClose((await colorsAt(page, [middle]))[0], '#1261b5', 6);
+  // On the way from the middle of a to the middle of c, before the card that stands half way.
+  const way = await worldToPage(page, ...ARROW);
+  const isBlue = async () => isClose((await colorsAt(page, [way]))[0], '#1261b5', 6);
   expect(await isBlue()).toBe(false);
   expect(await dispatch(page, { type: 'order', corps: 1, order: { type: 'attack', to: 2 } })).toBeNull();
   await expect.poll(isBlue).toBe(true);
@@ -62,7 +65,7 @@ test('a corps is sent by clicking its card, an order and a province, and goes th
   await clickProvince(page, 'c');
   await expect(corpsPanel(page).getByText('Tiến công Tỉnh C, tới nơi trong lượt này')).toBeVisible();
   await expect(side(page).getByText(/^Sức ta\/địch khoảng \d+,\d$/)).toBeVisible();
-  await expect.poll(async () => isClose((await colorsAt(page, [await worldToPage(page, 5, 10)]))[0], '#1261b5', 6)).toBe(true);
+  await expect.poll(async () => isClose((await colorsAt(page, [await worldToPage(page, ...ARROW)]))[0], '#1261b5', 6)).toBe(true);
   await button(page, 'Hết lượt').click();
   await expect(page.getByText('Lượt 2', { exact: true })).toBeVisible();
   expect((await stateOf(page)).corps.find(({ id }) => id === 1)?.at).toBe(2);

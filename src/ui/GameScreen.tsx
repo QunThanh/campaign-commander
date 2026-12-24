@@ -90,8 +90,8 @@ export function GameScreen({ world, start, onExit }: Props) {
     // The state is replaced on every change, which `revision` counts.
   }, [action, demand, game, revision, selection.corps, world]);
   const marks = useMemo<Marks>(() => ({
-    selected: draft ? null : selection.province, targets, tone: draft || action === 'move' ? 'move' : 'attack', chosen: draft ? new Set(draft.provinces) : undefined,
-  }), [action, draft, selection.province, targets]);
+    selected: draft ? null : selection.province, targets, tone: draft || action === 'move' ? 'move' : 'attack', chosen: draft ? new Set(draft.provinces) : undefined, country: draft ? null : faction,
+  }), [action, draft, faction, selection.province, targets]);
 
   /** Carries out what it can, and says why the rest was refused. Returns whether anything was done. */
   const run = useCallback((commands: readonly Command[]): boolean => {
@@ -185,6 +185,12 @@ export function GameScreen({ world, start, onExit }: Props) {
     setHasFailed(result === 'failed');
   }, [game, save]);
 
+  /** A question comes first: Space must not end the turn behind it. */
+  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || selection.isDisbanding;
+  const onSpace = useCallback(() => {
+    if (!isLocked && !isAsking) void onEndTurn();
+  }, [isAsking, isLocked, onEndTurn]);
+
   const onLeave = useCallback(async () => {
     setIsMenuOpen(false);
     if (await autosave.flush()) return onExit(world);
@@ -239,7 +245,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   return (
     <BundleContext value={world.bundle}>
       <main className="game-screen" style={LAYOUT}>
-        <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} />
+        <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} onSpace={onSpace} />
         <div className="hud">
           {renderList()}
           {renderDetails()}

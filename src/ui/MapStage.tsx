@@ -10,6 +10,7 @@ import { SymbolSet } from '../render/symbols.ts';
 import { Icon } from './art.tsx';
 import { exposeForTests, packSource } from './bridge.ts';
 import type { IconName } from './icons.ts';
+import { isFreeSpace, isTaken } from './keys.ts';
 import { COVERED } from './layout.ts';
 import { TEXT } from './words.ts';
 
@@ -61,9 +62,11 @@ interface Props {
   /** The own corps in a box the player drew. */
   onBox: (corps: number[]) => void;
   onEscape: () => void;
+  /** Space was pressed without moving the map with it. */
+  onSpace: () => void;
 }
 
-export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, onEscape }: Props) {
+export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, onEscape, onSpace }: Props) {
   const { bundle } = game;
   const { selected } = marks;
   const [failure, setFailure] = useState('');
@@ -84,7 +87,8 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
   const viewRef = useRef<View>(EMPTY_VIEW);
   const shownRef = useRef({ marks, corps: new Set(corps) as ReadonlySet<number> });
   const boxRef = useRef<HTMLDivElement>(null);
-  const isSpaceDownRef = useRef(false);
+  /** Space while it is held: whether the map was moved with it. */
+  const spaceRef = useRef<{ hasMoved: boolean } | null>(null);
   const cardsRef = useRef<Overlay['cards']>([]);
   const dragRef = useRef<Drag | null>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -158,7 +162,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     if (dragRef.current || (button !== LEFT && button !== RIGHT)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const isRight = button === RIGHT || (IS_MAC && event.ctrlKey);
-    dragRef.current = { startX: x, startY: y, x, y, moving: false, button: isRight ? RIGHT : LEFT, pans: isRight || isPicking || isSpaceDownRef.current };
+    dragRef.current = { startX: x, startY: y, x, y, moving: false, button: isRight ? RIGHT : LEFT, pans: isRight || isPicking || spaceRef.current !== null };
   }, [isPicking]);
 
   const onPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
@@ -168,6 +172,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     if (!drag.moving && Math.hypot(dx, dy) <= DRAG_START) return;
     const next = { ...drag, x: event.clientX, y: event.clientY, moving: true };
     dragRef.current = next;
+    if (next.pans && spaceRef.current) spaceRef.current.hasMoved = true;
     if (next.pans) return moveTo(panBy(viewRef.current, dx, dy, limits));
     drawBox(next);
   }, [drawBox, limits, moveTo]);
@@ -301,23 +306,25 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       '-': () => zoomCentre(1 / KEY_ZOOM),
       Escape: () => (dragRef.current ? dropDrag() : onEscape()),
     };
-    /** Space moves the map while it is held over it; anywhere else it still presses buttons. */
-    const holdSpace = (event: KeyboardEvent): boolean => {
-      if (event.key !== ' ' || !stageRef.current?.matches(':hover') || event.target instanceof HTMLInputElement) return false;
-      event.preventDefault();
-      isSpaceDownRef.current = event.type === 'keydown';
-      return true;
-    };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (!holdSpace(event) && event.key === ' ') isSpaceDownRef.current = false;
+      const held = spaceRef.current;
+      if (event.key !== ' ' || !held) return;
+      spaceRef.current = null;
+      event.preventDefault();
+      // Held while the map was dragged, it only moved the map.
+      if (!held.hasMoved && !dragRef.current) onSpace();
     };
     const onBlur = () => {
-      isSpaceDownRef.current = false;
+      spaceRef.current = null;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      // Keys belong to a field that is typed in while it has focus; shortcuts belong to the system.
-      const isTyping = event.target instanceof HTMLInputElement && event.target.type !== 'checkbox';
-      if ((isTyping && event.key !== 'Escape') || event.metaKey || event.ctrlKey || event.altKey || holdSpace(event)) return;
+      if (isFreeSpace(event)) {
+        // It must not press the button that was used last.
+        event.preventDefault();
+        spaceRef.current ??= { hasMoved: false };
+        return;
+      }
+      if (isTaken(event) && event.key !== 'Escape') return;
       const action = actions[event.key];
       if (!action) return;
       event.preventDefault();
@@ -331,7 +338,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onBlur);
     };
-  }, [dropDrag, limits, moveTo, onEscape, zoomCentre]);
+  }, [dropDrag, limits, moveTo, onEscape, onSpace, zoomCentre]);
 
   return (
     <>

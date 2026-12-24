@@ -51,7 +51,7 @@ export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) 
       <div className="top-right">
         <button type="button" className="plain" aria-label={TEXT.game.menu} onClick={onMenu}><Icon name="hamburger-menu" /></button>
         <strong className="turn">{TEXT.game.turn(state.turn)}</strong>
-        <button type="button" className="end" disabled={isEnding || state.outcome !== null} data-ending={isEnding} onClick={onEndTurn}>
+        <button type="button" className="end" title={TEXT.game.endTurnKey} aria-keyshortcuts="Space" disabled={isEnding || state.outcome !== null} data-ending={isEnding} onClick={onEndTurn}>
           <span className="dial"><Icon name="hourglass" /></span>
           <span className="label">{isEnding ? TEXT.game.ending : TEXT.game.endTurn}</span>
         </button>
