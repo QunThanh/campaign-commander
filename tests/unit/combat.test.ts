@@ -13,7 +13,7 @@ describe('strength of the classes, per 1,000 men', () => {
     w = (await realWorlds())[SU_CHEP]!;
     s = { ...startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 3 }), corps: [] };
   });
-  const one = (unitClass: string, lag = 0): Corps => ({ id: 1, faction: 0, number: 1, at: 4, cameFrom: null, units: [{ class: unitClass, lag, men: 1000 }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0 });
+  const one = (unitClass: string, lag = 0): Corps => ({ id: 1, faction: 0, number: 1, at: 4, cameFrom: null, units: [{ class: unitClass, lag, men: 1000 }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: 0, lost: 0 });
 
   test.each([['chinh-quy', 1100, 1300], ['quan-dan', 700, 900], ['co-dong', 1250, 800], ['cong-pha', 0, 0]])('%s', (unitClass, attack, defence) => {
     const [from] = w.graph.neighbours[5]!.filter((p) => !s.buildings[p]?.includes('ngua'));
@@ -63,7 +63,7 @@ test('a stable helps only the cavalry that sets out from it', () => {
   expect([attack('a', 'horse'), attack('c', 'horse'), attack('a', 'foot')].map(Math.round)).toEqual([1485, 1350, 1000]);
 });
 
-test('a corps of siege engines alone cannot fight: it never wins and nothing turns into NaN', () => {
+test('men who are worth nothing in a fight never win, and nothing turns into NaN', () => {
   const { w, s, p, corps } = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, wars: ['me-enemy'] });
   corps('me', 'a', 1000, { class: 'siege', order: { type: 'attack', to: p('b') } });
   corps('enemy', 'b', 1000, { class: 'siege' });
@@ -129,14 +129,9 @@ test('losses depend on how close the fight was', () => {
   expect(clashLosses(w, 0.5)).toEqual({ winner: 0.85, loser: 0.4 });
 });
 
-test('walls lose 6 to 60 points, twice as much to a corps with 500 siege men, less when they fall at once', () => {
+test('walls lose 6 to 60 points in an assault, less when they fall at once', () => {
   const { w, corps } = testGame({ links: 'a', factions: { me: 'a' } });
-  const damage = (men: number, siege = 0, won = false) => {
-    const c = corps('me', 'a', men);
-    if (siege > 0) c.units.push({ class: 'siege', lag: 0, men: siege });
-    return Number(w.rules.combat.wallDamage(w, [c], won).toFixed(6));
-  };
+  const damage = (men: number, won = false) => Number(w.rules.combat.wallDamage(w, [corps('me', 'a', men)], won).toFixed(6));
   expect([damage(100), damage(4000), damage(30_000)]).toEqual([6, 14, 60]);
-  expect([damage(3500, 500), damage(3501, 499), damage(30_000, 500)]).toEqual([28, 14, 120]);
-  expect(damage(3500, 500, true)).toBe(16.8);
+  expect(damage(4000, true)).toBe(8.4);
 });

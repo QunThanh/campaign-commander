@@ -27,14 +27,14 @@ test('corps move to own and allied land only', () => {
 
 test('engines reach enemy walls two provinces away', () => {
   const g = board();
-  expect(names(g, g.corps('me', 'home', 1000, { class: 'siege' }), 'bombard').sort()).toEqual(['behind', 'walled']);
+  expect(names(g, g.corps('me', 'home', 1000, { engines: 2 }), 'bombard').sort()).toEqual(['behind', 'walled']);
   expect(names(g, g.corps('me', 'home', 1000), 'bombard')).toEqual([]);
 });
 
 test('every target is accepted as an order, at most after a declaration of war', () => {
   const g = board();
   pastTruce(g);
-  for (const corps of [g.corps('me', 'home', 1000, { class: 'siege' }), g.corps('me', 'friend', 1000), g.corps('me', 'open', 1000)]) {
+  for (const corps of [g.corps('me', 'home', 1000, { engines: 2 }), g.corps('me', 'friend', 1000), g.corps('me', 'open', 1000)]) {
     for (const type of ['attack', 'move', 'bombard'] as const) {
       const targets = targetsOf(g.w, g.s, corps, type);
       const problems = new Set(targets.map((to) => orderProblem(g.w, g.s, corps, { type, to })));
@@ -45,7 +45,7 @@ test('every target is accepted as an order, at most after a declaration of war',
 
 test('a corps in a fight cannot be sent anywhere', () => {
   const g = board();
-  const corps = g.corps('me', 'home', 1000, { class: 'siege', engaged: true });
+  const corps = g.corps('me', 'home', 1000, { engines: 2, engaged: true });
   expect((['attack', 'move', 'bombard'] as const).flatMap((action) => names(g, corps, action))).toEqual([]);
 });
 

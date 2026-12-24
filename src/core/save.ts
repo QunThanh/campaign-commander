@@ -1,13 +1,15 @@
+import { culturesOf } from './cultures.ts';
 import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, type Bundle, type PackIssue } from './packs/types.ts';
 import { pairKey, pairOf } from './relations.ts';
-import type { Corps, Effort, Faction, GameState, Order, Pact, Stake, Unit, War } from './state.ts';
+import { menOf, type Corps, type Effort, type Faction, type GameState, type Order, type Pact, type Stake, type Unit, type War } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
 const ORDERS = ['attack', 'move', 'bombard', 'defend', 'merge'] as const;
 const EFFORTS = ['improve', 'provoke'] as const;
 const OUTCOMES = ['won', 'lost'] as const;
+const SHARES_PRECISION = 0.001;
 const WHOLE = Number.MAX_SAFE_INTEGER;
 
 /** `broken`: damaged, or not a saved game. `version`: from another version of the format. `packs`: made with other packs. */
@@ -34,7 +36,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     provinces: Object.fromEntries(bundle.map.provinces.map(({ id }, i) => [id, {
       owner: power(s.owner[i]), occupier: power(s.occupier[i]), buildings: s.buildings[i] ?? [], wall: s.wall[i] ?? 0,
       repairing: s.repairing[i] ?? false, garrison: s.garrison[i] ?? 0,
-      people: s.people[i] ?? 0, recruits: s.recruits[i] ?? 0,
+      people: s.people[i] ?? 0, cultures: s.cultures[i] ?? {},
     }])),
     corps: s.corps.map((one) => ({
       ...one, faction: faction(one.faction), at: province(one.at), cameFrom: one.cameFrom === null ? null : province(one.cameFrom), order: order(one.order),
@@ -61,10 +63,14 @@ class Reader {
   private readonly classes: Set<string>;
   private readonly cultures: Set<string>;
   private readonly factions = new Map<string, number>();
+  private readonly balance: Bundle['balance'];
+  private readonly provinceCultures: Bundle['campaign']['provinceCultures'];
 
   constructor(bundle: Bundle, check: Checker, packs: Checker) {
     this.check = check;
     this.packs = packs;
+    this.balance = bundle.balance;
+    this.provinceCultures = bundle.campaign.provinceCultures;
     this.provinces = new Map(bundle.map.provinces.map(({ id }, i) => [id, i]));
     this.cultures = new Set(bundle.campaign.cultures.map(({ id }) => id));
     this.buildings = new Set(bundle.units.buildings.map(({ id }) => id));
@@ -150,19 +156,38 @@ class Reader {
     return { class: this.known(json.class, this.classes, `${path}.class`), lag: this.count(json.lag, `${path}.lag`), men: this.count(json.men, `${path}.men`) };
   };
 
+  /** Siege engines used to be a kind of soldier. In games saved then, those men become the infantry that works them. */
+  private withEngines(units: Unit[]): { units: Unit[]; engines: number } {
+    const { siegeClass, levyClass, combat: { menPerEngine } } = this.balance;
+    const crew = units.reduce((sum, unit) => (unit.class === siegeClass ? sum + unit.men : sum), 0);
+    if (crew === 0 || siegeClass === levyClass) return { units, engines: 0 };
+    const others = units.filter((unit) => unit.class !== siegeClass);
+    const levies = others.find((unit) => unit.class === levyClass && unit.lag === 0);
+    const joined = levies ? others.map((unit) => (unit === levies ? { ...unit, men: unit.men + crew } : unit)) : [...others, { class: levyClass, lag: 0, men: crew }];
+    return { units: joined, engines: Math.floor(crew / menPerEngine) };
+  }
+
   private readonly corps = (value: unknown, path: string): Corps => {
     const json = this.check.record(value, path);
-    const units = this.check.list(json.units, `${path}.units`, this.unit);
-    if (units.length === 0) this.check.error(`${path}.units`, 'empty');
-    const order = this.order(json.order, `${path}.order`);
-    const engaged = this.flag(json.engaged, `${path}.engaged`);
-    if (engaged && order?.type !== 'attack') this.check.error(`${path}.engaged`, 'a siege without a target');
+    const listed = this.check.list(json.units, `${path}.units`, this.unit);
+    if (listed.length === 0) this.check.error(`${path}.units`, 'empty');
+    const given = this.order(json.order, `${path}.order`);
+    const isFighting = this.flag(json.engaged, `${path}.engaged`);
+    if (isFighting && given?.type !== 'attack') this.check.error(`${path}.engaged`, 'a siege without a target');
+    const { units, engines } = json.engines === undefined ? this.withEngines(listed) : { units: listed, engines: this.count(json.engines, `${path}.engines`) };
+    // Corps with engines could attack once.
+    const isBarred = engines > 0 && given?.type === 'attack';
+    const [order, engaged] = isBarred ? [null, false] : [given, isFighting];
     return {
       id: this.count(json.id, `${path}.id`), faction: this.faction(json.faction, `${path}.faction`), number: this.check.integer(json.number, `${path}.number`, 1, WHOLE),
       at: this.province(json.at, `${path}.at`), cameFrom: json.cameFrom === null ? null : this.province(json.cameFrom, `${path}.cameFrom`),
       units, order, engaged, resting: this.flag(json.resting, `${path}.resting`), cutOffTurns: this.count(json.cutOffTurns, `${path}.cutOffTurns`),
       // Games saved before there was experience do not have it.
       wins: json.wins === undefined ? 0 : this.amount(json.wins, `${path}.wins`),
+      engines,
+      // Nobody had lost anything when the game did not count it yet.
+      full: json.full === undefined ? menOf({ units }) : this.count(json.full, `${path}.full`),
+      lost: json.lost === undefined ? 0 : this.count(json.lost, `${path}.lost`),
     };
   };
 
@@ -176,7 +201,18 @@ class Reader {
     };
   };
 
-  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'repairing' | 'garrison' | 'people' | 'recruits'> {
+  /** What share of a province belongs to which culture. Games saved before cultures were mixed have what the campaign says. */
+  private shares(value: unknown, province: string): Record<string, number> {
+    if (value === undefined) return culturesOf(this.provinceCultures[province]);
+    const path = `provinces.${province}.cultures`;
+    const shares = this.check.dictionary(value, path, this.amount);
+    for (const culture of Object.keys(shares)) this.known(culture, this.cultures, path);
+    const sum = Object.values(shares).reduce((all, share) => all + share, 0);
+    if (Math.abs(sum - (this.cultures.size === 0 ? 0 : 1)) > SHARES_PRECISION) this.check.error(path, 'shares that do not add up');
+    return shares;
+  }
+
+  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'repairing' | 'garrison' | 'people' | 'cultures'> {
     const json = this.check.record(value, 'provinces');
     for (const id of Object.keys(json)) this.province(id, 'provinces');
     const isNew = (id: string) => json[id] === undefined;
@@ -188,13 +224,13 @@ class Reader {
         owner: this.power(row.owner, `${path}.owner`), occupier: this.power(row.occupier, `${path}.occupier`),
         buildings: this.check.list(row.buildings, `${path}.buildings`, (item, at) => this.known(item, this.buildings, at)),
         wall: this.amount(row.wall, `${path}.wall`), repairing: this.flag(row.repairing, `${path}.repairing`), garrison: this.count(row.garrison, `${path}.garrison`),
-        people: this.count(row.people, `${path}.people`), recruits: this.count(row.recruits, `${path}.recruits`),
+        people: this.count(row.people, `${path}.people`), cultures: this.shares(row.cultures, id),
       };
     });
     return {
       owner: rows.map((row) => row.owner), occupier: rows.map((row) => row.occupier), buildings: rows.map((row) => row.buildings),
       wall: rows.map((row) => row.wall), repairing: rows.map((row) => row.repairing), garrison: rows.map((row) => row.garrison),
-      people: rows.map((row) => row.people), recruits: rows.map((row) => row.recruits),
+      people: rows.map((row) => row.people), cultures: rows.map((row) => row.cultures),
     };
   }
 

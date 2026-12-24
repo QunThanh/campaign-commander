@@ -9,6 +9,16 @@ export interface Plan { path: number[]; stops: Stop[]; turns: number }
 /** Enemy corps in a province stop everybody who marches in. */
 export const enemyAt = (s: GameState, faction: number, province: number): boolean => corpsAt(s, province).some((other) => hostile(s, other.faction, faction));
 
+/** The closest province that fits, on a way through open ones. The place itself does not count. */
+export function nearest(w: World, from: number, isOpen: (province: number) => boolean, fits: (province: number) => boolean): number | undefined {
+  const seen = new Set([from]);
+  for (const at of seen) {
+    if (at !== from && fits(at)) return at;
+    for (const next of w.graph.neighbours[at] ?? []) if (!seen.has(next) && isOpen(next)) seen.add(next);
+  }
+  return undefined;
+}
+
 /** Land nobody owns can always be attacked, other land only when its holder is an enemy. */
 export function attackable(s: GameState, faction: number, province: number): boolean {
   const holder = holderOf(s, province);

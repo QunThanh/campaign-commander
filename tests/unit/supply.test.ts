@@ -49,6 +49,18 @@ test.each([[1, 4, null], [2, 4, 0.06], [2, 5, null], [3, 5, 0.09], [5, 6, 0.12]]
   expect(strain?.loss).toBeCloseTo(loss, 9);
 });
 
+test('land of our own, occupied or allied next door keeps a corps from being surrounded', () => {
+  const setup = { links: 'home-land land-x land-y land-z', wars: ['me-enemy'] };
+  const occupied = testGame({ ...setup, factions: { me: 'home', enemy: 'x land y z' } });
+  occupied.s.occupier[occupied.p('land')] = occupied.f('me') + 1;
+  const allied = testGame({ ...setup, factions: { me: 'land', enemy: 'x y z', ally: 'home' }, alliances: ['me-ally'] });
+  for (const game of [occupied, allied]) {
+    const mine = game.corps('me', 'land', 1000);
+    for (const id of ['x', 'y', 'z']) game.corps('enemy', id, 500);
+    expect(game.w.rules.supply.strain(game.w, game.s, mine)).toBeNull();
+  }
+});
+
 test('cut off and surrounded together cost at most 20%, half with a granary', () => {
   const { w, s, p, corps } = testGame({ links: 'home-x x-far far-a far-b far-c', factions: { me: 'home far', enemy: 'x a b c' }, wars: ['me-enemy'] });
   const mine = corps('me', 'far', 1000, { cutOffTurns: 9 });
@@ -84,34 +96,12 @@ test('strain matches the mockup on random positions', async () => {
     for (const c of s.corps) {
       const theirs = mock.strain(game.corps.find((twin) => twin.id === c.id)!);
       const ours = w.rules.supply.strain(w, s, c);
-      expect(ours ? [ours.cutOff, ours.surrounded] : null).toEqual(theirs ? [theirs.iso, theirs.sg] : null);
-      if (!ours || !theirs) continue;
+      expect(ours?.cutOff ?? false).toBe(theirs?.iso ?? false);
+      // The mockup also surrounds corps that have land of their own side next door.
+      if (!ours || !theirs || ours.surrounded !== theirs.sg) continue;
       expect(ours.loss).toBeCloseTo(theirs.p, 9);
       strained++;
     }
   }
   expect(strained).toBeGreaterThan(50);
-});
-
-test('a corps at home has room up to its cap, larger on the side of the player', () => {
-  const { w, s, p, corps } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a b', ally: 'c', other: 'd' }, alliances: ['me-ally'] });
-  const room = (faction: string, at: string, size: number) => w.rules.supply.reinforcement(w, s, corps(faction, at, size));
-  expect([room('me', 'a', 1000), room('me', 'a', 9500), room('ally', 'c', 8950), room('other', 'd', 5950), room('other', 'd', 7000)]).toEqual([8000, 0, 50, 50, 0]);
-  s.occupier[p('a')] = 3;
-  expect(room('me', 'a', 1000)).toBe(0);
-});
-
-test('no room for new men while strained, fighting, besieged or away from own land', () => {
-  const { w, s, p, corps } = testGame({ links: 'home-front front-x x-far', factions: { me: 'home front far', enemy: 'x' }, wars: ['me-enemy'] });
-  const room = (c: ReturnType<typeof corps>) => w.rules.supply.reinforcement(w, s, c);
-  const mine = corps('me', 'front', 1000);
-  expect(room(mine)).toBe(8000);
-  expect(room(corps('me', 'far', 1000))).toBe(0);
-  expect(room(corps('me', 'x', 1000))).toBe(0);
-  mine.engaged = true;
-  expect(room(mine)).toBe(0);
-  mine.engaged = false;
-  corps('enemy', 'x', 1000, { order: { type: 'attack', to: p('front') }, engaged: true });
-  expect(room(mine)).toBe(0);
-  expect(room(corps('me', 'home', 1000))).toBe(8000);
 });

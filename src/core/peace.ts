@@ -134,16 +134,17 @@ export function demandProblem(w: World, s: GameState, war: War, winner: number, 
 
 /** Takes exactly `men` from all corps of a faction, in proportion to their size. */
 function takeMen(s: GameState, faction: number, men: number): Unit[] {
+  const before = new Map(corpsOf(s, faction).map((corps) => [corps.id, menOf(corps)]));
   const units = corpsOf(s, faction).flatMap((corps) => corps.units);
   const total = units.reduce((sum, unit) => sum + unit.men, 0);
   const wanted = Math.min(men, total);
   const taken: Unit[] = [];
-  let before = 0;
+  let counted = 0;
   let given = 0;
   for (const unit of units) {
-    before += unit.men;
+    counted += unit.men;
     // Rounding the running total keeps the sum exact.
-    const upTo = Math.round((before / total) * wanted);
+    const upTo = Math.round((counted / total) * wanted);
     const share = upTo - given;
     given = upTo;
     unit.men -= share;
@@ -151,7 +152,11 @@ function takeMen(s: GameState, faction: number, men: number): Unit[] {
     if (same) same.men += share;
     if (!same && share > 0) taken.push({ ...unit, men: share });
   }
-  for (const corps of corpsOf(s, faction)) corps.units = corps.units.filter((unit) => unit.men > 0);
+  for (const corps of corpsOf(s, faction)) {
+    corps.units = corps.units.filter((unit) => unit.men > 0);
+    // Those who changed sides do not come back.
+    corps.full -= (before.get(corps.id) ?? 0) - menOf(corps);
+  }
   return taken;
 }
 
@@ -188,9 +193,8 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
     eliminate(s, loser);
     events.push({ type: 'eliminated', faction: loser });
   }
-  // What is left of a corps may be too small to go on.
   for (const corps of demand.men > 0 ? corpsOf(s, loser) : []) {
-    if (menOf(corps) >= w.bundle.balance.combat.minMen) continue;
+    if (menOf(corps) > 0) continue;
     events.push({ type: 'destroyed', corps: corps.id, faction: loser, province: corps.at });
     removeCorps(s, corps);
   }

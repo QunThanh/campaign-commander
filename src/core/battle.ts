@@ -17,8 +17,12 @@ export interface Turn {
   assaulted: Set<number>;
   /** Provinces whose walls were under fire this turn. */
   shelled: Set<number>;
-  /** Corps that lost men to hunger or encirclement this turn. */
-  strained: Set<number>;
+  /** Corps that lost men this turn, in a fight or to hunger. */
+  weakened: Set<number>;
+  /** Corps that were in a fight this turn. */
+  fought: Set<number>;
+  /** Corps that marched or fell back this turn. */
+  moved: Set<number>;
 }
 
 const totalMen = (corps: readonly Corps[]): number => corps.reduce((sum, one) => sum + menOf(one), 0);
@@ -67,10 +71,15 @@ function refuge({ w, s }: Turn, corps: Corps, avoid: ReadonlySet<number>): numbe
 }
 
 /** Losses of one side in a battle, per corps, credited to the enemy's war. */
-function sufferLosses({ s }: Turn, side: readonly Corps[], share: number, by: number | null): number {
+function sufferLosses({ s, weakened, fought }: Turn, side: readonly Corps[], share: number, by: number | null): number {
   let lost = 0;
   for (const corps of side) {
     const men = hurt(corps, share);
+    fought.add(corps.id);
+    if (men > 0) {
+      weakened.add(corps.id);
+      corps.lost = Math.max(0, corps.full - menOf(corps));
+    }
     if (by !== null) recordKilled(s, corps.faction, by, men);
     lost += men;
   }
@@ -83,6 +92,7 @@ function fallBack(t: Turn, corps: Corps, to: number | undefined, by: number): vo
   dropOrder(t, corps);
   if (to !== undefined) {
     if (order && 'to' in order) t.events.push({ type: 'orderCancelled', corps: corps.id, faction: corps.faction, province: order.to });
+    t.moved.add(corps.id);
     return moveCorps(t.s, corps, to);
   }
   recordKilled(t.s, corps.faction, by, menOf(corps));
@@ -163,8 +173,11 @@ function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): 
   const host = [...side].sort((a, b) => Number(b.faction === to) - Number(a.faction === to) || menOf(b) - menOf(a) || a.id - b.id)[0];
   for (const corps of left) {
     dropOrder(t, corps);
-    if (menOf(corps) < w.bundle.balance.combat.minMen) {
-      if (host) for (const unit of corps.units) addUnit(host, unit, corps.wins);
+    if (corps.engines === 0 && menOf(corps) < w.bundle.balance.combat.minMen) {
+      if (host) {
+        for (const unit of corps.units) addUnit(host, unit, corps.wins);
+        host.full += menOf(corps);
+      }
       removeCorps(s, corps);
       continue;
     }
@@ -203,11 +216,11 @@ function takeProvince(t: Turn, province: number, by: number, side: Corps[]): voi
 }
 
 function defendersFlee(t: Turn, province: number, by: number): void {
-  const { retreatMinMen } = t.w.bundle.balance.combat;
+  const { breakUpMen } = t.w.bundle.balance.combat;
   for (const corps of corpsAt(t.s, province)) {
     // The men of a fallen chieftain have already changed sides.
     if (friendly(t.s, corps.faction, by) || !hostile(t.s, corps.faction, by)) continue;
-    fallBack(t, corps, menOf(corps) < retreatMinMen ? undefined : refuge(t, corps, new Set()), by);
+    fallBack(t, corps, corps.engines === 0 && menOf(corps) < breakUpMen ? undefined : refuge(t, corps, new Set()), by);
   }
 }
 

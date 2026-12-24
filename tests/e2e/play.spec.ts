@@ -105,19 +105,60 @@ test('a seat whose centre is in the sea can be picked', async () => {
   await app.close();
 });
 
-test('dragging moves the map by the same distance and keeps the selection', async () => {
+const drag = async (page: Page, button: 'left' | 'right') => {
+  await page.mouse.move(400, 300);
+  await page.mouse.down({ button });
+  await page.mouse.move(450, 280, { steps: 7 });
+  await page.mouse.move(500, 300, { steps: 7 });
+  await page.mouse.up({ button });
+};
+
+test('dragging with the right button, or with Space, moves the map by the same distance and keeps the selection', async () => {
   const { app, page } = await openCampaign();
   await clickProvince(page, 'hoa-lu');
   const before = await screenOf(page, 'hoa-lu');
-  await page.mouse.move(400, 300);
-  await page.mouse.down();
-  await page.mouse.move(450, 280, { steps: 7 });
-  await page.mouse.move(500, 300, { steps: 7 });
-  await page.mouse.up();
+  await drag(page, 'right');
   const after = await screenOf(page, 'hoa-lu');
   expect(after.x - before.x).toBeCloseTo(100, 0);
   expect(after.y - before.y).toBeCloseTo(0, 0);
+  // Space must not press the button that was used last.
+  await page.getByRole('button', { name: 'Hết lượt', exact: true }).focus();
+  await page.mouse.move(400, 300);
+  await page.keyboard.down('Space');
+  await drag(page, 'left');
+  await page.keyboard.up('Space');
+  expect((await screenOf(page, 'hoa-lu')).x - after.x).toBeCloseTo(100, 0);
+  await page.waitForTimeout(700);
+  expect((await stateOf(page)).turn).toBe(1);
   await expect(panel(page).getByRole('heading', { name: 'Hoa Lư' })).toBeVisible();
+  await app.close();
+});
+
+test('dragging with the left button draws a box that picks own corps on the whole map too; Escape drops it', async () => {
+  const { app, page } = await openCampaign();
+  await page.getByRole('button', { name: 'Toàn bản đồ' }).click();
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const box = page.locator('.select-box');
+  const draw = async () => {
+    await page.mouse.move(stage.x + 5, stage.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + stage.width - 5, stage.y + stage.height - 5, { steps: 5 });
+    await expect(box).toBeVisible();
+  };
+  const before = await viewOf(page);
+  await draw();
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  await page.mouse.up();
+  await expect(panel(page).getByText('Bấm vào một tỉnh')).toBeVisible();
+  await draw();
+  await page.mouse.up();
+  await expect(box).toBeHidden();
+  const player = (await stateOf(page)).player;
+  const mine = (await stateOf(page)).corps.filter(({ faction }) => faction === player).length;
+  expect(mine).toBeGreaterThan(1);
+  await expect(panel(page).getByRole('heading', { name: `${mine} quân đoàn`, exact: true })).toBeVisible();
+  expect(await viewOf(page)).toEqual(before);
   await app.close();
 });
 
@@ -174,18 +215,26 @@ test('one building a turn, then the button says why not', async () => {
   await app.close();
 });
 
-test('a corps is raised once there are enough people', async () => {
+test('a corps of as many men as the player wants is raised, also where one stands already', async () => {
   const { app, page } = await open();
-  await changeState(page, (s) => { s.corps = s.corps.filter((corps) => corps.at !== 1); s.recruits[1] = 0; });
   await pickProvince(page, 'b');
+  const men = panel(page).getByRole('spinbutton', { name: 'Số lính' });
+  await expect(men).toHaveValue('5000');
+  await men.fill('5001');
   await expect(button(page, 'Bộ binh')).toBeDisabled();
-  await expect(panel(page).getByText('Chưa đủ người để tuyển.').first()).toBeVisible();
-  await changeState(page, (s) => { s.recruits[1] = 900; });
-  await expect(panel(page).getByText('900 Lính giáo').first()).toBeVisible();
+  await expect(panel(page).getByText('Không đủ người để tuyển.').first()).toBeVisible();
+  await men.fill('901');
+  await expect(panel(page).getByText('901 Lính giáo').first()).toBeVisible();
   const before = (await stateOf(page)).corps.length;
   await button(page, 'Bộ binh').click();
-  await expect(panel(page).getByRole('button', { name: /^Quân đoàn \d+ 900$/ })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Quân đoàn \d+ 901$/ })).toBeVisible();
   expect((await stateOf(page)).corps).toHaveLength(before + 1);
+  // What is left is offered next.
+  await expect(men).toHaveValue('4099');
+  await men.fill('499');
+  await expect(panel(page).getByText('Cần ít nhất 500 lính cho một máy.')).toBeVisible();
+  await changeState(page, (s) => { s.people[1] = 5000; });
+  await expect(men).toBeDisabled();
   await app.close();
 });
 

@@ -60,6 +60,40 @@ describe('lords at war', () => {
   });
 });
 
+describe('weak corps of the computer', () => {
+  const board = () => play({ links: 'cap-edge edge-me me-far', factions: { me: 'me far', enemy: 'cap edge' }, wars: ['me-enemy'] });
+
+  test('merge when they stand together, but engines keep to themselves', () => {
+    const { w, s, corps } = board();
+    const [one, two, three, large, guns] = [corps('enemy', 'edge', 900), corps('enemy', 'edge', 900), corps('enemy', 'edge', 900), corps('enemy', 'edge', 5000), corps('enemy', 'edge', 900, { engines: 1 })];
+    w.rules.ai.orders(w, s);
+    expect([one, two, three].map(({ order }) => order)).toEqual([{ type: 'defend' }, { type: 'merge', into: one!.id }, { type: 'merge', into: one!.id }]);
+    for (const other of [large, guns]) expect(other!.order?.type).not.toBe('merge');
+  });
+
+  test('go home when more than half of the men are gone, and wait there', () => {
+    const { w, s, p, corps } = board();
+    corps('enemy', 'cap', 5000);
+    s.occupier[p('me')] = 2;
+    const tired = corps('enemy', 'me', 2000, { full: 5000, lost: 3000 });
+    const fresh = corps('enemy', 'me', 9000);
+    expect(overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps[1]?.order; })).toEqual(new Set([JSON.stringify({ type: 'move', to: p('edge') })]));
+    expect(overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps[2]?.order?.type; }).has('"attack"')).toBe(true);
+    expect(fresh.order).toBeNull();
+    tired.at = p('edge');
+    expect(overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps[1]?.order?.type; })).toEqual(new Set(['"defend"']));
+  });
+
+  test('engines come up to the walls of an enemy, and never guard the capital', () => {
+    const { w, s, p, corps } = play({ links: 'cap-a a-b b-c c-me', factions: { me: 'me', enemy: 'cap a b c' }, wars: ['me-enemy'], buildings: { me: ['wall'] } });
+    const guns = corps('enemy', 'cap', 1000, { engines: 2 });
+    const guard = corps('enemy', 'a', 3000);
+    w.rules.ai.orders(w, s);
+    expect(guns.order).toEqual({ type: 'move', to: p('b') });
+    expect(guard.order).toEqual({ type: 'move', to: p('cap') });
+  });
+});
+
 describe('unowned land and neighbours', () => {
   const board = (men: number, garrison = 600) => {
     const game = play({ links: 'cap-edge edge-wild edge-lord edge-chief x', factions: { me: 'x', other: 'cap edge', lord: 'lord', chief: 'chief' }, chieftains: ['chief'] });

@@ -143,7 +143,7 @@ test.each([['lost', 20_000], ['won', 1000]])('a battle on allied land with own c
 test('fire at a wall is told although the province is lost in the same turn', async () => {
   const g = testGame({ links: 'home-hostile home-back', factions: { me: 'back home', enemy: 'hostile' }, wars: ['me-enemy'], buildings: { home: ['wall'] } });
   g.corps('enemy', 'hostile', 20_000, { order: { type: 'attack', to: g.p('home') } });
-  g.corps('enemy', 'hostile', 2000, { class: 'siege', order: { type: 'bombard', to: g.p('home') } });
+  g.corps('enemy', 'hostile', 2000, { engines: 2, order: { type: 'bombard', to: g.p('home') } });
   const log = await logOf(g);
   expect(log).toContain('enemy tạm chiếm HOME của bạn.');
   expect(log).toContainEqual(expect.stringMatching(/^enemy bắn phá tường HOME/));

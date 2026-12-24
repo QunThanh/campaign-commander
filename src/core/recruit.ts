@@ -1,64 +1,58 @@
 import type { World } from './rules.ts';
-import { addCorps, corpsAt, corpsByProvince, addUnit, holderOf, menOf, newCorps, type Corps, type CorpsKind, type GameState } from './state.ts';
+import { addCorps, holderOf, menOf, newCorps, type Corps, type CorpsKind, type GameState, type Unit } from './state.ts';
 
 /** Why no corps can be raised in a province. */
-export type RaiseProblem = 'notYours' | 'strained' | 'notEmpty' | 'tooManyCorps' | 'tooFewPeople';
+export type RaiseProblem = 'notYours' | 'besieged' | 'tooFewPeople' | 'tooManyCorps';
 
 /** Whether a faction both owns and holds a province. */
 export const isHome = (s: GameState, faction: number, province: number): boolean => s.owner[province] === faction + 1 && holderOf(s, province) === faction + 1;
 
-/** Whether a country already has as many corps as its land allows. */
-export function hasMaxCorps(w: World, s: GameState, faction: number): boolean {
+/** The most corps a country with so many provinces may raise or split. Corps it gets in other ways stay. */
+export function corpsLimit(w: World, provinces: number): number {
   const { baseCorps, provincesPerCorps } = w.bundle.balance.raise;
-  const land = s.owner.filter((owner) => owner === faction + 1).length;
-  return s.corps.filter((corps) => corps.faction === faction).length >= baseCorps + Math.floor(land / provincesPerCorps);
+  return baseCorps + Math.floor(provinces / provincesPerCorps);
 }
 
-/** Recruits leave the people of their province. */
-function enlist(s: GameState, province: number, men: number): void {
-  s.recruits[province] = (s.recruits[province] ?? 0) - men;
-  s.people[province] = (s.people[province] ?? 0) - men;
-}
+/** How many corps a country may have for the land it owns. */
+export const mostCorps = (w: World, s: GameState, faction: number): number => corpsLimit(w, s.owner.filter((owner) => owner === faction + 1).length);
 
-export function raiseProblem(w: World, s: GameState, faction: number, province: number, kind: CorpsKind): RaiseProblem | null {
+export const hasMaxCorps = (w: World, s: GameState, faction: number): boolean =>
+  s.corps.filter((corps) => corps.faction === faction).length >= mostCorps(w, s, faction);
+
+export function raiseProblem(w: World, s: GameState, faction: number, province: number, kind: CorpsKind, men: number): RaiseProblem | null {
+  const { isOpen, available, units } = w.rules.recruit;
   if (!isHome(s, faction, province)) return 'notYours';
-  if (corpsAt(s, province).length > 0) return 'notEmpty';
-  if (hasMaxCorps(w, s, faction)) return 'tooManyCorps';
-  if (!w.rules.recruit.isOpen(w, s, province)) return 'strained';
-  return w.rules.recruit.units(w, s, province, kind).length > 0 ? null : 'tooFewPeople';
+  if (!isOpen(w, s, province)) return 'besieged';
+  const isPossible = Number.isInteger(men) && men >= 1 && men <= available(w, s, province) && units(w, s, province, kind, men).length > 0;
+  if (!isPossible) return 'tooFewPeople';
+  return hasMaxCorps(w, s, faction) ? 'tooManyCorps' : null;
 }
 
-/** Raises a corps when nothing stands in the way. */
-export function raiseCorps(w: World, s: GameState, faction: number, province: number, kind: CorpsKind): RaiseProblem | null {
-  const problem = raiseProblem(w, s, faction, province, kind);
+/** Raises a corps of its own when nothing stands in the way. The men leave the people of the province. */
+export function raiseCorps(w: World, s: GameState, faction: number, province: number, kind: CorpsKind, men: number): RaiseProblem | null {
+  const problem = raiseProblem(w, s, faction, province, kind, men);
   if (problem) return problem;
-  const corps = newCorps(s, faction, province, w.rules.recruit.units(w, s, province, kind));
-  enlist(s, province, menOf(corps));
-  addCorps(s, corps);
+  const { units, engines } = w.rules.recruit;
+  addCorps(s, newCorps(s, faction, province, units(w, s, province, kind, men), engines(w, kind, men)));
+  s.people[province] = (s.people[province] ?? 0) - men;
   return null;
 }
 
-/** Another turn of men who can be called up. Land without an owner, or under an occupier, gives nobody. */
-export function gatherRecruits(w: World, s: GameState): void {
-  const { limit, perTurn } = w.rules.recruit;
-  s.recruits = s.recruits.map((men, province) =>
-    (s.owner[province] === 0 || s.occupier[province] ? 0 : Math.min(limit(w, s, province), men + perTurn(w, s, province))));
+/** Spreads men over the units by their size; those with the largest part of a man left over get the rest. */
+function spread(units: readonly Unit[], men: number): Unit[] {
+  const all = menOf({ units: [...units] });
+  const shares = units.map((unit, i) => ({ i, whole: Math.floor((men * unit.men) / all), rest: (men * unit.men) % all }));
+  const left = men - shares.reduce((sum, { whole }) => sum + whole, 0);
+  const lucky = new Set([...shares].sort((a, b) => b.rest - a.rest || a.i - b.i).slice(0, left).map(({ i }) => i));
+  return units.map((unit, i) => ({ ...unit, men: unit.men + (shares[i]?.whole ?? 0) + (lucky.has(i) ? 1 : 0) }));
 }
 
-/** Corps at home share the recruits of their province. `closed` is true where nobody can join this turn. */
-export function reinforceCorps(w: World, s: GameState, closed: (corps: Corps) => boolean): void {
-  for (const [province, corps] of corpsByProvince(s)) {
-    if (!s.recruits[province]) continue;
-    const waiting = corps.filter((one) => !closed(one)).map((one) => ({ corps: one, room: w.rules.supply.reinforcement(w, s, one) })).filter(({ room }) => room > 0);
-    // Those with little room first: what they leave goes to the others.
-    waiting.sort((a, b) => a.room - b.room || a.corps.id - b.corps.id);
-    const unitClass = w.rules.recruit.infantry(w, s, province);
-    waiting.forEach(({ corps: one, room }, i) => {
-      const men = Math.min(room, Math.floor((s.recruits[province] ?? 0) / (waiting.length - i)));
-      if (men <= 0) return;
-      addUnit(one, { class: unitClass, lag: 0, men }, 0);
-      enlist(s, province, men);
-    });
+/** Men lost in battle come back to the corps at home. `closed` is true for those that had no rest this turn. */
+export function recoverCorps(w: World, s: GameState, closed: (corps: Corps) => boolean): void {
+  for (const corps of s.corps) {
+    if (corps.lost <= 0 || closed(corps)) continue;
+    const men = w.rules.recruit.recovery(w, s, corps);
+    if (men > 0 && menOf(corps) > 0) corps.units = spread(corps.units, men);
   }
 }
 

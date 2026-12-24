@@ -321,18 +321,18 @@ test('two wars at once: land another enemy holds is neither demanded nor returne
   expect(w.rules.peace.score(w, s, warBetween(s, 1, 2)!, 1)).toMatchObject({ progress: 1 });
 });
 
-test('corps left with fewer than 300 men by a demand are gone at once, and it is said', () => {
+test('corps left without men by a demand are gone at once, and it is said', () => {
   const { w, s, p, f, corps } = testGame({ links: 'a-b b-c', factions: { me: 'a', enemy: 'b c' } });
   const [big, small] = [corps('enemy', 'b', 5000), corps('enemy', 'c', 3000)];
   declareWar(w, s, 0, 1);
   for (const id of ['b', 'c']) s.occupier[p(id)] = f('me') + 1;
   const all = structuredClone(s);
   const events = signPeace(w, s, s.wars[0]!, 0, { provinces: [], men: 7440 });
-  // 350 and 210 men are left.
-  expect(s.corps.filter((c) => c.faction === 1).map((c) => c.id)).toEqual([big.id]);
-  expect(events.filter((e) => e.type === 'destroyed')).toEqual([{ type: 'destroyed', corps: small.id, faction: 1, province: p('c') }]);
-  signPeace(w, all, all.wars[0]!, 0, { provinces: [], men: 8000 });
+  expect(s.corps.filter((c) => c.faction === 1).map((c) => [c.id, menOf(c)])).toEqual([[big.id, 350], [small.id, 210]]);
+  expect(events.filter((e) => e.type === 'destroyed')).toEqual([]);
+  const last = signPeace(w, all, all.wars[0]!, 0, { provinces: [], men: 8000 });
   expect(all.corps.every((c) => c.units.length > 0)).toBe(true);
+  expect(last.filter((e) => e.type === 'destroyed')).toEqual([big, small].map(({ id }, i) => ({ type: 'destroyed', corps: id, faction: 1, province: p(i === 0 ? 'b' : 'c') })));
 });
 
 test('a war keeps the capital it began with; a new capital does not give another enemy half of the progress', () => {

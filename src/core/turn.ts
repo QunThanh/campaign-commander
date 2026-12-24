@@ -1,9 +1,9 @@
 import { alliesOf } from './diplomacy.ts';
 import { ascending, assaults, clashes, destroy, dropOrder, hurt, type Turn } from './battle.ts';
-import { bombard } from './bombard.ts';
+import { bombard, retreatEngines } from './bombard.ts';
 import { attackable, enemyAt, heldByFriend, routeOf } from './march.ts';
 import { eliminate, refuseCeasefire, settle } from './peace.ts';
-import { gatherRecruits, regrow, reinforceCorps } from './recruit.ts';
+import { recoverCorps, regrow } from './recruit.ts';
 import { advanceRelations, expireAlliances } from './relations.ts';
 import type { World } from './rules.ts';
 import { addUnit, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
@@ -42,6 +42,7 @@ function march(t: Turn, corps: Corps): void {
     moveCorps(s, corps, path[step] as number);
     if (enemyAt(s, corps.faction, corps.at)) break;
   }
+  if (corps.at !== from) t.moved.add(corps.id);
   if (corps.at !== from) events.push({ type: 'marched', corps: corps.id, faction: corps.faction, from, to: corps.at });
   if (!attacks && corps.at === order.to && !enemyAt(s, corps.faction, corps.at)) corps.order = null;
 }
@@ -53,31 +54,46 @@ function merge(t: Turn, corps: Corps): void {
   const target = s.corps.find((other) => other.id === into);
   if (!target || target === corps || target.faction !== corps.faction || target.at !== corps.at || target.engaged) return cancelOrder(t, corps, corps.at);
   for (const unit of corps.units) addUnit(target, unit, corps.wins);
+  target.engines += corps.engines;
+  // A merged corps starts anew: its losses no longer count.
+  Object.assign(target, { full: menOf(target), lost: 0 });
   events.push({ type: 'merged', corps: corps.id, into, faction: corps.faction, province: corps.at });
   removeCorps(s, corps);
 }
 
-function attrition({ w, s, events, strained }: Turn): void {
+/** Takes one man, for shares so small that they round to nobody. */
+function loseOne(corps: Corps): number {
+  const unit = [...corps.units].sort((a, b) => b.men - a.men)[0];
+  if (!unit) return 0;
+  corps.units = corps.units.map((one) => (one === unit ? { ...one, men: one.men - 1 } : one)).filter(({ men }) => men > 0);
+  return 1;
+}
+
+function attrition({ w, s, events, weakened }: Turn): void {
   // Everybody's situation is judged before anyone loses men.
   const strains = s.corps.map((corps) => ({ corps, strain: w.rules.supply.strain(w, s, corps) }));
   for (const { corps, strain } of strains) {
     corps.cutOffTurns = strain?.cutOff ? corps.cutOffTurns + 1 : 0;
     if (!strain) continue;
-    strained.add(corps.id);
-    const lost = hurt(corps, 1 - strain.loss);
+    const lost = hurt(corps, 1 - strain.loss) || loseOne(corps);
+    // Those who starved do not come back.
+    corps.full = Math.max(menOf(corps), corps.full - lost);
+    if (lost > 0) weakened.add(corps.id);
     events.push({ type: 'attrition', corps: corps.id, faction: corps.faction, province: corps.at, lost, cutOff: strain.cutOff, surrounded: strain.surrounded });
   }
 }
 
+/** Corps without men are gone, and so are those a fight has left with only a few. */
 function dropSmallCorps(t: Turn): void {
-  const { minMen } = t.w.bundle.balance.combat;
-  for (const corps of t.s.corps.filter((one) => menOf(one) < minMen)) destroy(t, corps);
+  const { breakUpMen } = t.w.bundle.balance.combat;
+  // Engines are only lost with the last man who guards them.
+  const isLost = (corps: Corps) => menOf(corps) === 0 || (corps.engines === 0 && t.fought.has(corps.id) && menOf(corps) < breakUpMen);
+  for (const corps of t.s.corps.filter(isLost)) destroy(t, corps);
 }
 
-/** Men are called up, join the corps at home or new ones, and the people grow back. */
-function recruit({ w, s, strained, assaulted }: Turn): void {
-  gatherRecruits(w, s);
-  reinforceCorps(w, s, (corps) => strained.has(corps.id) || assaulted.has(corps.at));
+/** Corps at home recover, the computer raises new ones, and the people grow back. */
+function recruit({ w, s, weakened, assaulted }: Turn): void {
+  recoverCorps(w, s, (corps) => weakened.has(corps.id) || assaulted.has(corps.at));
   w.rules.ai.recruit(w, s);
   regrow(w, s);
 }
@@ -133,6 +149,7 @@ function play(t: Turn): void {
   assaults(t);
   for (const corps of [...s.corps]) merge(t, corps);
   attrition(t);
+  retreatEngines(t);
   dropSmallCorps(t);
   recruit(t);
   repair(t);
@@ -156,7 +173,7 @@ export function runTurn(world: World, state: GameState): { state: GameState; eve
   const s = structuredClone(state);
   // Nothing may depend on the order of this list, so it is always the same.
   s.corps.sort((a, b) => ascending(a.id, b.id));
-  const turn: Turn = { w: world, s, events: [], arrived: new Set(), assaulted: new Set(), shelled: new Set(), strained: new Set() };
+  const turn: Turn = { w: world, s, events: [], arrived: new Set(), assaulted: new Set(), shelled: new Set(), weakened: new Set(), fought: new Set(), moved: new Set() };
   withCorpsIndex(s, () => play(turn));
   return { state: s, events: turn.events };
 }

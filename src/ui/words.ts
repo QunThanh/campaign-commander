@@ -55,12 +55,12 @@ export const PROBLEM_WORDS: Record<Problem | 'busy', string> = {
   needsWar: 'Phải có chiến tranh với nước này trước.',
   noRoute: 'Không có đường tới đó.',
   tooFew: 'Quân đoàn quá ít người để tách đôi.',
-  notYours: 'Tỉnh này không do bạn làm chủ và nắm giữ.',
-  strained: 'Tỉnh đang bị đánh, bị cô lập hoặc bao vây.',
-  notEmpty: 'Tỉnh đã có quân đoàn đứng.',
-  tooManyCorps: 'Đã đủ số quân đoàn mà đất của bạn nuôi được.',
-  tooFewPeople: 'Chưa đủ người để tuyển.',
-  noSiege: 'Không đủ lính công thành để dùng máy.',
+  notYours: 'Bạn không nắm giữ tỉnh này.',
+  besieged: 'Tỉnh đang bị đánh nên chưa tuyển được.',
+  tooFewPeople: 'Không đủ người để tuyển.',
+  tooManyCorps: 'Đã đủ số quân đoàn. Có thêm tỉnh hoặc gộp bớt thì mới lập thêm được.',
+  noSiege: 'Không có máy công thành nào đủ lính để bắn.',
+  hasEngines: 'Quân đoàn có máy công thành chỉ bắn phá tường, không tiến công.',
   noWall: 'Tỉnh này không còn tường để bắn.',
   tooFar: 'Tỉnh này ở quá xa tầm bắn.',
   atWar: 'Hai bên đang có chiến tranh.',
@@ -85,6 +85,14 @@ export const PROBLEM_WORDS: Record<Problem | 'busy', string> = {
   notTheirs: 'Có tỉnh không còn là của họ để giao.',
   men: 'Số quân đòi quá ít hoặc nhiều hơn số họ có.',
 };
+
+/** What to say when some of the commands to several corps were turned down. The most common reason stands for all. */
+export function refusalWords(refused: readonly (Problem | 'busy')[], sent: number): string {
+  const count = (problem: Problem | 'busy') => refused.filter((other) => other === problem).length;
+  const [main] = [...new Set(refused)].sort((a, b) => count(b) - count(a));
+  if (!main) return '';
+  return sent === 1 ? PROBLEM_WORDS[main] : `${refused.length} quân đoàn không nhận được lệnh. ${PROBLEM_WORDS[main]}`;
+}
 
 export const provinceName = ({ map }: Bundle, province: number): string => map.provinces[province]?.name ?? '?';
 
@@ -183,18 +191,23 @@ const PICK_TARGET: Record<SendAction, string> = {
 /** What to do next once an order is chosen. */
 export const targetHint = (action: SendAction, targets: number): string => (targets > 0 ? `${PICK_TARGET[action]} Bấm Esc để thôi.` : EMPTY_TARGETS[action]);
 
-/** Kinds of new corps. Siege engines are a class of their own, so the pack names them. */
-export function kindName({ units, balance }: Bundle, kind: CorpsKind): string {
+/** Kinds of new corps. The pack names the siege engines of the era. */
+export function kindName({ units, balance, campaign }: Bundle, kind: CorpsKind): string {
   if (kind === 'infantry') return 'Bộ binh';
   if (kind === 'cavalry') return 'Kỵ binh';
-  return units.classes.find(({ id }) => id === balance.siegeClass)?.name ?? 'Máy phá tường';
+  const siege = units.classes.find(({ id }) => id === balance.siegeClass);
+  return siege?.eras[campaign.era] ?? siege?.name ?? 'Máy phá tường';
 }
 /** "2.400 Quân dân, 600 Kỵ binh" */
 export const unitsWords = (bundle: Bundle, units: readonly Unit[]): string => units.map((unit) => `${numberWords(unit.men)} ${unitName(bundle, unit)}`).join(', ');
 
+/** "Miền xuôi 88%, Miền núi 12%", the largest first. */
+export const cultureWords = ({ campaign }: Bundle, shares: Record<string, number>): string =>
+  Object.entries(shares).sort(([, a], [, b]) => b - a).map(([id, share]) => `${campaign.cultures.find((culture) => culture.id === id)?.name ?? id} ${percentWords(share)}`).join(', ');
+
 /** Foreign corps of one country: how many men, and which kinds, but not how many of each. */
 export function totalWords(bundle: Bundle, corps: readonly Corps[]): string {
-  const kinds = [...new Set(corps.flatMap((one) => one.units.map((unit) => unitName(bundle, unit))))].sort((a, b) => a.localeCompare(b, 'vi'));
+  const kinds = [...new Set(corps.flatMap((one) => [...one.units.map((unit) => unitName(bundle, unit)), ...(one.engines > 0 ? [kindName(bundle, 'siege')] : [])]))].sort((a, b) => a.localeCompare(b, 'vi'));
   return `${numberWords(corps.reduce((sum, one) => sum + menOf(one), 0))} quân: ${kinds.join(', ')}`;
 }
 
@@ -250,6 +263,7 @@ const EVENT_WORDS: { [T in TurnEvent['type']]: (event: EventOf<T>, tell: Teller)
     const trouble = [cutOff ? 'cô lập' : '', surrounded ? 'bao vây' : ''].filter(Boolean).join(' và ');
     return isMe(faction) ? `${number(corps)} ở ${at(province)} bị ${trouble}, mất ${numberWords(lost)} quân.` : null;
   },
+  retreated: ({ corps, faction, from, to }, { at, isMe, number }) => (isMe(faction) ? `${number(corps)} còn quá ít lính, đã kéo máy từ ${at(from)} lùi về ${at(to)}.` : null),
   destroyed: ({ faction, province }, { at, isMe }) => (isMe(faction) ? `Một quân đoàn của bạn ở ${at(province)} đã tan rã.` : null),
   wallRepaired: ({ province }, { state, at, isMe }) => (isMe(holderOf(state, province) - 1) ? `Tường ${at(province)} đã sửa xong.` : null),
   orderCancelled: ({ corps, faction, province }, { at, isMe, number }) => (isMe(faction) ? `${number(corps)} phải bỏ lệnh ở ${at(province)}.` : null),
@@ -299,7 +313,7 @@ export function eventWords({ state, bundle }: Game, event: TurnEvent): string | 
 /** The province to show for a line of the log. */
 export function placeOf(state: GameState, event: TurnEvent): number | null {
   if ('province' in event) return event.province;
-  if (event.type === 'marched') return event.to;
+  if (event.type === 'marched' || event.type === 'retreated') return event.to;
   if (event.type === 'peace' || event.type === 'chieftainJoined') return event.provinces[0] ?? null;
   const other = { warDeclared: 'on', effortEnded: 'on', allied: 'with', ceasefireOffered: 'by' } as const;
   if (!(event.type in other)) return null;
@@ -327,7 +341,7 @@ export const TEXT = {
   game: {
     turn: (turn: number) => `Lượt ${turn}`, endTurn: 'Hết lượt', ending: 'Đang tính…', turnFailed: 'Lượt này không tính được. Ván chưa thay đổi, bạn thử lại nhé.',
     unsaved: 'Chưa lưu được ván này. Hãy kiểm tra ổ đĩa còn chỗ trống không; game sẽ thử lại sau lệnh hoặc lượt kế tiếp.',
-    pick: 'Bấm vào một tỉnh hoặc một quân đoàn trên bản đồ để xem chi tiết.',
+    pick: 'Bấm vào một tỉnh hoặc một quân đoàn trên bản đồ để xem chi tiết. Kéo chuột để chọn nhiều quân đoàn. Kéo chuột phải, hoặc giữ phím cách rồi kéo, để di chuyển bản đồ.',
     leaving: 'Rời ván chưa lưu', leavingQuestion: 'Vẫn chưa lưu được ván này. Rời đi thì mất những gì đã chơi từ lần lưu cuối.', leave: 'Vẫn rời đi', stay: 'Ở lại',
     over: 'Kết thúc ván', won: 'Chiến thắng', lost: 'Thất bại',
   },
@@ -338,18 +352,26 @@ export const TEXT = {
   corps: {
     name: 'Quân đoàn', number: (number: number) => `Quân đoàn ${number}`, of: (number: number, country: string) => `Quân đoàn ${number} của ${country}`,
     place: (country: string, province: string) => `${country}, ở ${province}`, at: (number: number, province: string) => `Quân đoàn ${number}, ${province}`,
-    men: 'Quân số', rank: 'Cấp bậc', wins: 'Kinh nghiệm', winsNote: 'Mỗi trận thắng được từ 1 điểm, trận ngang sức được nhiều hơn. Tính trung bình theo số quân, nên lính mới vào sẽ làm giảm.', speed: 'Tốc độ', perTurn: (provinces: number) => `${provinces} tỉnh mỗi lượt`, resting: 'Nghỉ lượt này để chỉnh đốn sau trận đánh.',
-    own: 'Quân của bạn', count: (count: number) => `Quân của bạn (${count})`, none: 'Bạn không còn quân đoàn nào.',
+    men: 'Quân số', rank: 'Cấp bậc', wins: 'Kinh nghiệm', winsNote: 'Mỗi trận thắng được từ 1 điểm, trận ngang sức được nhiều hơn. Tính trung bình theo số quân, nên lính mới vào sẽ làm giảm.', working: (working: number, all: number) => `${working}/${all} máy đủ lính để bắn`, recovery: 'Hồi quân', recovering: (men: string, upTo: string) => `+${men} mỗi lượt, tới ${upTo}`, notRecovering: 'Chỉ hồi trên đất mình, khi không bị đánh', speed: 'Tốc độ', perTurn: (provinces: number) => `${provinces} tỉnh mỗi lượt`, resting: 'Nghỉ lượt này để chỉnh đốn sau trận đánh.',
+    own: 'Quân của bạn', count: (count: number, most: number) => `Quân của bạn (${count}/${most})`, none: 'Bạn không còn quân đoàn nào.',
   },
   orders: {
-    name: 'Lệnh', title: (number: number, men: string) => `Quân đoàn ${number}, ${men} quân`,
+    name: 'Lệnh', title: (number: number, men: string) => `Quân đoàn ${number}, ${men} quân`, groupTitle: (count: number, men: string) => `${count} quân đoàn, ${men} quân`,
+    apart: 'Gộp và tách đôi chỉ dùng được khi các quân đoàn đứng cùng một tỉnh.',
     attack: 'Tiến công', move: 'Di chuyển', bombard: 'Bắn phá tường', defend: 'Phòng thủ', merge: 'Gộp', split: 'Tách đôi', clear: 'Hủy lệnh',
+    engines: (name: string) => `Quân đoàn có ${name.toLocaleLowerCase('vi')} chỉ bắn phá tường, không tiến công.`,
+    mergeEngines: (name: string) => `Sau khi gộp, cả quân đoàn có ${name.toLocaleLowerCase('vi')} nên không tiến công được nữa.`,
     noMates: 'Không có quân đoàn nào khác của bạn ở tỉnh này để gộp.', mergeNote: 'Mất 1 lượt, trong lượt đó cả hai cùng phòng thủ.', mergeInto: (number: number) => `Gộp vào quân đoàn ${number}`,
+  },
+  group: {
+    name: 'Các quân đoàn đang chọn', title: (count: number) => `${count} quân đoàn`, note: 'Bấm một quân đoàn để chỉ chọn nó. Giữ Cmd (Windows: Ctrl) và bấm thẻ trên bản đồ để thêm hoặc bớt.',
   },
   province: {
     name: 'Tỉnh', modern: 'Nay thuộc:', seatOf: (country: string) => `Căn cứ của ${country}`, heldBy: (country: string) => `Đang bị ${country} tạm chiếm`, showCountry: 'Xem nước này',
-    people: 'Dân', recruits: 'Tuyển được ngay', wall: 'Máu tường', repair: 'Sửa tường', stopRepair: 'Ngừng sửa', troops: 'Quân trong tỉnh',
-    raise: 'Lập quân đoàn', buildings: 'Công trình', noBuildings: 'Chưa xây gì.', build: (name: string) => `Dựng ${name}`,
+    people: 'Dân', cultures: 'Văn hóa', recruits: 'Tuyển được', wall: 'Máu tường', repair: 'Sửa tường', stopRepair: 'Ngừng sửa', troops: 'Quân trong tỉnh',
+    raise: 'Tuyển quân', men: 'Số lính', raiseNote: 'Mỗi lần tuyển thành một quân đoàn mới.', noRaise: 'Đất tạm chiếm chưa tuyển quân được.',
+    withEngines: (units: string, engines: number, name: string) => `${units}, ${engines} ${name.toLocaleLowerCase('vi')}`,
+    perEngine: (men: string) => `Cần ít nhất ${men} lính cho một máy.`, buildings: 'Công trình', noBuildings: 'Chưa xây gì.', build: (name: string) => `Dựng ${name}`,
     garrison: (men: string) => `${men} người dân giữ đất`, noCorps: 'Không có quân đoàn nào.',
   },
   country: {

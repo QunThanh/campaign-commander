@@ -1,7 +1,7 @@
 import type { Game } from '../../core/game.ts';
 import { menOf, type Corps } from '../../core/state.ts';
 import { oddsOf } from '../../core/targets.ts';
-import { experienceWords, numberWords, oddsWords, orderWords, provinceName, strainWords, TEXT, unitName } from '../words.ts';
+import { experienceWords, kindName, numberWords, oddsWords, orderWords, provinceName, strainWords, TEXT, unitName } from '../words.ts';
 
 interface Props { game: Game; corps: Corps }
 
@@ -10,6 +10,7 @@ export function CorpsPanel({ game, corps }: Props) {
   const faction = state.factions[corps.faction];
   const strain = world.rules.supply.strain(world, state, corps);
   const experience = experienceWords(world, corps);
+  const [back, upTo] = [world.rules.recruit.recovery(world, state, corps), world.rules.recruit.recoversTo(world, corps)];
   const target = corps.order?.type === 'attack' ? corps.order.to : null;
 
   return (
@@ -24,6 +25,8 @@ export function CorpsPanel({ game, corps }: Props) {
           <dt key={`${unit.class}/${unit.lag}`} className="part">{unitName(bundle, unit)}</dt>,
           <dd key={`${unit.class}/${unit.lag}/men`}>{numberWords(unit.men)}</dd>,
         ])}
+        {corps.engines > 0 && [<dt key="engines">{kindName(bundle, 'siege')}</dt>, <dd key="engines/number">{TEXT.corps.working(world.rules.combat.workingEngines(world, corps), corps.engines)}</dd>]}
+        {corps.lost > 0 && menOf(corps) < upTo && [<dt key="recovery">{TEXT.corps.recovery}</dt>, <dd key="recovery/men">{back > 0 ? TEXT.corps.recovering(numberWords(back), numberWords(upTo)) : TEXT.corps.notRecovering}</dd>]}
         {bundle.balance.ranks.length > 0 && (
           <>
             <dt>{TEXT.corps.rank}</dt><dd>{experience.rank}</dd>

@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { NOTHING_SELECTED, select, type Selection } from '../../src/ui/selection.ts';
 import { testGame } from '../helpers/world.ts';
 
@@ -6,29 +6,29 @@ const game = () => testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b',
 const some = (more: Partial<Selection>): Selection => ({ ...NOTHING_SELECTED, ...more });
 
 test('picking something new drops what was going on before', () => {
-  const before = some({ province: 1, corps: 7, faction: 2, action: 'attack', confirmWar: { on: 1, attack: 1 } });
-  expect(select(before, { type: 'picked', province: 0, corps: 3 })).toEqual(some({ province: 0, corps: 3 }));
+  const before = some({ province: 1, corps: [7], faction: 2, action: 'attack', confirmWar: { on: 1, attack: 1 } });
+  expect(select(before, { type: 'picked', province: 0, corps: 3 })).toEqual(some({ province: 0, corps: [3] }));
 });
 
 test('an action asks for a target, a war is confirmed on top of it', () => {
-  const chosen = select(some({ province: 0, corps: 1 }), { type: 'action', action: 'attack' });
+  const chosen = select(some({ province: 0, corps: [1] }), { type: 'action', action: 'attack' });
   const asked = select(chosen, { type: 'askWar', on: 1, attack: 1 });
-  expect(asked).toEqual(some({ province: 0, corps: 1, action: 'attack', confirmWar: { on: 1, attack: 1 } }));
-  expect(select(asked, { type: 'done' })).toEqual(some({ province: 0, corps: 1 }));
+  expect(asked).toEqual(some({ province: 0, corps: [1], action: 'attack', confirmWar: { on: 1, attack: 1 } }));
+  expect(select(asked, { type: 'done' })).toEqual(some({ province: 0, corps: [1] }));
 });
 
 test('Escape goes back one step at a time', () => {
-  const steps = [some({ province: 0, corps: 1, faction: 1, action: 'attack', confirmWar: { on: 1, attack: 1 } })];
+  const steps = [some({ province: 0, corps: [1], faction: 1, action: 'attack', confirmWar: { on: 1, attack: 1 } })];
   for (let i = 0; i < 5; i++) steps.push(select(steps.at(-1)!, { type: 'escape' }));
   expect(steps.slice(1)).toEqual([
-    some({ province: 0, corps: 1, faction: 1, action: 'attack' }), some({ province: 0, corps: 1, faction: 1 }), some({ province: 0, corps: 1 }), NOTHING_SELECTED, NOTHING_SELECTED,
+    some({ province: 0, corps: [1], faction: 1, action: 'attack' }), some({ province: 0, corps: [1], faction: 1 }), some({ province: 0, corps: [1] }), NOTHING_SELECTED, NOTHING_SELECTED,
   ]);
 });
 
 test('a corps that is gone is no longer selected, its province still is', () => {
   const { s, corps } = game();
   const mine = corps('me', 'a', 1000);
-  const selected = some({ province: 0, corps: mine.id, action: 'move' });
+  const selected = some({ province: 0, corps: [mine.id], action: 'move' });
   expect(select(selected, { type: 'stateChanged', state: s })).toBe(selected);
   s.corps = [];
   expect(select(selected, { type: 'stateChanged', state: s })).toEqual(some({ province: 0 }));
@@ -36,7 +36,7 @@ test('a corps that is gone is no longer selected, its province still is', () => 
 
 test('the corps of a former ally is no longer open to look at', () => {
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, alliances: ['me-other'] });
-  const selected = some({ province: 1, corps: g.corps('other', 'b', 1000).id });
+  const selected = some({ province: 1, corps: [g.corps('other', 'b', 1000).id] });
   expect(select(selected, { type: 'stateChanged', state: g.s })).toBe(selected);
   g.s.alliances = [];
   expect(select(selected, { type: 'stateChanged', state: g.s })).toEqual(some({ province: 1 }));
@@ -46,7 +46,7 @@ test('the place that is looked at moves along with the selected corps', () => {
   const { s, corps } = game();
   const mine = corps('me', 'a', 1000);
   mine.at = 1;
-  expect(select(some({ province: 0, corps: mine.id }), { type: 'stateChanged', state: s })).toEqual(some({ province: 1, corps: mine.id }));
+  expect(select(some({ province: 0, corps: [mine.id] }), { type: 'stateChanged', state: s })).toEqual(some({ province: 1, corps: [mine.id] }));
   expect(select(some({ province: 0 }), { type: 'stateChanged', state: s })).toEqual(some({ province: 0 }));
 });
 
@@ -58,7 +58,7 @@ test('closing the panel of a country closes the question about a war with it too
 test('a corps in a fight keeps its panel but not its unfinished order', () => {
   const { s, corps } = game();
   const mine = corps('me', 'a', 1000, { engaged: true });
-  expect(select(some({ province: 0, corps: mine.id, action: 'attack' }), { type: 'stateChanged', state: s })).toEqual(some({ province: 0, corps: mine.id }));
+  expect(select(some({ province: 0, corps: [mine.id], action: 'attack' }), { type: 'stateChanged', state: s })).toEqual(some({ province: 0, corps: [mine.id] }));
 });
 
 test('a country that is gone closes its panel and the question about a war with it', () => {
@@ -84,4 +84,47 @@ test('demands for peace are dropped before anything else, and with the war itsel
   expect(select(drafting, { type: 'stateChanged', state: g.s })).toBe(drafting);
   g.s.wars = [];
   expect(select(drafting, { type: 'stateChanged', state: g.s })).toEqual(some({ faction: 1 }));
+});
+
+describe('several corps', () => {
+  const army = () => {
+    const g = testGame({ links: 'a-b b-c', factions: { me: 'a b', other: 'c' }, alliances: ['me-other'] });
+    return { ...g, one: g.corps('me', 'a', 1000).id, two: g.corps('me', 'b', 2000).id, ally: g.corps('other', 'c', 500).id };
+  };
+
+  test('a box picks them all, and an empty one picks nothing', () => {
+    const { s, one, two } = army();
+    const before = some({ province: 2, faction: 1, action: 'move' });
+    expect(select(before, { type: 'boxed', corps: [one, two], state: s })).toEqual(some({ corps: [one, two] }));
+    expect(select(before, { type: 'boxed', corps: [two], state: s })).toEqual(some({ province: 1, corps: [two] }));
+    expect(select(before, { type: 'boxed', corps: [], state: s })).toEqual(NOTHING_SELECTED);
+  });
+
+  test('one is added or taken out at a time', () => {
+    const { s, one, two } = army();
+    const both = select(some({ province: 0, corps: [one] }), { type: 'toggled', corps: two, state: s });
+    expect(both).toEqual(some({ corps: [one, two] }));
+    const left = select(both, { type: 'toggled', corps: one, state: s });
+    expect(left).toEqual(some({ province: 1, corps: [two] }));
+    expect(select(left, { type: 'toggled', corps: two, state: s })).toEqual(NOTHING_SELECTED);
+  });
+
+  test('corps of an ally never join the group', () => {
+    const { s, one, ally } = army();
+    expect(select(some({ province: 2, corps: [ally] }), { type: 'toggled', corps: one, state: s })).toEqual(some({ province: 0, corps: [one] }));
+    const mine = some({ province: 0, corps: [one] });
+    expect(select(mine, { type: 'toggled', corps: ally, state: s })).toBe(mine);
+  });
+
+  test('those that are lost leave the group; an order stays open while one can take it', () => {
+    const { s, one, two } = army();
+    const both = some({ corps: [one, two], action: 'attack' });
+    expect(select(both, { type: 'stateChanged', state: s })).toBe(both);
+    s.corps[0]!.engaged = true;
+    expect(select(both, { type: 'stateChanged', state: s })).toBe(both);
+    s.corps[1]!.engaged = true;
+    expect(select(both, { type: 'stateChanged', state: s })).toEqual(some({ corps: [one, two] }));
+    s.corps = s.corps.filter(({ id }) => id !== one);
+    expect(select(both, { type: 'stateChanged', state: s })).toEqual(some({ province: 1, corps: [two] }));
+  });
 });

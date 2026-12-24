@@ -12,6 +12,7 @@ export type SendAction = 'attack' | 'move' | 'bombard';
 export function targetsOf(w: World, s: GameState, corps: Corps, action: SendAction): number[] {
   if (corps.engaged) return [];
   if (action === 'bombard') return bombardTargets(w, s, corps);
+  if (action === 'attack' && corps.engines > 0) return [];
   const places = reachable(w, s, corps);
   if (action === 'move') return places.filter((province) => province !== corps.at && heldByFriend(s, corps.faction, province));
   return places.filter((province) => !heldByFriend(s, corps.faction, province)

@@ -5,16 +5,18 @@ import type { World } from '../core/rules.ts';
 import { toSave } from '../core/save.ts';
 import { holderOf, type GameState } from '../core/state.ts';
 import { attackable } from '../core/march.ts';
-import { targetsOf } from '../core/targets.ts';
+import type { SendAction } from '../core/targets.ts';
 import { createAutosave } from './autosave.ts';
 import { saves } from './bridge.ts';
 import type { Marks } from '../render/mapLayer.ts';
 import { toggleProvince, viewDraft, type Draft } from './demand.ts';
 import { GameOver } from './GameOver.tsx';
+import { groupOrder, groupTargets, sendAll } from './group.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
 import { CorpsPanel } from './panel/CorpsPanel.tsx';
 import { FactionPanel } from './panel/FactionPanel.tsx';
+import { GroupPanel } from './panel/GroupPanel.tsx';
 import { LogPanel } from './panel/LogPanel.tsx';
 import { Offers } from './panel/Offers.tsx';
 import { OrderBar } from './panel/OrderBar.tsx';
@@ -25,7 +27,7 @@ import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
 import { NOTHING_SELECTED, select, type Selection } from './selection.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
-import { PROBLEM_WORDS, TEXT } from './words.ts';
+import { refusalWords, TEXT } from './words.ts';
 
 /** Small games are worked out in a few milliseconds; without this pause a double click would end two turns. */
 const SHORTEST_TURN = 500;
@@ -68,34 +70,37 @@ export function GameScreen({ world, start, onExit }: Props) {
 
   const { state, revision } = game;
   const { action, confirmWar, draft, faction } = selection;
-  const corps = state.corps.find(({ id }) => id === selection.corps);
-  const isOwn = corps?.faction === state.player;
+  const corps = state.corps.filter(({ id }) => selection.corps.includes(id));
+  const isOwn = corps.length > 0 && corps.every((one) => one.faction === state.player);
   const isDrafting = draft !== null;
   const isLocked = isEnding || state.outcome !== null;
 
   const demand = useMemo(() => (draft ? viewDraft(world, game.state, draft) : null), [draft, game, revision, world]);
   const targets = useMemo<ReadonlySet<number>>(() => {
     if (demand) return demand.addable;
-    const chosen = game.state.corps.find(({ id }) => id === selection.corps);
-    const isSending = chosen && action && action !== 'merge';
-    return new Set(isSending ? targetsOf(world, game.state, chosen, action) : []);
+    if (!action || action === 'merge') return new Set();
+    return groupTargets(world, game.state, game.state.corps.filter(({ id }) => selection.corps.includes(id)), action);
     // The state is replaced on every change, which `revision` counts.
   }, [action, demand, game, revision, selection.corps, world]);
   const marks = useMemo<Marks>(() => ({
     selected: draft ? null : selection.province, targets, tone: draft || action === 'move' ? 'move' : 'attack', chosen: draft ? new Set(draft.provinces) : undefined,
   }), [action, draft, selection.province, targets]);
 
-  /** Carries out one command, or says why not. */
-  const run = useCallback((command: Command): boolean => {
-    const refused = game.dispatch(command);
-    setProblem(refused ? PROBLEM_WORDS[refused] : '');
-    if (refused) return false;
+  /** Carries out what it can, and says why the rest was refused. Returns whether anything was done. */
+  const run = useCallback((commands: readonly Command[]): boolean => {
+    const { done, refused } = sendAll((command) => game.dispatch(command), commands);
+    setProblem(refusalWords(refused, commands.length));
+    if (done === 0) return false;
     save();
     return true;
   }, [game, save]);
-  const onCommand = useCallback((command: Command) => {
-    if (run(command)) send({ type: 'done' });
+  const onCommands = useCallback((commands: readonly Command[]) => {
+    if (run(commands)) send({ type: 'done' });
   }, [run]);
+  const onCommand = useCallback((command: Command) => onCommands([command]), [onCommands]);
+  /** Sends every selected corps that can go. */
+  const sendCorps = useCallback((type: SendAction, to: number) =>
+    groupOrder(game.state.corps.filter(({ id }) => selection.corps.includes(id)), { type, to }), [game, selection.corps]);
   const onAction = useCallback((next: Selection['action']) => {
     setProblem('');
     send({ type: 'action', action: next });
@@ -106,12 +111,21 @@ export function GameScreen({ world, start, onExit }: Props) {
     send({ type: 'draft', draft: next });
   }, []);
 
-  const onPick = useCallback(({ province, corps: card }: Picked) => {
+  const onBox = useCallback((found: number[]) => {
+    setProblem('');
+    send({ type: 'boxed', corps: found, state: game.state });
+  }, [game]);
+  const onPick = useCallback(({ province, corps: card, isAdding }: Picked) => {
     if (draft) {
       if (province !== null && (draft.provinces.includes(province) || targets.has(province))) onDraft(toggleProvince(world, game.state, draft, province));
       return;
     }
-    if (action === null || selection.corps === null) {
+    if (isAdding) {
+      setProblem('');
+      if (card !== null) send({ type: 'toggled', corps: card, state: game.state });
+      return;
+    }
+    if (action === null || selection.corps.length === 0) {
       setProblem('');
       send({ type: 'picked', province, corps: card });
       return;
@@ -121,8 +135,8 @@ export function GameScreen({ world, start, onExit }: Props) {
       send({ type: 'askWar', on: holderOf(game.state, province) - 1, attack: province });
       return;
     }
-    onCommand({ type: 'order', corps: selection.corps, order: { type: action, to: province } });
-  }, [action, draft, game, onCommand, onDraft, selection.corps, targets, world]);
+    onCommands(sendCorps(action, province));
+  }, [action, draft, game, onCommands, onDraft, selection.corps, sendCorps, targets, world]);
 
   const onShow = useCallback((province: number) => {
     setProblem('');
@@ -139,10 +153,10 @@ export function GameScreen({ world, start, onExit }: Props) {
   const onFaction = useCallback((faction: number) => send({ type: 'openFaction', faction }), []);
 
   const onDeclareWar = useCallback(() => {
-    if (!confirmWar || !run({ type: 'declareWar', on: confirmWar.on })) return;
-    if (confirmWar.attack !== null && selection.corps !== null) run({ type: 'order', corps: selection.corps, order: { type: 'attack', to: confirmWar.attack } });
+    if (!confirmWar || !run([{ type: 'declareWar', on: confirmWar.on }])) return;
+    if (confirmWar.attack !== null) run(sendCorps('attack', confirmWar.attack));
     send({ type: 'done' });
-  }, [confirmWar, run, selection.corps]);
+  }, [confirmWar, run, sendCorps]);
   const onEscape = useCallback(() => {
     setProblem('');
     send({ type: 'escape' });
@@ -171,7 +185,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   useEffect(() => close, [close]);
   useEffect(() => game.subscribe(() => send({ type: 'stateChanged', state: game.state })), [game]);
   // A selected corps that marches changes the province, but nobody has chosen anything then.
-  const chosenProvince = selection.corps === null ? selection.province : null;
+  const chosenProvince = selection.corps.length === 0 ? selection.province : null;
   // What was just chosen is at the top, while the click may have been far below.
   useEffect(() => {
     // Not returned: scrollTo() gives a promise, which React would take for a clean-up function.
@@ -189,17 +203,18 @@ export function GameScreen({ world, start, onExit }: Props) {
         />
       );
     }
-    if (corps) return <CorpsPanel game={game} corps={corps} />;
+    if (corps.length > 1) return <GroupPanel game={game} corps={corps} onCorps={onCorps} />;
+    if (corps[0]) return <CorpsPanel game={game} corps={corps[0]} />;
     if (selection.province === null) return <p className="muted">{TEXT.game.pick}</p>;
     return <ProvincePanel game={game} province={selection.province} isLocked={isLocked} onCommand={onCommand} onCorps={onCorps} onFaction={onFaction} />;
   };
 
   return (
     <main className="game-screen">
-      <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} onPick={onPick} onEscape={onEscape} onExit={onLeave}>
+      <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} onExit={onLeave}>
         {isUnsaved && <p className="notice" role="alert">{TEXT.game.unsaved}</p>}
-        {corps && isOwn && !draft && faction === null && (
-          <OrderBar game={game} corps={corps} action={action} targets={targets.size} isLocked={isLocked} onAction={onAction} onCommand={onCommand} />
+        {isOwn && !draft && faction === null && (
+          <OrderBar game={game} corps={corps} action={action} targets={targets.size} isLocked={isLocked} onAction={onAction} onCommands={onCommands} />
         )}
       </MapStage>
       <aside className="side">

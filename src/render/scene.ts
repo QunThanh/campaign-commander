@@ -64,9 +64,10 @@ function precedenceOf({ cavalryClass, siegeClass, regularClass, levyClass }: Bal
   return [cavalryClass, siegeClass, regularClass, levyClass].indexOf(unitClass);
 }
 
-/** The picture of the newest unit. */
-function imageOf(bundle: Bundle, units: readonly Unit[]): string | null {
+/** The picture of the engines when there are any, else of the newest unit. */
+function imageOf(bundle: Bundle, units: readonly Unit[], hasEngines = false): string | null {
   const { balance } = bundle;
+  if (hasEngines) return `${balance.siegeClass}-${eraBehind(bundle, 0)}`;
   const [best] = [...units].sort((a, b) => a.lag - b.lag || precedenceOf(balance, a.class) - precedenceOf(balance, b.class));
   const era = best && eraBehind(bundle, best.lag);
   return era ? `${best.class}-${era}` : null;
@@ -101,12 +102,12 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
     const middle = new Set(bundle.units.buildings.flatMap(({ id, showAt }) => (showAt === 'mid' ? [id] : [])));
 
     const single = (corps: Corps): CardItem => ({
-      corps: corps.id, province: corps.at, relation: relation(corps.faction), number: corps.number, men: menOf(corps), image: imageOf(bundle, corps.units), rank: rankOf(bundle.balance, corps),
+      corps: corps.id, province: corps.at, relation: relation(corps.faction), number: corps.number, men: menOf(corps), image: imageOf(bundle, corps.units, corps.engines > 0), rank: rankOf(bundle.balance, corps),
       strain: rules.supply.strain(world, state, corps), far: false,
     });
     const total = (province: number, faction: number, corps: readonly Corps[]): CardItem => ({
       corps: null, province, relation: relation(faction), number: null, men: corps.reduce((sum, one) => sum + menOf(one), 0),
-      image: imageOf(bundle, corps.flatMap((one) => one.units)), rank: 0, strain: null, far: false,
+      image: imageOf(bundle, corps.flatMap((one) => one.units), corps.every((one) => one.engines > 0)), rank: 0, strain: null, far: false,
     });
 
     const cardsOf = (province: number): CardItem[] => {

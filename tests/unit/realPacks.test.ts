@@ -95,7 +95,7 @@ describe('packs imported from the mockup', () => {
   test('every unit and building has an image', async () => {
     const { units, symbolsDirs } = bundle(LUOC_DO);
     const unitImages = units.classes.flatMap((c) => Object.keys(c.eras).map((era) => `${c.id}-${era}.svg`));
-    expect([units.eras.length, units.classes.length, unitImages.length, units.buildings.length]).toEqual([6, 5, 24, 12]);
+    expect([units.eras.length, units.classes.length, unitImages.length, units.buildings.length]).toEqual([6, 5, 24, 13]);
     expect((await source.list(`${symbolsDirs[0]}/units`)).sort()).toEqual(unitImages.sort());
     expect((await source.list(`${symbolsDirs[0]}/buildings`)).sort()).toEqual(units.buildings.map((b) => `${b.id}.svg`).sort());
     expect(units.classes.find((c) => c.id === 'co-dong')?.eras).not.toHaveProperty('do-da');
@@ -108,14 +108,17 @@ describe('packs imported from the mockup', () => {
       marchSpeed: { 'chinh-quy': 1, 'quan-dan': 1, 'co-dong': 2, 'cong-pha': 1, 'tren-khong': 2 },
       attack: { 'chinh-quy': 1.1, 'quan-dan': 0.7, 'co-dong': 1.25, 'cong-pha': 0 },
       defence: { 'chinh-quy': 1.3, 'quan-dan': 0.9, 'co-dong': 0.8, 'cong-pha': 0 },
-      combat: { siegeMinMen: 500, siegeWallFactor: 2, stableBonus: 0.2, moatBonus: 0.15 },
+      combat: { menPerEngine: 500, bombardDamage: 5, bombardMax: 45, stableBonus: 0.2, moatBonus: 0.15 },
       peace: { truceTurns: 35 },
       difficulty: { easy: { power: 0.9 }, normal: { power: 1 }, hard: { power: 1.15 }, extreme: { power: 1.25 } },
       jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
-      buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap' },
+      buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap', medic: 'y' },
+      raise: { share: 0.5, foreignShare: 0.5 }, recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 }, cultureMix: 0.2,
       ranks: [{ wins: 2, bonus: 0.03 }, { wins: 5, bonus: 0.06 }, { wins: 10, bonus: 0.09 }, { wins: 15, bonus: 0.12 }],
-      buildable: ['thap'],
+      buildable: ['hao', 'thap', 'y'], buildableOccupied: ['hao', 'thap'],
     });
+    // A corps with engines cannot attack, so nobody starts with any.
+    expect(balance.start.mixes.flat().map((part) => part.class)).not.toContain(balance.siegeClass);
     for (const mix of balance.start.mixes) expect(mix.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1, 9);
   });
 });

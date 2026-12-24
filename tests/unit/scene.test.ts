@@ -86,6 +86,12 @@ test('among units of one era: no role, then cavalry, siege, regulars, levies', (
   expect(found).toEqual(['plane-now', 'horse-now', 'siege-now', 'foot-now', 'levy-now']);
 });
 
+test('a corps with engines has their picture, whoever works them', () => {
+  const g = board();
+  const mine = g.corps('me', 'home', 1000, { class: 'horse', engines: 1 });
+  expect(sceneOf(g.w, g.s, []).cards.get(g.p('home'))?.find(({ corps }) => corps === mine.id)?.image).toBe('siege-now');
+});
+
 test('only own and allied corps show that they are losing men', () => {
   const g = testGame({ links: 'a-b b-c c-d', factions: { me: 'a c', enemy: 'b d' }, wars: ['me-enemy'] });
   g.corps('me', 'c', 1000);
@@ -124,7 +130,7 @@ test('the largest corps with the same target is the main arrow, only one when th
 test('a longer way has its stops, a bombardment goes straight', () => {
   const g = testGame({ links: 'a-b b-c c-d', factions: { me: 'a b c', enemy: 'd' }, wars: ['me-enemy'], buildings: { d: ['wall'] } });
   g.corps('me', 'a', 1000, { order: { type: 'attack', to: g.p('d') } });
-  g.corps('me', 'b', 1000, { class: 'siege', order: { type: 'bombard', to: g.p('d') } });
+  g.corps('me', 'b', 1000, { engines: 2, order: { type: 'bombard', to: g.p('d') } });
   const [march, shot] = ordersOf(g);
   expect(march).toMatchObject({ path: [0, 1, 2, 3], turns: 3 });
   expect(march?.stops).toHaveLength(3);

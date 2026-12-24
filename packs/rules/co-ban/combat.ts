@@ -62,10 +62,7 @@ const combat: Rules['combat'] = {
 
   fieldPower: (w, s, corps) => corps.reduce((sum, one) => sum + corpsDefence(w, s, one), 0),
 
-  hasSiege(w, corps) {
-    const { siegeClass, combat: numbers } = w.bundle.balance;
-    return corps.units.reduce((sum, unit) => (unit.class === siegeClass ? sum + unit.men : sum), 0) >= numbers.siegeMinMen;
-  },
+  workingEngines: (w, corps) => Math.min(corps.engines, Math.floor(menOf(corps) / w.bundle.balance.combat.menPerEngine)),
 
   fortification(w, s, province) {
     const { buildings, combat: numbers } = w.bundle.balance;
@@ -81,16 +78,13 @@ const combat: Rules['combat'] = {
 
   wallDamage(w, attackers, won) {
     const { combat: numbers } = w.bundle.balance;
-    const share = (corps: Corps) => corps.units.reduce((sum, unit) => sum + strength(w, unit) * numbers.wallDamagePerMan, 0);
-    const plain = attackers.reduce((sum, corps) => sum + share(corps), 0);
-    const withEngines = attackers.reduce((sum, corps) => sum + share(corps) * (combat.hasSiege(w, corps) ? numbers.siegeWallFactor : 1), 0);
-    // Engines multiply what their own corps does to the wall, on top of the usual limits.
-    return Math.max(numbers.wallDamageMin, Math.min(numbers.wallDamageMax, plain)) * (plain > 0 ? withEngines / plain : 1) * (won ? WALL_DAMAGE_WHEN_WON : 1);
+    const damage = attackers.flatMap((corps) => corps.units).reduce((sum, unit) => sum + strength(w, unit) * numbers.wallDamagePerMan, 0);
+    return Math.max(numbers.wallDamageMin, Math.min(numbers.wallDamageMax, damage)) * (won ? WALL_DAMAGE_WHEN_WON : 1);
   },
 
   bombardment(w, corps) {
     const { bombardDamage, bombardMax } = w.bundle.balance.combat;
-    return Math.min(bombardMax, corps.filter((one) => combat.hasSiege(w, one)).length * bombardDamage);
+    return Math.min(bombardMax, corps.reduce((sum, one) => sum + combat.workingEngines(w, one), 0) * bombardDamage);
   },
 
   assaultLosses(_w, ratio, won) {

@@ -63,7 +63,7 @@ export class Overlay {
     return this.boxes;
   }
 
-  draw(view: View, selectedCorps: number | null, dpr: number): void {
+  draw(view: View, selected: ReadonlySet<number>, dpr: number): void {
     this.dpr = dpr;
     const { canvas, context, game } = this;
     const width = Math.round(view.w * dpr);
@@ -93,7 +93,7 @@ export class Overlay {
     const taken = [...marks, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
     for (const label of placeLabels(labels, taken)) this.drawText(label);
     const look = { symbols: this.symbols, style, dpr };
-    for (const box of this.boxes) drawCard(context, box, box.corps !== null && box.corps === selectedCorps, look);
+    for (const box of this.boxes) drawCard(context, box, box.corps !== null && selected.has(box.corps), look);
     if (lod === 'far') this.drawFarMarks(view, scene);
   }
 

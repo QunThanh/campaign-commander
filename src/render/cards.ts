@@ -1,5 +1,5 @@
 import type { Relation } from '../core/diplomacy.ts';
-import type { Bundle, SizeMark } from '../core/packs/types.ts';
+import type { Box, Bundle, SizeMark } from '../core/packs/types.ts';
 import { lodOf, toScreen, type View } from '../core/view.ts';
 import type { CardItem, Scene } from './scene.ts';
 
@@ -99,6 +99,16 @@ function sizeOf({ men, relation }: CardItem, k: number, isNear: boolean): number
   if (men === null) return isNear ? 32 : 22;
   if (isNear) return 40;
   return k < SMALL_BELOW || relation === 'other' ? 24 : 27;
+}
+
+/** A box between two corners, whichever of them comes first. */
+export const boxBetween = (ax: number, ay: number, bx: number, by: number): Box => [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+
+/** The player's own corps whose cards touch the box. */
+export function corpsInBox(boxes: readonly CardBox[], [ax, ay, bx, by]: Box): number[] {
+  const [x0, y0, x1, y1] = boxBetween(ax, ay, bx, by);
+  return boxes.flatMap(({ corps, item, x, y, w, h }) =>
+    (corps !== null && item.relation === 'self' && x <= x1 && x + w >= x0 && y <= y1 && y + h >= y0 ? [corps] : []));
 }
 
 /** The card under a point. Where two almost touch, the one drawn last wins. */

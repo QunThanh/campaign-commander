@@ -8,7 +8,7 @@ import { testGame, type Setup } from '../helpers/world.ts';
 
 const attack = (to: number) => ({ order: { type: 'attack', to } }) as const;
 const winsOf = (s: GameState, corps: Corps) => s.corps.find(({ id }) => id === corps.id)?.wins;
-/** Without luck, without recruits who would thin out the experience, and with every win counting for one. */
+/** Without luck, and with every win counting for one. */
 const board = (setup: Partial<Setup> = {}) => {
   const game = testGame({ links: 'a-b b-c', factions: { me: 'a', enemy: 'b c' }, wars: ['me-enemy'], people: { a: 0, b: 0, c: 0 }, ...setup });
   Object.assign(game.w.bundle.balance.combat, { luck: 0, closeWinBonus: 0 });
@@ -90,7 +90,7 @@ describe('a win', () => {
 
   test('is not a bombardment', () => {
     const { w, s, p, corps } = board({ buildings: { b: ['wall'] } });
-    const guns = corps('me', 'a', 1000, { class: 'siege', order: { type: 'bombard', to: p('b') } });
+    const guns = corps('me', 'a', 1000, { engines: 2, order: { type: 'bombard', to: p('b') } });
     corps('enemy', 'b', 1000);
     const { state } = runTurn(w, s);
     expect(state.wall[p('b')]).toBeLessThan(100);
@@ -99,12 +99,12 @@ describe('a win', () => {
 });
 
 describe('experience belongs to the men', () => {
-  test('recruits thin it out', () => {
-    const { w, s, corps } = board({ people: { a: 10_000, b: 0, c: 0 }, wars: [] });
-    const mine = corps('me', 'a', 900, { wins: 5 });
+  test('those who recover still have it', () => {
+    const { w, s, corps } = board({ wars: [] });
+    const mine = corps('me', 'a', 900, { wins: 5, full: 2000, lost: 1100 });
     const { state } = runTurn(w, s);
-    expect(menOf(state.corps[0]!)).toBe(1000);
-    expect(winsOf(state, mine)).toBeCloseTo(4.5, 3);
+    expect(menOf(state.corps[0]!)).toBe(1120);
+    expect(winsOf(state, mine)).toBe(5);
   });
 
   test('losses leave it as it is', () => {

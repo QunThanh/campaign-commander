@@ -27,6 +27,11 @@ test('a whole war with mouse and buttons, saved in the middle', async () => {
   const { app, page } = await openCampaign({}, userData);
   const errors = watch(page);
 
+  // Somebody has to stay at home while the others attack.
+  await clickProvince(page, 'hoa-lu');
+  await button(page, 'Bộ binh').click();
+  await expect.poll(async () => (await stateOf(page)).corps.filter(({ faction }) => faction === 0).length).toBe(4);
+
   // A neighbour whose land in the hills has no wall.
   await clickProvince(page, 'da-giang');
   await button(page, 'Xem nước này').click();

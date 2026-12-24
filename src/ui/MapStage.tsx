@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
 import type { Box, Point } from '../core/packs/types.ts';
-import { fit, lodOf, panBy, resize, toWorld, wheelFactor, zoomAt, type Limits, type Lod, type View } from '../core/view.ts';
-import { cardAt } from '../render/cards.ts';
+import { fit, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type Lod, type View } from '../core/view.ts';
+import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
 import { MapLayer, type Marks } from '../render/mapLayer.ts';
 import { Overlay } from '../render/overlay.ts';
 import { SymbolSet } from '../render/symbols.ts';
@@ -14,6 +14,10 @@ const PICK_REACH = 14; // CSS pixels around a centre that still pick the provinc
 const KEY_PAN = 80;
 const KEY_ZOOM = 1.25;
 const BUTTON_ZOOM = 1.5;
+const LEFT = 0;
+const RIGHT = 2;
+/** Adds a corps to the others: Cmd on a Mac, where Ctrl and a click are the right button, Ctrl elsewhere. */
+const IS_MAC = navigator.userAgent.includes('Mac');
 const EMPTY_VIEW: View = { x: 0, y: 0, k: 1, w: 0, h: 0 };
 
 const boxOf = (points: Point[]): Box | null => {
@@ -34,23 +38,28 @@ const grow = ([x0, y0, x1, y1]: Box, share: number): Box => {
 };
 
 /** What a click hit. `corps` is only set for corps the player sees fully. */
-export interface Picked { province: number | null; corps: number | null }
-interface Drag { x: number; y: number; moving: boolean }
+export interface Picked { province: number | null; corps: number | null; isAdding: boolean }
+/** A press of the mouse from where it began to where it is now, which moves the map or draws a box. */
+interface Drag { startX: number; startY: number; x: number; y: number; moving: boolean; button: number; pans: boolean }
 /** What the panels can ask of the map. */
 export interface MapHandle { centreOn: (province: number) => void }
 interface Props {
   game: Game;
   marks: Marks;
-  /** The corps whose card is pointed out. */
-  corps: number | null;
+  /** The corps whose cards are pointed out. */
+  corps: readonly number[];
+  /** A click now chooses a province, so there is nothing to draw a box around: dragging moves the map. */
+  isPicking: boolean;
   ref?: Ref<MapHandle>;
   onPick: (picked: Picked) => void;
+  /** The own corps in a box the player drew. */
+  onBox: (corps: number[]) => void;
   onEscape: () => void;
   onExit: () => void;
   children?: ReactNode;
 }
 
-export function MapStage({ game, marks, corps, ref, onPick, onEscape, onExit, children }: Props) {
+export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, onEscape, onExit, children }: Props) {
   const { bundle } = game;
   const { selected } = marks;
   const [lod, setLod] = useState<Lod>('mid');
@@ -64,7 +73,9 @@ export function MapStage({ game, marks, corps, ref, onPick, onEscape, onExit, ch
   const mapRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View>(EMPTY_VIEW);
-  const shownRef = useRef({ marks, corps });
+  const shownRef = useRef({ marks, corps: new Set(corps) as ReadonlySet<number> });
+  const boxRef = useRef<HTMLDivElement>(null);
+  const isSpaceDownRef = useRef(false);
   const cardsRef = useRef<Overlay['cards']>([]);
   const dragRef = useRef<Drag | null>(null);
   const paintRef = useRef<() => void>(() => {});
@@ -99,38 +110,72 @@ export function MapStage({ game, marks, corps, ref, onPick, onEscape, onExit, ch
     moveTo(zoomAt(view, factor, view.w / 2, view.h / 2, limits));
   }, [limits, moveTo]);
 
-  const onPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { x: event.clientX, y: event.clientY, moving: false };
+  /** Shows the box between two points of the window, or hides it. */
+  const drawBox = useCallback((drag: Drag | null) => {
+    const [box, stage] = [boxRef.current, stageRef.current];
+    if (!box || !stage) return;
+    box.hidden = drag === null;
+    if (!drag) return;
+    const { left, top } = stage.getBoundingClientRect();
+    const [x0, y0, x1, y1] = boxBetween(drag.startX - left, drag.startY - top, drag.x - left, drag.y - top);
+    Object.assign(box.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
   }, []);
+
+  const dropDrag = useCallback(() => {
+    dragRef.current = null;
+    drawBox(null);
+  }, [drawBox]);
+
+  /** Own corps between two points of the window. Without cards to touch, the middle of their province counts. */
+  const corpsBetween = useCallback(({ startX, startY, x, y }: Drag): number[] => {
+    const stage = stageRef.current;
+    if (!stage) return [];
+    const { left, top } = stage.getBoundingClientRect();
+    const area = boxBetween(startX - left, startY - top, x - left, y - top);
+    const view = viewRef.current;
+    if (lodOf(view.k, bundle.map.zoom) !== 'far') return corpsInBox(cardsRef.current, area);
+    return game.state.corps.flatMap(({ id, faction, at }) => {
+      const province = bundle.map.provinces[at];
+      if (!province || faction !== game.state.player) return [];
+      const [sx, sy] = toScreen(view, province.x, province.y);
+      return sx >= area[0] && sy >= area[1] && sx <= area[2] && sy <= area[3] ? [id] : [];
+    });
+  }, [bundle, game]);
+
+  const onPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    const { button, clientX: x, clientY: y } = event;
+    if (dragRef.current || (button !== LEFT && button !== RIGHT)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const isRight = button === RIGHT || (IS_MAC && event.ctrlKey);
+    dragRef.current = { startX: x, startY: y, x, y, moving: false, button: isRight ? RIGHT : LEFT, pans: isRight || isPicking || isSpaceDownRef.current };
+  }, [isPicking]);
 
   const onPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
+    const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
     if (!drag.moving && Math.hypot(dx, dy) <= DRAG_START) return;
-    dragRef.current = { x: event.clientX, y: event.clientY, moving: true };
-    moveTo(panBy(viewRef.current, dx, dy, limits));
-  }, [limits, moveTo]);
+    const next = { ...drag, x: event.clientX, y: event.clientY, moving: true };
+    dragRef.current = next;
+    if (next.pans) return moveTo(panBy(viewRef.current, dx, dy, limits));
+    drawBox(next);
+  }, [drawBox, limits, moveTo]);
 
   const onPointerUp = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    dragRef.current = null;
-    if (!drag || drag.moving) return;
+    dropDrag();
+    if (!drag) return;
+    if (drag.moving && !drag.pans) return onBox(corpsBetween(drag));
+    if (drag.moving || drag.button !== LEFT) return;
     const box = event.currentTarget.getBoundingClientRect();
     const view = viewRef.current;
     const [sx, sy] = [event.clientX - box.left, event.clientY - box.top];
+    const isAdding = IS_MAC ? event.metaKey : event.ctrlKey;
     const card = cardAt(cardsRef.current, sx, sy);
-    if (card) return onPick({ province: card.province, corps: card.corps });
+    if (card) return onPick({ province: card.province, corps: card.corps, isAdding });
     const [x, y] = toWorld(view, sx, sy);
-    onPick({ province: game.provinceAt(x, y, PICK_REACH / view.k), corps: null });
-  }, [game, onPick]);
-
-  const onPointerCancel = useCallback(() => {
-    dragRef.current = null;
-  }, []);
+    onPick({ province: game.provinceAt(x, y, PICK_REACH / view.k), corps: null, isAdding });
+  }, [corpsBetween, dropDrag, game, onBox, onPick]);
 
   const onShowProvince = useCallback(() => {
     const id = bundle.map.provinces[selected ?? -1]?.id;
@@ -139,7 +184,7 @@ export function MapStage({ game, marks, corps, ref, onPick, onEscape, onExit, ch
   }, [bundle, limits, moveTo, selected]);
 
   useEffect(() => {
-    shownRef.current = { marks, corps };
+    shownRef.current = { marks, corps: new Set(corps) };
     requestPaint();
   }, [corps, marks, requestPaint]);
 
@@ -224,27 +269,50 @@ export function MapStage({ game, marks, corps, ref, onPick, onEscape, onExit, ch
       '+': () => zoomCentre(KEY_ZOOM),
       '=': () => zoomCentre(KEY_ZOOM),
       '-': () => zoomCentre(1 / KEY_ZOOM),
-      Escape: onEscape,
+      Escape: () => (dragRef.current ? dropDrag() : onEscape()),
+    };
+    /** Space moves the map while it is held over it; anywhere else it still presses buttons. */
+    const holdSpace = (event: KeyboardEvent): boolean => {
+      if (event.key !== ' ' || !stageRef.current?.matches(':hover') || event.target instanceof HTMLInputElement) return false;
+      event.preventDefault();
+      isSpaceDownRef.current = event.type === 'keydown';
+      return true;
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (!holdSpace(event) && event.key === ' ') isSpaceDownRef.current = false;
+    };
+    const onBlur = () => {
+      isSpaceDownRef.current = false;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // Keys belong to a field that is typed in while it has focus; shortcuts belong to the system.
       const isTyping = event.target instanceof HTMLInputElement && event.target.type !== 'checkbox';
-      if (isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTyping || event.metaKey || event.ctrlKey || event.altKey || holdSpace(event)) return;
       const action = actions[event.key];
       if (!action) return;
       event.preventDefault();
       action();
     };
     addEventListener('keydown', onKeyDown);
-    return () => removeEventListener('keydown', onKeyDown);
-  }, [limits, moveTo, onEscape, zoomCentre]);
+    addEventListener('keyup', onKeyUp);
+    addEventListener('blur', onBlur);
+    return () => {
+      removeEventListener('keydown', onKeyDown);
+      removeEventListener('keyup', onKeyUp);
+      removeEventListener('blur', onBlur);
+    };
+  }, [dropDrag, limits, moveTo, onEscape, zoomCentre]);
 
   return (
     <section className="map-stage">
       <div className="map-area">
-        <div className="stage" ref={stageRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
+        <div
+          className="stage" ref={stageRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+          onPointerCancel={dropDrag} onLostPointerCapture={dropDrag} onContextMenu={(event) => event.preventDefault()}
+        >
           <canvas ref={mapRef} data-layer="map" />
           <canvas ref={overlayRef} data-layer="overlay" tabIndex={-1} />
+          <div ref={boxRef} className="select-box" hidden />
           {failure && <p className="failure" role="alert">{failure}</p>}
           {missing.length > 0 && <p className="notice" role="status">{TEXT.map.missing(missing.map((name) => `${name}.svg`))}</p>}
         </div>

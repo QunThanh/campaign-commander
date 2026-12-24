@@ -4,7 +4,7 @@ import { buildGraph } from '../../src/core/graph.ts';
 import type { World } from '../../src/core/rules.ts';
 import { fromSave, toSave } from '../../src/core/save.ts';
 import { startGame } from '../../src/core/setup.ts';
-import type { GameState } from '../../src/core/state.ts';
+import { menOf, type GameState } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { LUOC_DO, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 
@@ -26,6 +26,7 @@ beforeAll(async () => {
   busy.ceasefireOffers.push(4);
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
+  Object.assign(busy.corps[0]!, { engines: 2, full: 9000, lost: 700 });
   busy.repairing[3] = true;
   busy.occupier[3] = 5;
   const [first, second] = busy.corps.filter((corps) => corps.faction === 0);
@@ -66,6 +67,32 @@ test('a game saved before there was experience still opens, with nobody having a
   const { state, problem } = fromSave(w.bundle, edited((file) => file.corps.forEach((corps: any) => delete corps.wins)));
   expect(problem).toBeNull();
   expect(state?.corps.every((corps) => corps.wins === 0)).toBe(true);
+});
+
+test('a game saved before cultures were mixed and losses recovered still opens', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => {
+    for (const row of Object.values<any>(file.provinces)) { delete row.cultures; row.recruits = 500; }
+    for (const corps of file.corps) { delete corps.full; delete corps.lost; }
+  }));
+  expect(problem).toBeNull();
+  expect(state?.cultures).toEqual(w.bundle.map.provinces.map(({ id }) => ({ [w.bundle.campaign.provinceCultures[id] as string]: 1 })));
+  expect(state).not.toHaveProperty('recruits');
+  expect(state?.corps.every((corps) => corps.full === menOf(corps) && corps.lost === 0)).toBe(true);
+});
+
+test('siege men of an older game become engines and the infantry that works them', () => {
+  const { siegeClass, regularClass, levyClass } = w.bundle.balance;
+  const { state, problem } = fromSave(w.bundle, edited((file) => {
+    file.corps.forEach((corps: any) => delete corps.engines);
+    file.corps[0].units = [{ class: regularClass, lag: 0, men: 1000 }, { class: siegeClass, lag: 0, men: 1100 }, { class: levyClass, lag: 0, men: 50 }];
+    file.corps[0].order = { type: 'attack', to: 'hoa-lu' };
+    file.corps[0].engaged = true;
+    file.corps[1].units = [{ class: siegeClass, lag: 0, men: 21 }];
+  }));
+  expect(problem).toBeNull();
+  // A corps with engines does not attack.
+  expect(state?.corps[0]).toMatchObject({ engines: 2, order: null, engaged: false, units: [{ class: regularClass, lag: 0, men: 1000 }, { class: levyClass, lag: 0, men: 1150 }] });
+  expect(state?.corps[1]).toMatchObject({ engines: 0, units: [{ class: levyClass, lag: 0, men: 21 }] });
 });
 
 test('provinces and factions are written by id, never by index', () => {

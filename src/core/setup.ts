@@ -1,3 +1,4 @@
+import { mainCulture, mixCultures } from './cultures.ts';
 import type { Difficulty } from './packs/types.ts';
 import { random, randomIndex, shuffled } from './random.ts';
 import type { World } from './rules.ts';
@@ -43,7 +44,7 @@ function placeChieftains(w: World, s: GameState): void {
     s.factions.push({
       id: `chieftain-${province?.id ?? seat}`, name: chieftains.name.replace('{province}', () => province?.name ?? ''),
       color: chieftains.colors[i % chieftains.colors.length] ?? '#cccccc', kind: 'chieftain', capital: seat, alive: true,
-      culture: w.bundle.campaign.provinceCultures[province?.id ?? ''] ?? '',
+      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']),
     });
     for (const at of land) s.owner[at] = s.factions.length;
     s.buildings[seat] = [...new Set([...(s.buildings[seat] ?? []), wall, barracks])];
@@ -86,7 +87,7 @@ export function startGame(world: World, options: StartOptions): GameState {
   const s: GameState = {
     turn: 1, random: options.seed >>> 0, difficulty: options.difficulty, player: playerIndex(world, factions, options.player), factions,
     owner, occupier: each(0), buildings: map.provinces.map((province) => [...(campaign.buildings[province.id] ?? [])]),
-    wall: each(0), repairing: each(false), garrison: each(0), people: map.provinces.map(({ id }) => campaign.population[id] ?? 0), recruits: each(0), corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [],
+    wall: each(0), repairing: each(false), garrison: each(0), people: map.provinces.map(({ id }) => campaign.population[id] ?? 0), cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [],
     ceasefireOffers: [], allianceAsked: {}, builtTurn: 0, outcome: null,
   };
   placeChieftains(world, s);
@@ -96,5 +97,7 @@ export function startGame(world: World, options: StartOptions): GameState {
   s.corps = world.rules.setup.startingCorps(world, s);
   s.nextCorpsId = s.corps.reduce((highest, corps) => Math.max(highest, corps.id), 0) + 1;
   world.rules.ai.orders(world, s);
+  // Last, so that everything else stays the same for the same seed.
+  s.cultures = mixCultures(world, s);
   return s;
 }

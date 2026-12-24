@@ -1,5 +1,5 @@
 import type { Rules, World } from '../../../src/core/rules.ts';
-import type { Corps, GameState, Unit } from '../../../src/core/state.ts';
+import { menOf, type Corps, type GameState, type Unit } from '../../../src/core/state.ts';
 
 /** Splits men over one of the starting mixes, in tens. The first unit takes what rounding leaves over. */
 function unitsOf({ bundle: { balance } }: World, men: number, mixNumber: number): Unit[] {
@@ -23,7 +23,7 @@ const setup: Rules['setup'] = {
     const { start, levyClass } = w.bundle.balance;
     const corps: Corps[] = [];
     const add = (faction: number, number: number, at: number, units: Unit[], order: Corps['order']) =>
-      corps.push({ id: corps.length + 1, faction, number, at, cameFrom: null, units, order, engaged: false, resting: false, cutOffTurns: 0, wins: 0 });
+      corps.push({ id: corps.length + 1, faction, number, at, cameFrom: null, units, order, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: menOf({ units }), lost: 0 });
 
     let lords = 0;
     s.factions.forEach((faction, i) => {

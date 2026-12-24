@@ -1,9 +1,9 @@
 import { alliesOf, allied, enemiesOf, friendly, hostile, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
-import { attackable, heldByFriend, planOf, routeOf } from '../../../src/core/march.ts';
+import { attackable, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
 import { canDeclareWar, declareWar, demandProblem, proposeCeasefire, signPeace, type Demand } from '../../../src/core/peace.ts';
 import { random, randomIndex } from '../../../src/core/random.ts';
-import { raiseCorps } from '../../../src/core/recruit.ts';
+import { corpsLimit, isHome, raiseCorps } from '../../../src/core/recruit.ts';
 import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
 import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
@@ -24,8 +24,12 @@ const WAR_CHANCE = 0.18;
 const HOPELESS = 2;
 const CEASEFIRE_CHANCE = 0.25;
 
-/** Recruits a province gathers before the computer makes a corps of them. */
+/** People a province must have to call up before the computer makes a corps of them. It takes them all. */
 const WORTH_A_CORPS = 1000;
+/** Corps with fewer men join others of their kind. */
+const TOO_WEAK = 1000;
+/** A corps with a smaller part of its full strength goes home to recover. */
+const WORN_OUT = 0.5;
 
 /** Chance that a lord starts to provoke, or to court, a neighbour on a given turn. */
 const PROVOKE_CHANCE = 0.12;
@@ -62,14 +66,14 @@ function intruder(w: World, s: GameState, corps: Corps): Corps | undefined {
 
 /** A country needs engines when an enemy has walls and it has none yet. */
 function needsSiege(w: World, s: GameState, faction: number): boolean {
-  if (s.corps.some((corps) => corps.faction === faction && w.rules.combat.hasSiege(w, corps))) return false;
+  if (s.corps.some((corps) => corps.faction === faction && corps.engines > 0)) return false;
   const enemies = enemiesOf(s, faction).filter((enemy) => s.factions[enemy]?.kind === 'major');
   return s.wall.some((wall, province) => wall > 0 && enemies.includes(holderOf(s, province) - 1));
 }
 
 function kindFor(w: World, s: GameState, faction: number, province: number): CorpsKind {
-  const { buildings, raise } = w.bundle.balance;
-  if ((s.recruits[province] ?? 0) >= raise.siegeFrom && needsSiege(w, s, faction)) return 'siege';
+  const { buildings } = w.bundle.balance;
+  if (needsSiege(w, s, faction)) return 'siege';
   return s.buildings[province]?.includes(buildings.stable) ? 'cavalry' : 'infantry';
 }
 
@@ -85,6 +89,30 @@ function batter(w: World, s: GameState, corps: Corps): Order | null {
   return to === undefined ? null : { type: 'bombard', to };
 }
 
+/** Engines fire at what they can reach, or go where they can reach something. */
+function siegeOrder(w: World, s: GameState, corps: Corps): Order {
+  const shot = batter(w, s, corps);
+  if (shot) return shot;
+  const isOpen = (province: number) => heldByFriend(s, corps.faction, province) && !enemyAt(s, corps.faction, province);
+  const to = nearest(w, corps.at, isOpen, (at) => bombardTargets(w, s, { ...corps, at }).length > 0);
+  return to === undefined ? { ...DEFEND } : { type: 'move', to };
+}
+
+/** What a corps does whatever the others plan: engines go to the walls, the weak join each other, the worn out rest at home. */
+function ownNeeds(w: World, s: GameState, corps: Corps): Order | null {
+  if (corps.engines > 0) return siegeOrder(w, s, corps);
+  if (menOf(corps) < TOO_WEAK) {
+    const mate = corpsAt(s, corps.at).find((other) =>
+      other.id < corps.id && other.faction === corps.faction && other.engines === 0 && !other.engaged && other.order?.type !== 'merge' && menOf(other) < TOO_WEAK);
+    if (mate) mate.order = { ...DEFEND };
+    if (mate) return { type: 'merge', into: mate.id };
+  }
+  if (menOf(corps) >= corps.full * WORN_OUT) return null;
+  if (isHome(s, corps.faction, corps.at)) return { ...DEFEND };
+  const home = nearest(w, corps.at, (province) => heldByFriend(s, corps.faction, province) && !enemyAt(s, corps.faction, province), (province) => isHome(s, corps.faction, province));
+  return home === undefined ? null : { type: 'move', to: home };
+}
+
 const isThreatened = (w: World, s: GameState, corps: Corps): boolean =>
   (w.graph.neighbours[corps.at] ?? []).some((next) => corpsAt(s, next).some((other) => hostile(s, other.faction, corps.faction)));
 
@@ -96,6 +124,8 @@ function guardOrder(w: World, s: GameState, corps: Corps): Order {
 
 function lordOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Order {
   if (s.factions[corps.faction]?.kind === 'chieftain') return { ...DEFEND };
+  const needs = ownNeeds(w, s, corps);
+  if (needs) return needs;
   if (isGuard) return guardOrder(w, s, corps);
   const prey = intruder(w, s, corps);
   if (prey) return prey.at === corps.at ? { ...DEFEND } : { type: 'move', to: prey.at };
@@ -110,6 +140,8 @@ const attackersOf = (w: World, s: GameState, province: number): Corps[] =>
 
 function allyOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Order {
   if (s.factions[corps.faction]?.kind === 'chieftain') return { ...DEFEND };
+  const needs = ownNeeds(w, s, corps);
+  if (needs) return needs;
   const fronts = (w.graph.neighbours[corps.at] ?? []).filter((next) => holderOf(s, next) !== 0 && attackable(s, corps.faction, next));
   const shared = fronts.find((province) => {
     const others = attackersOf(w, s, province);
@@ -122,10 +154,10 @@ function allyOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Orde
   return batter(w, s, corps) ?? (fronts.length === 0 ? takeUnowned(w, s, corps) : null) ?? { ...DEFEND };
 }
 
-/** Ids of the corps with the lowest number of every faction. */
+/** Ids of the corps with the lowest number of every faction, without those that have engines. */
 function guards(s: GameState): Set<number> {
   const lowest = new Map<number, Corps>();
-  for (const corps of s.corps) if (corps.number < (lowest.get(corps.faction)?.number ?? Infinity)) lowest.set(corps.faction, corps);
+  for (const corps of s.corps) if (corps.engines === 0 && corps.number < (lowest.get(corps.faction)?.number ?? Infinity)) lowest.set(corps.faction, corps);
   return new Set([...lowest.values()].map((corps) => corps.id));
 }
 
@@ -228,16 +260,22 @@ const ai: Rules['ai'] = {
   },
 
   recruit(w, s) {
-    const places = s.owner.flatMap((owner, province) => (owner > 0 && owner !== s.player + 1 && (s.recruits[province] ?? 0) >= WORTH_A_CORPS ? [province] : []));
-    // The largest corps first, while the country may still have more.
-    places.sort((a, b) => (s.recruits[b] ?? 0) - (s.recruits[a] ?? 0) || a - b);
+    const places = s.owner.flatMap((owner, province) => {
+      if (owner === 0 || owner === s.player + 1) return [];
+      const men = w.rules.recruit.available(w, s, province);
+      return men >= WORTH_A_CORPS ? [{ province, faction: owner - 1, men }] : [];
+    });
+    // Where the most people are left first.
+    places.sort((a, b) => b.men - a.men || a.province - b.province);
+    const count = (list: readonly number[]) => list.reduce((counted, one) => counted.set(one, (counted.get(one) ?? 0) + 1), new Map<number, number>());
+    const land = count(s.owner);
     withCorpsIndex(s, () => {
-      const armed = new Set(s.corps.map((corps) => corps.faction));
-      for (const province of places) {
-        const faction = (s.owner[province] ?? 0) - 1;
+      const corps = count(s.corps.map((one) => one.faction));
+      for (const { province, faction, men } of places) {
+        const has = corps.get(faction) ?? 0;
         // Chieftains only hold their seat.
-        if (s.factions[faction]?.kind === 'chieftain' && armed.has(faction)) continue;
-        if (raiseCorps(w, s, faction, province, kindFor(w, s, faction, province)) === null) armed.add(faction);
+        const most = s.factions[faction]?.kind === 'chieftain' ? 1 : corpsLimit(w, land.get(faction + 1) ?? 0);
+        if (has < most && raiseCorps(w, s, faction, province, kindFor(w, s, faction, province), men) === null) corps.set(faction, has + 1);
       }
     });
   },

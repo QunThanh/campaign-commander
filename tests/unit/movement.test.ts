@@ -5,13 +5,13 @@ import { LORDS, mockup, toMockup } from '../helpers/mockup.ts';
 import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 import { testGame } from '../helpers/world.ts';
 
-test('a corps rides two provinces only when more than half of it is cavalry and no siege engines work', () => {
+test('a corps rides two provinces only when more than half of it is cavalry and it has no siege engines', () => {
   const { w, corps } = testGame({ links: 'a-b', factions: { me: 'a' } });
-  const speed = (foot: number, horse: number, siege = 0) => w.rules.movement.speed(w, corps('me', 'a', foot, {
-    units: [{ class: 'foot', lag: 0, men: foot }, { class: 'horse', lag: 0, men: horse }, { class: 'siege', lag: 0, men: siege }].filter((unit) => unit.men > 0),
+  const speed = (foot: number, horse: number, engines = 0) => w.rules.movement.speed(w, corps('me', 'a', foot, {
+    units: [{ class: 'foot', lag: 0, men: foot }, { class: 'horse', lag: 0, men: horse }].filter((unit) => unit.men > 0), engines,
   }));
   expect([speed(700, 300), speed(500, 500), speed(499, 501), speed(0, 1000)]).toEqual([1, 1, 2, 2]);
-  expect([speed(0, 9000, 500), speed(0, 9000, 499)]).toEqual([1, 2]);
+  expect([speed(0, 9000, 1), speed(0, 100, 1)]).toEqual([1, 1]);
 });
 
 test('routes match the mockup while fighting one enemy', async () => {

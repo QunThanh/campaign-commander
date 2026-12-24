@@ -6,18 +6,19 @@ import { ruleModules } from '../../src/ruleModules.ts';
 import { tinyBalance } from './tinyBalance.ts';
 
 const CLASSES = { foot: 1, levy: 1, horse: 2, siege: 1 };
-const BUILDINGS = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower', 'farm'];
+const BUILDINGS = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower', 'medic', 'farm'];
 
 export const testBalance = (): Balance => ({
   ...structuredClone(tinyBalance),
   marchSpeed: CLASSES,
   attack: { foot: 1, levy: 0.7, horse: 1.35, siege: 0 },
   defence: { foot: 1.1, levy: 0.9, horse: 0.9, siege: 0 },
-  buildings: { wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', granary: 'granary', tower: 'tower' },
+  buildings: { wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', granary: 'granary', tower: 'tower', medic: 'medic' },
   regularClass: 'foot', levyClass: 'levy', cavalryClass: 'horse', siegeClass: 'siege',
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   start: { ...structuredClone(tinyBalance.start), mixes: [[{ class: 'foot', lag: 0, share: 1 }]] },
   buildable: ['tower'],
+  buildableOccupied: ['tower'],
 });
 
 export const shippedRules = (): Rules => {
@@ -38,6 +39,8 @@ export interface Setup {
   buildings?: Record<string, string[]>;
   /** People by province; 10,000 where nothing is given. */
   people?: Record<string, number>;
+  /** Shares of the cultures "one" and "other" by province; all "one" where nothing is given. Every country is "one". */
+  cultures?: Record<string, Record<string, number>>;
   wars?: string[];
   alliances?: string[];
   /** Use the shipped computer player instead of an idle one. */
@@ -105,7 +108,7 @@ export function testGame(setup: Setup): TestGame {
   const s: GameState = {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
     wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
-    people: [...people], recruits: people.map(() => 0),
+    people: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
     corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, builtTurn: 0, outcome: null,
   };
   const pair = (text: string): [number, number] => { const [a = '', b = ''] = text.split('-'); return [f(a), f(b)]; };
@@ -115,9 +118,10 @@ export function testGame(setup: Setup): TestGame {
   const corps: TestGame['corps'] = (faction, at, men, more = {}) => {
     const { class: unitClass = 'foot', ...rest } = more;
     const id = s.nextCorpsId++;
+    const units = rest.units ?? [{ class: unitClass, lag: 0, men }];
     const made: Corps = {
       id, faction: f(faction), number: s.corps.filter((c) => c.faction === f(faction)).length + 1, at: p(at), cameFrom: null,
-      units: [{ class: unitClass, lag: 0, men }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, ...rest,
+      units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: units.reduce((sum, unit) => sum + unit.men, 0), lost: 0, ...rest,
     };
     s.corps.push(made);
     return made;

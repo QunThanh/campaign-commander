@@ -1,9 +1,9 @@
 import { dropOrder, partiesOf, type Turn } from './battle.ts';
 import { hostile } from './diplomacy.ts';
 import type { Graph } from './graph.ts';
-import { heldByFriend } from './march.ts';
+import { enemyAt, heldByFriend } from './march.ts';
 import type { World } from './rules.ts';
-import { holderOf, type Corps, type GameState } from './state.ts';
+import { holderOf, menOf, moveCorps, type Corps, type GameState } from './state.ts';
 
 export type BombardProblem = 'badTarget' | 'friendly' | 'needsWar' | 'noSiege' | 'noWall' | 'tooFar';
 
@@ -23,14 +23,14 @@ export function bombardProblem(w: World, s: GameState, corps: Corps, to: number)
   if (heldByFriend(s, corps.faction, to)) return 'friendly';
   const holder = holderOf(s, to);
   if (holder === 0 || !hostile(s, corps.faction, holder - 1)) return 'needsWar';
-  if (!w.rules.combat.hasSiege(w, corps)) return 'noSiege';
+  if (w.rules.combat.workingEngines(w, corps) === 0) return 'noSiege';
   if (!s.wall[to]) return 'noWall';
   return within(w.graph, corps.at, w.bundle.balance.combat.bombardRange).has(to) ? null : 'tooFar';
 }
 
 /** Every province the engines of a corps can fire at, the closest first. */
 export function bombardTargets(w: World, s: GameState, corps: Corps): number[] {
-  if (!w.rules.combat.hasSiege(w, corps)) return [];
+  if (w.rules.combat.workingEngines(w, corps) === 0) return [];
   return [...within(w.graph, corps.at, w.bundle.balance.combat.bombardRange)].filter((province) => bombardProblem(w, s, corps, province) === null);
 }
 
@@ -55,5 +55,39 @@ export function bombard(t: Turn): void {
     shelled.add(province);
     events.push({ type: 'bombarded', province, by: corps.some((one) => one.faction === s.player) ? s.player : (corps[0]?.faction ?? 0), factions: partiesOf(corps, holderOf(s, province) - 1), damage: before - wall, wall });
     if (wall === 0) for (const one of corps) dropOrder(t, one);
+  }
+}
+
+/** The next province on the way to the nearest own land that has no enemy next door, or undefined when there is none. */
+function wayToSafety({ w, s }: Turn, { faction, at }: Corps): number | undefined {
+  const isOpen = (province: number) => holderOf(s, province) === faction + 1 && !enemyAt(s, faction, province);
+  const isSafe = (province: number) => (w.graph.neighbours[province] ?? []).every((next) => {
+    const holder = holderOf(s, next);
+    return !(holder > 0 && hostile(s, faction, holder - 1)) && !enemyAt(s, faction, next);
+  });
+  if (isSafe(at)) return undefined;
+  // Each province with the first step that leads to it.
+  const firstStep = new Map<number, number>((w.graph.neighbours[at] ?? []).filter(isOpen).map((next) => [next, next]));
+  for (const [province, step] of firstStep) {
+    if (isSafe(province)) return step;
+    for (const next of w.graph.neighbours[province] ?? []) if (next !== at && !firstStep.has(next) && isOpen(next)) firstStep.set(next, step);
+  }
+  return undefined;
+}
+
+/** Engines with too few men around them are taken away from the enemy. */
+export function retreatEngines(t: Turn): void {
+  const { w, s, events, moved } = t;
+  for (const corps of [...s.corps]) {
+    // One province a turn, and an order to go somewhere comes first.
+    if (moved.has(corps.id) || corps.order?.type === 'move') continue;
+    if (corps.engines === 0 || menOf(corps) >= w.bundle.balance.combat.minMen) continue;
+    const to = wayToSafety(t, corps);
+    if (to === undefined) continue;
+    const from = corps.at;
+    dropOrder(t, corps);
+    corps.cameFrom = from;
+    moveCorps(s, corps, to);
+    events.push({ type: 'retreated', corps: corps.id, faction: corps.faction, from, to });
   }
 }

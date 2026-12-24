@@ -1,14 +1,11 @@
 import { hostile } from '../../../src/core/diplomacy.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, type Corps, type GameState, type Unit } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, menOf, type GameState, type Unit } from '../../../src/core/state.ts';
 
-const NOBODY: Corps = { id: 0, faction: 0, number: 0, at: 0, cameFrom: null, units: [], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0 };
+/** Keeps inexact sums of shares from costing a man. */
+const ALMOST = 1e-6;
 
-const has = (w: World, s: GameState, province: number, role: 'barracks' | 'stable'): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings[role]) ?? false;
-
-/** A share of the people, larger with barracks. */
-const shareOf = (w: World, s: GameState, province: number, share: number): number =>
-  Math.round((s.people[province] ?? 0) * share * (has(w, s, province, 'barracks') ? w.bundle.balance.raise.barracksFactor : 1));
+const has = (w: World, s: GameState, province: number, role: 'barracks' | 'stable' | 'medic'): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings[role]) ?? false;
 
 const isBesieged = (w: World, s: GameState, province: number): boolean => {
   const holder = holderOf(s, province) - 1;
@@ -16,28 +13,48 @@ const isBesieged = (w: World, s: GameState, province: number): boolean => {
     corpsAt(s, place).some((other) => other.engaged && other.order?.type === 'attack' && other.order.to === province && hostile(s, other.faction, holder)));
 };
 
+/** Whether whoever holds the province also owns it. */
+const isHome = (s: GameState, province: number): boolean => holderOf(s, province) > 0 && s.owner[province] === holderOf(s, province);
+
+/** The share of the people who answer the call: all of the owner's culture, fewer of the others. */
+function willing(w: World, s: GameState, province: number): number {
+  const { foreignShare } = w.bundle.balance.raise;
+  const shares = Object.entries(s.cultures[province] ?? {});
+  if (shares.length === 0) return 1;
+  const own = s.factions[(s.owner[province] ?? 0) - 1]?.culture;
+  return shares.reduce((sum, [culture, share]) => sum + share * (culture === own ? 1 : foreignShare), 0);
+}
+
 const recruit: Rules['recruit'] = {
-  perTurn: (w, s, province) => shareOf(w, s, province, w.bundle.balance.raise.perTurn),
-  limit: (w, s, province) => shareOf(w, s, province, w.bundle.balance.raise.limit),
-  infantry: (w, s, province) => (has(w, s, province, 'barracks') ? w.bundle.balance.regularClass : w.bundle.balance.levyClass),
-
-  isOpen(w, s, province) {
-    const holder = holderOf(s, province);
-    if (holder === 0 || s.owner[province] !== holder || isBesieged(w, s, province)) return false;
-    // Men can only join where a corps would not go hungry.
-    return w.rules.supply.strain(w, s, { ...NOBODY, faction: holder - 1, at: province }) === null;
+  available(w, s, province) {
+    const all = w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0;
+    const people = s.people[province] ?? 0;
+    const quota = Math.floor(all * w.bundle.balance.raise.share * willing(w, s, province) + ALMOST);
+    // Those who are missing have been called up already.
+    return Math.max(0, Math.min(people, quota - (all - people)));
   },
+  infantry: (w, s, province) => (has(w, s, province, 'barracks') ? w.bundle.balance.regularClass : w.bundle.balance.levyClass),
+  isOpen: (w, s, province) => isHome(s, province) && !isBesieged(w, s, province),
 
-  units(w, s, province, kind) {
-    const { raise, combat, cavalryClass, siegeClass } = w.bundle.balance;
-    const men = Math.min(raise.maxMen, s.recruits[province] ?? 0);
-    if (men < (kind === 'siege' ? raise.siegeFrom : combat.minMen)) return [];
-    const special = { infantry: 0, cavalry: Math.round(men * (has(w, s, province, 'stable') ? raise.stableShare : raise.cavalryShare)), siege: Math.min(men, raise.siegeMen) }[kind];
+  units(w, s, province, kind, men) {
+    const { raise, combat, cavalryClass } = w.bundle.balance;
+    if (men < (kind === 'siege' ? combat.menPerEngine : 1)) return [];
+    const riders = kind === 'cavalry' ? Math.max(1, Math.round(men * (has(w, s, province, 'stable') ? raise.stableShare : raise.cavalryShare))) : 0;
     const units: Unit[] = [
-      { class: recruit.infantry(w, s, province), lag: 0, men: men - special },
-      { class: kind === 'siege' ? siegeClass : cavalryClass, lag: 0, men: special },
+      { class: recruit.infantry(w, s, province), lag: 0, men: men - riders },
+      { class: cavalryClass, lag: 0, men: riders },
     ];
     return units.filter((unit) => unit.men > 0);
+  },
+  engines: (w, kind, men) => (kind === 'siege' ? Math.floor(men / w.bundle.balance.combat.menPerEngine) : 0),
+
+  recoversTo: (w, corps) => Math.floor(corps.full * w.bundle.balance.recovery.limit + ALMOST),
+  recovery(w, s, corps) {
+    const room = recruit.recoversTo(w, corps) - menOf(corps);
+    if (corps.lost <= 0 || room <= 0 || corps.engaged) return 0;
+    if (holderOf(s, corps.at) !== corps.faction + 1 || !recruit.isOpen(w, s, corps.at) || w.rules.supply.strain(w, s, corps) !== null) return 0;
+    const { perTurn, medicPerTurn } = w.bundle.balance.recovery;
+    return Math.min(room, Math.max(1, Math.round(corps.lost * (has(w, s, corps.at, 'medic') ? medicPerTurn : perTurn))));
   },
 };
 export default recruit;

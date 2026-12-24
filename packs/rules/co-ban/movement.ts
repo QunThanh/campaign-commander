@@ -11,7 +11,7 @@ const movement: Rules['movement'] = {
   speed(w, corps) {
     const { marchSpeed, siegeClass } = w.bundle.balance;
     const paceOf = (unitClass: string) => marchSpeed[unitClass] ?? 1;
-    if (w.rules.combat.hasSiege(w, corps)) return paceOf(siegeClass);
+    if (corps.engines > 0) return paceOf(siegeClass);
     const half = menOf(corps) / 2;
     const keepsUp = (pace: number) => corps.units.reduce((sum, unit) => (paceOf(unit.class) >= pace ? sum + unit.men : sum), 0) > half;
     // The fastest pace that more than half of the men can keep.

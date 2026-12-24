@@ -116,10 +116,13 @@ json('units/sau-thoi-ky/units.json', {
 });
 /** Buildings whose effect differs from the mockup's. */
 const NOTES = {
-  hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển quân được gấp đôi, ra quân chính quy', ngua: '+20% sức công của kỵ binh, tuyển được nhiều kỵ binh hơn',
+  hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển ra quân chính quy thay vì quân dân', ngua: '+20% sức công của kỵ binh, tuyển được nhiều kỵ binh hơn',
   thap: '+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh',
 };
-json('units/sau-thoi-ky/buildings.json', { buildings: BLD.map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })) });
+/** The mockup has no place for the wounded. */
+const MEDIC = ['y', 'Quân y', 'Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%'];
+const MEDIC_PATH = 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8v8M8 12h8';
+json('units/sau-thoi-ky/buildings.json', { buildings: [...BLD, MEDIC].map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })) });
 
 const PACE = [1, 1, 2, 1, 2];
 manifest('rules', 'co-ban', 'Luật cơ bản');
@@ -127,8 +130,8 @@ const [regular, levy, cavalry, siege, air] = classId;
 const perClass = (values) => Object.fromEntries(classId.map((id, i) => [id, values[i]]));
 // [class, eras behind, share]
 const MIXES = [
-  [[regular, 0, 0.4], [levy, 0, 0.26], [cavalry, 0, 0.14], [siege, 0, 0.2]],
-  [[regular, 0, 0.45], [levy, 0, 0.35], [siege, 0, 0.2]],
+  [[regular, 0, 0.6], [levy, 0, 0.26], [cavalry, 0, 0.14]],
+  [[regular, 0, 0.65], [levy, 0, 0.35]],
   [[regular, 0, 0.35], [levy, 0, 0.65]],
   [[regular, 0, 0.45], [levy, 0, 0.4], [cavalry, 0, 0.15]],
 ];
@@ -137,15 +140,14 @@ json('rules/co-ban/balance.json', {
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   attack: { [regular]: 1.1, [levy]: 0.7, [cavalry]: 1.25, [siege]: 0, [air]: 1.3 },
   defence: { [regular]: 1.3, [levy]: 0.9, [cavalry]: 0.8, [siege]: 0, [air]: 1 },
-  buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap' },
+  buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap', medic: 'y' },
   siegeClass: siege, regularClass: regular, levyClass: levy, cavalryClass: cavalry,
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.35, moatBonus: 0.15, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
-    luck: 0.12, jointMinMen: 1000, minMen: 300, retreatMinMen: 400, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, siegeWallFactor: 2, siegeMinMen: 500, bombardDamage: 15, bombardMax: 45, bombardRange: 2, closeWinBonus: 1, wallRepair: 25,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, closeWinBonus: 1, wallRepair: 25,
   },
   supply: {
     cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2, granaryFactor: 0.5,
-    playerSideCap: 9000, computerCap: 6000,
   },
   peace: {
     capitalBase: 10, provinceBase: 2, perBuilding: 1, maxBuildings: 4, menPerPoint: 1000, capitalProgress: 0.5, demandAt: 0.8, normalPriceUpTo: 50,
@@ -160,12 +162,12 @@ json('rules/co-ban/balance.json', {
     capitalMen: 5000, otherMen: 3000, playerCorps: 3, largeCorps: 2, smallCorps: 1, largeFrom: 3,
     mixes: MIXES.map((mix) => mix.map(([id, lag, share]) => ({ class: id, lag, share }))),
   },
-  raise: {
-    perTurn: 0.01, limit: 0.1, barracksFactor: 2, regrowth: 0.005, maxMen: 3000, cavalryShare: 0.2, stableShare: 0.6, siegeMen: 800, siegeFrom: 1000,
-    baseCorps: 3, provincesPerCorps: 5,
-  },
+  raise: { share: 0.5, foreignShare: 0.5, regrowth: 0.005, cavalryShare: 0.2, stableShare: 0.6, baseCorps: 3, provincesPerCorps: 3 },
+  recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 },
+  cultureMix: 0.2,
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
-  buildable: ['thap'],
+  buildable: ['hao', 'thap', 'y'],
+  buildableOccupied: ['hao', 'thap'],
   maxAllies: 2,
   relations: {
     start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,
@@ -197,8 +199,8 @@ const box = (r, fill, width) => `<rect x="${-r}" y="${-r}" width="${2 * r}" heig
 const teeth = [-3, -2, -1, 0, 1, 2, 3].map((i) => round(i * 8.8)).map((t) => `M${t} -29.6v-5.6M${t} 29.6v5.6M-29.6 ${t}h-5.6M29.6 ${t}h5.6`).join('');
 const FORT = `${box(40, '#e4e2da', 2.8)}${box(29.6, '#fff', 5.2)}<path d="${teeth}" stroke="#CLOTH" stroke-width="2.8"/><rect x="-6.4" y="23.2" width="12.8" height="12.8" fill="#CLOTH"/>${box(11.2, 'none', 3.2)}`;
 const MOAT = `<path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="${INK}" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
-for (const [id] of BLD) {
-  const image = id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(GL[id].d), 200);
+for (const [id] of [...BLD, MEDIC]) {
+  const image = id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
   write(`${SYMBOLS}/buildings/${id}.svg`, image);
 }
 

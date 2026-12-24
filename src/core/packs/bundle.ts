@@ -2,7 +2,7 @@ import { Checker, type Json, type Place } from './checker.ts';
 import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import {
-  ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS,
+  ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS,
 } from './types.ts';
 import type {
   Balance, Bundle, Campaign, Catalog, Chieftains, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
@@ -177,6 +177,8 @@ function codesIn(rasters: Raster[], layer: Tile['layer']): Set<number> {
   return codes;
 }
 
+/** How far the shares of a province may be from adding up to 1. */
+const SHARES_PRECISION = 0.001;
 const LISTED_CODES = 8;
 function warnUndeclared(check: Checker, path: string, codes: Set<number>, declared: Set<number>, effect: string): void {
   const unknown = [...codes].filter((code) => !declared.has(code));
@@ -266,8 +268,11 @@ function readBalance({ json, check }: Document): Balance {
       })),
     },
     raise: readNumbers(check, json.raise, 'raise', RAISE_NUMBERS),
+    recovery: readNumbers(check, json.recovery, 'recovery', RECOVERY_NUMBERS),
+    cultureMix: check.amount(json.cultureMix, 'cultureMix'),
     ranks: readRanks(json.ranks, check),
     buildable: check.list(json.buildable, 'buildable', (v, path) => check.text(v, path)),
+    buildableOccupied: check.list(json.buildableOccupied, 'buildableOccupied', (v, path) => check.text(v, path)),
     maxAllies: check.amount(json.maxAllies, 'maxAllies'),
     relations: readNumbers(check, json.relations, 'relations', RELATION_NUMBERS, true),
     alliance: readNumbers(check, json.alliance, 'alliance', ALLIANCE_NUMBERS, true),
@@ -291,7 +296,7 @@ function checkBalanceCodes({ value: balance, check }: Checked<Balance>, units: U
   for (const field of ['siegeClass', 'regularClass', 'levyClass', 'cavalryClass'] as const) check.known(balance[field], classes, field, 'binh chủng');
   balance.start.mixes.forEach((mix, i) => mix.forEach((part, j) => check.known(part.class, classes, `start.mixes[${i}][${j}].class`, 'binh chủng')));
   for (const role of BUILDING_ROLES) check.known(balance.buildings[role], buildings, `buildings.${role}`, 'công trình');
-  balance.buildable.forEach((id, i) => check.known(id, buildings, `buildable[${i}]`, 'công trình'));
+  for (const field of ['buildable', 'buildableOccupied'] as const) balance[field].forEach((id, i) => check.known(id, buildings, `${field}[${i}]`, 'công trình'));
 }
 
 function readUnits(units: Document, buildings: Document): UnitsPack {
@@ -355,6 +360,15 @@ function readChieftains(value: unknown, check: Checker): Chieftains | null {
 }
 
 const MAX_PEOPLE = 1e9;
+/** One culture for the whole province, or the share of each, which add up to 1. */
+function readCultures(value: unknown, path: string, check: Checker): string | Record<string, number> {
+  if (typeof value !== 'object' || value === null) return check.text(value, path);
+  const shares = check.dictionary(value, path, (v, at) => check.positive(v, at));
+  const sum = Object.values(shares).reduce((all, share) => all + share, 0);
+  if (Math.abs(sum - 1) > SHARES_PRECISION) check.error(path, `Tổng các phần văn hóa phải bằng 1, đang là ${sum}.`);
+  return shares;
+}
+
 function readCampaign({ json, check }: Document): Campaign {
   const campaign: Campaign = {
     map: check.text(json.map, 'map'), rules: check.text(json.rules, 'rules'), units: check.text(json.units, 'units'), symbols: check.text(json.symbols, 'symbols'),
@@ -370,7 +384,7 @@ function readCampaign({ json, check }: Document): Campaign {
       const culture = check.record(item, path);
       return { id: check.id(culture.id, `${path}.id`), name: check.text(culture.name, `${path}.name`) };
     }),
-    provinceCultures: json.cultures === undefined ? {} : check.dictionary(json.provinceCultures, 'provinceCultures', (v, path) => check.text(v, path)),
+    provinceCultures: json.cultures === undefined ? {} : check.dictionary(json.provinceCultures, 'provinceCultures', (v, path) => readCultures(v, path, check)),
     regionColors: check.dictionary(json.regionColors, 'regionColors', (v, path) => check.color(v, path)),
     unownedName: json.unownedName === undefined ? 'Vô chủ' : check.text(json.unownedName, 'unownedName'),
     chieftains: readChieftains(json.chieftains, check),
@@ -381,7 +395,10 @@ function readCampaign({ json, check }: Document): Campaign {
   if (json.cultures !== undefined) {
     const cultures = new Set(campaign.cultures.map((culture) => culture.id));
     campaign.factions.forEach((faction, i) => check.known(faction.culture, cultures, `factions[${i}].culture`, 'văn hóa'));
-    for (const [province, culture] of Object.entries(campaign.provinceCultures)) check.known(culture, cultures, `provinceCultures.${province}`, 'văn hóa');
+    for (const [province, given] of Object.entries(campaign.provinceCultures)) {
+      if (typeof given === 'string') check.known(given, cultures, `provinceCultures.${province}`, 'văn hóa');
+      if (typeof given !== 'string') for (const culture of Object.keys(given)) check.known(culture, cultures, `provinceCultures.${province}.${culture}`, 'văn hóa');
+    }
   }
   for (const [province, owner] of Object.entries(campaign.owners)) check.known(owner, factions, `owners.${province}`, 'phe');
   return campaign;

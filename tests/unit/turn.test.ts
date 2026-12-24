@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { menOf, type Corps, type GameState, type TurnEvent } from '../../src/core/state.ts';
+import { planOf } from '../../src/core/march.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type TestGame } from '../helpers/world.ts';
 
@@ -169,6 +170,38 @@ describe('marching', () => {
     expect(find(runTurn(w, second).state, mine)?.at).toBe(p('c'));
   });
 
+  test('a few men block the road like any other corps', () => {
+    const { w, s, p, corps } = noLuck(testGame({ links: 'a-b b-c c-d', factions: { me: 'a', enemy: 'd b c' }, wars: ['me-enemy'] }));
+    const mine = corps('me', 'a', 9000, { class: 'horse', ...attack(p('d')) });
+    corps('enemy', 'b', 1);
+    expect(planOf(w, s, mine)?.turns).toBe(3);
+    const { state, events } = runTurn(w, s);
+    expect(find(state, mine)).toMatchObject({ at: p('b'), resting: true });
+    expect(ofType(events, 'clash')).toHaveLength(1);
+  });
+
+  describe('a corps breaks up', () => {
+    /** What is left of a corps of the player after it was driven out of b and fell back to a. */
+    const beaten = (men: number, more: Partial<Corps> = {}) => {
+      const game = noLuck(testGame({ links: 'a-b b-c', factions: { me: 'a b', enemy: 'c' }, wars: ['me-enemy'] }));
+      const mine = game.corps('me', 'b', men, more);
+      game.corps('enemy', 'c', 30_000, attack(game.p('b')));
+      const { state, events } = runTurn(game.w, game.s);
+      return { left: find(state, mine), home: game.p('a'), destroyed: ofType(events, 'destroyed').length };
+    };
+
+    test('with fewer than 20 men after a fight', () => {
+      const small = beaten(100);
+      expect(small.left?.at).toBe(small.home);
+      expect(menOf(small.left!)).toBeLessThan(100);
+      expect(beaten(19)).toMatchObject({ left: undefined, destroyed: 1 });
+    });
+
+    test('but not when it guards engines', () => {
+      expect(beaten(19, { engines: 2 }).left).toMatchObject({ engines: 2 });
+    });
+  });
+
   test('a beaten intruder goes back where it came from and forgets its order', () => {
     const { w, s, p, corps } = noLuck(testGame({ links: 'a-b b-c', factions: { me: 'a', enemy: 'c b' }, buildings: { b: ['wall'] }, wars: ['me-enemy'] }));
     const mine = corps('me', 'a', 2000, attack(p('c')));
@@ -242,7 +275,7 @@ describe('between battles', () => {
     small.order = { type: 'merge', into: target.id };
     const { state, events } = runTurn(w, s);
     expect(state.corps.map((c) => c.id)).toEqual([target.id]);
-    expect(state.corps[0]?.units).toEqual([{ class: 'foot', lag: 0, men: 1000 }, { class: 'horse', lag: 0, men: 500 }, { class: 'levy', lag: 0, men: 100 }]);
+    expect(state.corps[0]?.units).toEqual([{ class: 'foot', lag: 0, men: 1000 }, { class: 'horse', lag: 0, men: 500 }]);
     expect(ofType(events, 'merged')).toEqual([{ type: 'merged', corps: small.id, into: target.id, faction: 0, province: 0 }]);
   });
 
@@ -255,15 +288,24 @@ describe('between battles', () => {
     expect(find(state, waiting)?.order).toBeNull();
   });
 
-  test('men are lost to hunger, and corps under 300 disappear', () => {
+  test('men are lost to hunger, down to the last one', () => {
     const { w, s, p, corps } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', enemy: 'd b c' }, wars: ['me-enemy'] });
-    const [strong, weak] = [corps('me', 'c', 1000), corps('me', 'c', 305)];
+    const [strong, weak, last] = [corps('me', 'c', 1000), corps('me', 'c', 5), corps('me', 'c', 1)];
     const { state, events } = runTurn(w, s);
     expect(menOf(find(state, strong)!)).toBe(960);
     expect(find(state, strong)?.cutOffTurns).toBe(1);
-    expect(find(state, weak)).toBeUndefined();
+    expect(menOf(find(state, weak)!)).toBe(4);
+    expect(find(state, last)).toBeUndefined();
     expect(ofType(events, 'attrition')[0]).toMatchObject({ corps: strong.id, province: p('c'), lost: 40, cutOff: true, surrounded: false });
-    expect(ofType(events, 'destroyed').map((e) => e.corps)).toEqual([weak.id]);
+    expect(ofType(events, 'destroyed').map((e) => e.corps)).toEqual([last.id]);
+  });
+
+  test('a small corps stays as long as it loses nobody', () => {
+    const game = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+    game.corps('me', 'a', 1);
+    let { s } = game;
+    for (let i = 0; i < 5; i++) s = runTurn(game.w, s).state;
+    expect(s.corps.map(menOf)).toEqual([1]);
   });
 
   test('the computer repairs its walls, the player only where it asked to', () => {

@@ -32,14 +32,14 @@ export interface MapPack {
 }
 
 /** What a building does. The balance file says which building of the units pack plays each part. */
-export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower'] as const;
+export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower', 'medic'] as const;
 export const COMBAT_NUMBERS = [
   'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'capitalMilitia', 'luck', 'jointMinMen',
-  'minMen', 'retreatMinMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'siegeWallFactor', 'siegeMinMen', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
+  'minMen', 'breakUpMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'menPerEngine', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
   'closeWinBonus',
 ] as const;
 export const SUPPLY_NUMBERS = [
-  'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax', 'granaryFactor', 'playerSideCap', 'computerCap',
+  'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax', 'granaryFactor',
 ] as const;
 export const PEACE_NUMBERS = [
   'capitalBase', 'provinceBase', 'perBuilding', 'maxBuildings', 'menPerPoint', 'capitalProgress', 'demandAt', 'normalPriceUpTo', 'truceTurns',
@@ -48,9 +48,10 @@ export const PEACE_NUMBERS = [
 export const DIFFICULTY_NUMBERS = ['garrison', 'chieftainMen', 'power'] as const;
 export const CHIEFTAIN_NUMBERS = ['minProvinces', 'maxProvinces', 'share'] as const;
 export const START_NUMBERS = ['capitalMen', 'otherMen', 'playerCorps', 'largeCorps', 'smallCorps', 'largeFrom'] as const;
-export const RAISE_NUMBERS = [
-  'perTurn', 'limit', 'barracksFactor', 'regrowth', 'maxMen', 'cavalryShare', 'stableShare', 'siegeMen', 'siegeFrom', 'baseCorps', 'provincesPerCorps',
-] as const;
+/** Shares of the people who can be called up, how fast they grow back, and shares of cavalry. */
+export const RAISE_NUMBERS = ['share', 'foreignShare', 'regrowth', 'cavalryShare', 'stableShare', 'baseCorps', 'provincesPerCorps'] as const;
+/** Shares of the men lost in battle who come back each turn, and of the full strength they come back to. */
+export const RECOVERY_NUMBERS = ['perTurn', 'medicPerTurn', 'limit'] as const;
 /** Points of friendliness, from -100 to 100, and lengths in turns. */
 export const RELATION_NUMBERS = [
   'start', 'friend', 'ally', 'hatred', 'driftTurns', 'effortTurns', 'maxEfforts', 'improve', 'provoke', 'warTarget', 'warFriends', 'warHaters', 'unjustWar',
@@ -89,9 +90,14 @@ export interface Balance {
   chieftains: Numbers<typeof CHIEFTAIN_NUMBERS>;
   start: Numbers<typeof START_NUMBERS> & { mixes: MixPart[][] };
   raise: Numbers<typeof RAISE_NUMBERS>;
+  recovery: Numbers<typeof RECOVERY_NUMBERS>;
+  /** The most people of other cultures in a province next to them. */
+  cultureMix: number;
   /** Lowest first; empty when experience plays no part. */
   ranks: Rank[];
+  /** What the player may build on own land, and on land it has occupied in a war. */
   buildable: string[];
+  buildableOccupied: string[];
   maxAllies: number;
   relations: Numbers<typeof RELATION_NUMBERS>;
   alliance: Numbers<typeof ALLIANCE_NUMBERS>;
@@ -132,7 +138,8 @@ export interface Campaign {
   /** Empty when cultures play no part. */
   cultures: Culture[];
   /** province id -> culture id, for every province of a campaign with cultures */
-  provinceCultures: Record<string, string>;
+  /** One culture, or the share of each. */
+  provinceCultures: Record<string, string | Record<string, number>>;
   regionColors: Record<string, string>;
   /** Shown as the owner of provinces nobody holds. */
   unownedName: string;

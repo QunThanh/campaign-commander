@@ -1,8 +1,8 @@
 import { friendly, hostile } from '../../../src/core/diplomacy.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, menOf, type Corps, type GameState } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, type Corps, type GameState } from '../../../src/core/state.ts';
 
-/** Enemy corps next door only surround from this many provinces, and when they are at least half of the neighbours. */
+/** Enemy corps next door only surround from this many provinces, when they are at least half of the neighbours and none is held by our side. */
 const SURROUNDED_FROM = 2;
 
 const heldByFriends = (s: GameState, faction: number, province: number): boolean => {
@@ -52,24 +52,15 @@ const supply: Rules['supply'] = {
     const { supply: numbers, buildings } = w.bundle.balance;
     const neighbours = w.graph.neighbours[corps.at] ?? [];
     const enemies = neighbours.filter((next) => corpsAt(s, next).some((other) => hostile(s, other.faction, corps.faction))).length;
-    const surrounded = enemies >= SURROUNDED_FROM && enemies * 2 >= neighbours.length;
+    // Land of our own side next door keeps the road open, however many enemies there are.
+    const isAlone = !neighbours.some((next) => heldByFriends(s, corps.faction, next));
+    const surrounded = isAlone && enemies >= SURROUNDED_FROM && enemies * 2 >= neighbours.length;
     const cutOff = isCutOff(w, s, corps);
     if (!cutOff && !surrounded) return null;
     const fromCutOff = cutOff ? Math.min(numbers.cutOffMax, numbers.cutOffFirst + numbers.cutOffStep * corps.cutOffTurns) : 0;
     const fromEnemies = surrounded ? Math.min(numbers.surroundedMax, numbers.surroundedPerProvince * enemies) : 0;
     const granary = heldByFriends(s, corps.faction, corps.at) && s.buildings[corps.at]?.includes(buildings.granary);
     return { cutOff, surrounded, loss: Math.min(numbers.totalMax, fromCutOff + fromEnemies) * (granary ? numbers.granaryFactor : 1) };
-  },
-
-  reinforcement(w, s, corps) {
-    const { supply: numbers, cavalryClass } = w.bundle.balance;
-    const atHome = s.owner[corps.at] === corps.faction + 1;
-    if (!atHome || corps.engaged || !w.rules.recruit.isOpen(w, s, corps.at)) return 0;
-    const men = menOf(corps);
-    const room = Math.max(0, (friendly(s, corps.faction, s.player) ? numbers.playerSideCap : numbers.computerCap) - men);
-    const cavalry = corps.units.reduce((sum, unit) => (unit.class === cavalryClass ? sum + unit.men : sum), 0);
-    // Only infantry joins. A corps that rides stays more than half cavalry, so that it does not slow down by itself.
-    return cavalry * 2 > men ? Math.min(room, cavalry * 2 - 1 - men) : room;
   },
 };
 export default supply;

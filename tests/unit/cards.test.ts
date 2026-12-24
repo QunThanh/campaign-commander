@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { View } from '../../src/core/view.ts';
-import { cardAt, markOf, placeCards, type CardBox } from '../../src/render/cards.ts';
+import { cardAt, corpsInBox, markOf, placeCards, type CardBox } from '../../src/render/cards.ts';
 import { sceneOf } from '../../src/render/scene.ts';
 import { testGame } from '../helpers/world.ts';
 
@@ -66,4 +66,13 @@ test('hidden provinces far away show their "?" at the near level only', () => {
   const places = (k: number) => placeCards(sceneOf(w, s, []), w.bundle, view(k), widthOf).map((box) => box.province);
   expect(places(1.5)).toEqual([p('walled')]);
   expect(places(2.5)).toEqual([p('walled'), p('behind')]);
+});
+
+test('a box picks the own corps whose cards it touches, whichever way it was drawn', () => {
+  const card = (corps: number | null, x: number, relation = 'self'): CardBox => ({ corps, province: 0, x, y: 10, w: 40, h: 20, item: { relation } }) as CardBox;
+  const boxes = [card(1, 0), card(2, 100), card(3, 200), card(4, 100, 'ally'), card(null, 100, 'enemy')];
+  expect(corpsInBox(boxes, [30, 0, 110, 15])).toEqual([1, 2]);
+  expect(corpsInBox(boxes, [110, 15, 30, 0])).toEqual([1, 2]);
+  expect(corpsInBox(boxes, [40, 30, 100, 60])).toEqual([1, 2]);
+  expect(corpsInBox(boxes, [41, 0, 99, 60])).toEqual([]);
 });

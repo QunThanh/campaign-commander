@@ -19,8 +19,8 @@ export interface Rules {
     defencePower(w: World, s: GameState, province: number): number;
     /** Power of corps that meet on the road, without walls or militia. */
     fieldPower(w: World, s: GameState, corps: Corps[]): number;
-    /** Whether the corps has enough siege men left to work its engines. */
-    hasSiege(w: World, corps: Corps): boolean;
+    /** How many of its engines the corps still has the men for. */
+    workingEngines(w: World, corps: Corps): number;
     /** What walls and moats multiply the defence by. */
     fortification(w: World, s: GameState, province: number): number;
     jointBonus(w: World, s: GameState, attackers: Corps[], province: number): number;
@@ -40,20 +40,22 @@ export interface Rules {
   };
   supply: {
     strain(w: World, s: GameState, corps: Corps): Strain | null;
-    /** How many men the corps can still take in where it stands. */
-    reinforcement(w: World, s: GameState, corps: Corps): number;
   };
   vision: { sees(w: World, s: GameState, viewer: number, province: number): 'all' | 'total' | 'nothing' };
   recruit: {
-    /** Men a province adds every turn to those who can be called up, and the most it can gather. */
-    perTurn(w: World, s: GameState, province: number): number;
-    limit(w: World, s: GameState, province: number): number;
+    /** How many people of a province can still be called up by its owner. */
+    available(w: World, s: GameState, province: number): number;
     /** The class of the infantry a province gives. */
     infantry(w: World, s: GameState, province: number): string;
-    /** Whether men can join up here now. */
+    /** Whether a corps can be raised here now, if there are people for it. */
     isOpen(w: World, s: GameState, province: number): boolean;
-    /** What a new corps would be made of, or nothing when there are too few people. */
-    units(w: World, s: GameState, province: number, kind: CorpsKind): Unit[];
+    /** What a new corps of that many men would be made of, or nothing when they are too few for its kind. */
+    units(w: World, s: GameState, province: number, kind: CorpsKind, men: number): Unit[];
+    /** How many engines a new corps of this kind and size has. */
+    engines(w: World, kind: CorpsKind, men: number): number;
+    /** How many men lost in battle come back to a corps this turn, where it stands now, and how many men it can come back to. */
+    recovery(w: World, s: GameState, corps: Corps): number;
+    recoversTo(w: World, corps: Corps): number;
   };
   peace: {
     provincePoints(w: World, s: GameState, province: number, isCapital: boolean): number;
@@ -83,11 +85,11 @@ export interface Rules {
 
 /** Functions each file must export, checked before a game starts instead of crashing in the middle of one. */
 export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & string)[] } = {
-  combat: ['attackPower', 'defencePower', 'fieldPower', 'hasSiege', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses', 'winWorth'],
+  combat: ['attackPower', 'defencePower', 'fieldPower', 'workingEngines', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses', 'winWorth'],
   movement: ['speed', 'canPass', 'stepCost'],
-  supply: ['strain', 'reinforcement'],
+  supply: ['strain'],
   vision: ['sees'],
-  recruit: ['perTurn', 'limit', 'infantry', 'isOpen', 'units'],
+  recruit: ['available', 'infantry', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
   peace: ['provincePoints', 'score', 'landPrice', 'menPerPoint', 'ceasefireChance'],
   relations: ['allianceChance'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],

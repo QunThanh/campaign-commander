@@ -10,6 +10,7 @@ import { buildGraph } from '../src/core/graph.ts';
 import { rankOf } from '../src/core/experience.ts';
 import { attackable, heldByFriend, routeOf } from '../src/core/march.ts';
 import { loadBundle } from '../src/core/packs/bundle.ts';
+import { hasMaxCorps } from '../src/core/recruit.ts';
 import { loadCatalog } from '../src/core/packs/catalog.ts';
 import { DIFFICULTIES, type Difficulty } from '../src/core/packs/types.ts';
 import { canDeclareWar } from '../src/core/peace.ts';
@@ -43,11 +44,11 @@ async function firstWorld(): Promise<World> {
 /** How many times stronger than the defence it wants to be. */
 const ENOUGH = 1.15;
 const FIT_FOR_BATTLE = 2500;
-const RESTED = 6000;
-/** When it looks for a place to rest: turns of recruits it counts on, the distance that does not matter, and how much better another place must be. */
-const PATIENCE = 10;
-const NEAR_KM = 40;
-const WORTH_MOVING = 1.5;
+/** A corps with this share of its men may start another war. */
+const RESTED = 0.7;
+/** People a province must have before it raises a corps, and the men it gives to a corps with engines. */
+const WORTH_A_CORPS = 2500;
+const SIEGE_MEN = 2500;
 
 const neighboursOf = (w: World, province: number): number[] => w.graph.neighbours[province] ?? [];
 
@@ -107,23 +108,38 @@ class Player {
     const { w, s } = this;
     const wars = enemiesOf(s, s.player).length;
     const army = s.corps.filter((corps) => corps.faction === s.player && !corps.engaged);
-    const isIdle = this.goal === undefined && army.length > 0 && army.every((corps) => menOf(corps) >= RESTED);
+    const isIdle = this.goal === undefined && army.length > 0 && army.every((corps) => menOf(corps) >= RESTED * corps.full);
     if (wars > 2 || (wars > 0 && !isIdle)) return;
     const target = this.prey().find((faction) => isHated(w, s, s.player, faction));
     if (target !== undefined) this.send({ type: 'declareWar', on: target });
   }
 
-  /** Full corps at home are split as long as the country may have more, so that all of them can grow. */
-  split(): void {
-    const { raise, supply } = this.w.bundle.balance;
-    const land = this.s.owner.filter((owner) => owner === this.s.player + 1).length;
-    const mine = this.s.corps.filter((corps) => corps.faction === this.s.player);
-    const full = mine.find((corps) => !corps.engaged && menOf(corps) >= supply.playerSideCap && this.isHome(corps.at));
-    if (full && mine.length < raise.baseCorps + Math.floor(land / raise.provincesPerCorps)) this.send({ type: 'split', corps: full.id });
+  /** Corps too weak for a battle of their own join each other where they stand. */
+  merge(): void {
+    const weak = this.s.corps.filter((corps) => corps.faction === this.s.player && !corps.engaged && corps.engines === 0 && menOf(corps) < FIT_FOR_BATTLE);
+    for (const corps of weak) {
+      const mate = weak.find((other) => other.id < corps.id && other.at === corps.at);
+      if (mate) this.send({ type: 'order', corps: corps.id, order: { type: 'merge', into: mate.id } });
+    }
+  }
+
+  /** With as many corps as the land allows and people still waiting, the two smallest corps become one. */
+  makeRoom(): void {
+    const { w, s } = this;
+    const waiting = s.owner.some((_, province) => this.isHome(province) && w.rules.recruit.available(w, s, province) >= WORTH_A_CORPS);
+    if (!waiting || !hasMaxCorps(w, s, s.player)) return;
+    const free = s.corps.filter((corps) => corps.faction === s.player && !corps.engaged && corps.engines === 0 && corps.order?.type !== 'merge');
+    const [small, mate] = free.sort((a, b) => menOf(a) - menOf(b) || a.id - b.id);
+    if (!small || !mate) return;
+    if (small.at === mate.at) {
+      this.send({ type: 'order', corps: small.id, order: { type: 'merge', into: mate.id } });
+      return;
+    }
+    if (this.send({ type: 'order', corps: small.id, order: { type: 'move', to: mate.at } })) this.send({ type: 'order', corps: mate.id, order: { type: 'defend' } });
   }
 
   hasEngines(): boolean {
-    return this.s.corps.some((corps) => corps.faction === this.s.player && this.w.rules.combat.hasSiege(this.w, corps));
+    return this.s.corps.some((corps) => corps.faction === this.s.player && corps.engines > 0);
   }
 
   /** Fires at the goal, or at any wall in reach. */
@@ -133,11 +149,13 @@ class Player {
     return to !== undefined && this.send({ type: 'order', corps: corps.id, order: { type: 'bombard', to } });
   }
 
-  /** Every province with enough men and no corps gives a new one, as long as the country may have more. */
+  /** Provinces give a corps when they have enough people for one, those with the most first. The first one takes engines along. */
   recruit(): void {
-    const { siegeFrom } = this.w.bundle.balance.raise;
-    this.s.recruits.forEach((men, province) => {
-      if (men >= siegeFrom && this.s.owner[province] === this.s.player + 1) this.send({ type: 'raise', province, kind: this.hasEngines() ? 'infantry' : 'siege' });
+    const places = this.s.owner.map((_, province) => ({ province, men: this.isHome(province) ? this.w.rules.recruit.available(this.w, this.s, province) : 0 }));
+    places.sort((a, b) => b.men - a.men || a.province - b.province).forEach(({ province, men }) => {
+      if (men < WORTH_A_CORPS || hasMaxCorps(this.w, this.s, this.s.player)) return;
+      const needsEngines = !this.hasEngines();
+      this.send({ type: 'raise', province, kind: needsEngines ? 'siege' : 'infantry', men: needsEngines ? Math.min(men, SIEGE_MEN) : men });
     });
   }
 
@@ -163,7 +181,7 @@ class Player {
     return possible.filter((province) => worth(province) === best).sort((a, b) => odds(b) - odds(a) || a - b)[0];
   }
 
-  /** Land the player owns and holds: the only place where new men join. */
+  /** Land the player owns and holds: the only place where corps are raised and recover. */
   isHome(province: number): boolean {
     return this.s.owner[province] === this.s.player + 1 && holderOf(this.s, province) === this.s.player + 1;
   }
@@ -176,22 +194,16 @@ class Player {
     if (isCutOff && capital !== undefined && this.send({ type: 'order', corps: corps.id, order: { type: 'move', to: capital } })) return;
     const { order } = corps;
     if (order?.type === 'move' && this.isHome(order.to)) return;
-    // Where the most men are waiting for each corps, but not too far away.
-    const worth = (province: number) => {
-      const others = s.corps.filter((one) => one.faction === s.player && one !== corps && (one.order?.type === 'move' ? one.order.to : one.at) === province).length;
-      const men = (s.recruits[province] ?? 0) + PATIENCE * w.rules.recruit.perTurn(w, s, province);
-      return men / (others + 1) / (NEAR_KM + w.graph.km(corps.at, province));
-    };
+    if (this.isHome(corps.at) && w.rules.recruit.isOpen(w, s, corps.at)) return;
     const homes = s.owner.flatMap((_, province) => (this.isHome(province) && w.rules.recruit.isOpen(w, s, province) ? [province] : []));
-    const best = homes.sort((a, b) => worth(b) - worth(a) || a - b);
-    if (this.isHome(corps.at) && worth(corps.at) * WORTH_MOVING >= worth(best[0] ?? corps.at)) return;
-    best.some((to) => to === corps.at || this.send({ type: 'order', corps: corps.id, order: { type: 'move', to } }));
+    homes.sort((a, b) => w.graph.km(corps.at, a) - w.graph.km(corps.at, b) || a - b)
+      .some((to) => this.send({ type: 'order', corps: corps.id, order: { type: 'move', to } }));
   }
 
   command(): void {
     const { w } = this;
     const mine = this.s.corps.filter((corps) => corps.faction === this.s.player && !corps.engaged);
-    const army = mine.filter((corps) => menOf(corps) >= FIT_FOR_BATTLE);
+    const army = mine.filter((corps) => menOf(corps) >= FIT_FOR_BATTLE && corps.engines === 0);
     for (const corps of mine) if (!army.includes(corps) && !(this.isHome(corps.at) && this.batter(corps))) this.recover(corps);
     this.goal = army.length > 0 ? this.chooseGoal(army) : undefined;
     const { goal } = this;
@@ -217,8 +229,9 @@ class Player {
     this.pickEnemy();
     this.provoke();
     this.recruit();
-    this.split();
     this.command();
+    this.merge();
+    this.makeRoom();
     const { state, events } = runTurn(this.w, this.s);
     this.s = state;
     this.events.push(...events);
@@ -235,7 +248,7 @@ function broken(w: World, s: GameState): string | null {
     if (!(corps.at >= 0 && corps.at < provinces)) return `${name} is nowhere`;
     if (!s.factions[corps.faction]?.alive) return `${name} belongs to a dead faction`;
   }
-  const numbers = [...s.wall, ...s.garrison, ...s.people, ...s.recruits];
+  const numbers = [...s.wall, ...s.garrison, ...s.people];
   return numbers.every((n) => Number.isFinite(n) && n >= 0) ? null : 'impossible wall or garrison';
 }
 

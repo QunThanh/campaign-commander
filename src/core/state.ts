@@ -22,6 +22,11 @@ export interface Corps {
   cutOffTurns: number;
   /** Battles won, hard ones counting for more, averaged over the men: it need not be whole. */
   wins: number;
+  /** Siege engines. A corps that has any only fires at walls; how many of them work depends on its men. */
+  engines: number;
+  /** Men it had when it was raised or last merged, less those who starved, and how many of them are missing after battles. */
+  full: number;
+  lost: number;
 }
 export interface Faction { id: string; name: string; color: string; kind: 'major' | 'chieftain'; capital: number; alive: boolean; culture: string }
 
@@ -48,9 +53,9 @@ export interface GameState {
   repairing: boolean[];
   /** Men holding land nobody owns. */
   garrison: number[];
-  /** By province: people living there, and how many of them can be called up now. */
+  /** By province: people living there now, and what share of them belongs to which culture; no shares in a campaign without cultures. */
   people: number[];
-  recruits: number[];
+  cultures: Record<string, number>[];
   corps: Corps[];
   nextCorpsId: number;
   wars: War[];
@@ -82,6 +87,8 @@ export type TurnEvent =
   | { type: 'chieftainJoined'; faction: number; by: number; provinces: number[]; men: number }
   | { type: 'merged'; corps: number; into: number; faction: number; province: number }
   | { type: 'attrition'; corps: number; faction: number; province: number; lost: number; cutOff: boolean; surrounded: boolean }
+  /** A corps with too few men left took its engines away from the enemy. */
+  | { type: 'retreated'; corps: number; faction: number; from: number; to: number }
   | { type: 'destroyed'; corps: number; faction: number; province: number }
   | { type: 'wallRepaired'; province: number }
   | { type: 'orderCancelled'; corps: number; faction: number; province: number }
@@ -96,7 +103,7 @@ export type TurnEvent =
   | { type: 'eliminated'; faction: number }
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
 
-export const menOf = (corps: Corps): number => corps.units.reduce((sum, unit) => sum + unit.men, 0);
+export const menOf = (corps: Pick<Corps, 'units'>): number => corps.units.reduce((sum, unit) => sum + unit.men, 0);
 /** Who controls a province now: the occupier when there is one, else the owner. Same numbering as `owner`. */
 export const holderOf = (s: GameState, province: number): number => s.occupier[province] || (s.owner[province] ?? 0);
 
@@ -183,6 +190,6 @@ export function addUnit(corps: Corps, unit: Unit, wins: number): void {
 }
 
 /** A corps without orders, with the next id and number. It still has to be added with addCorps(). */
-export function newCorps(s: GameState, faction: number, at: number, units: Unit[]): Corps {
-  return { id: s.nextCorpsId++, faction, number: freeNumber(s, faction), at, cameFrom: null, units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0 };
+export function newCorps(s: GameState, faction: number, at: number, units: Unit[], engines = 0): Corps {
+  return { id: s.nextCorpsId++, faction, number: freeNumber(s, faction), at, cameFrom: null, units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines, full: menOf({ units }), lost: 0 };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { applyCommand, type Command } from '../../src/core/commands.ts';
+import { applyCommand, buildableAt, type Command } from '../../src/core/commands.ts';
 import { declareWar } from '../../src/core/peace.ts';
 import { menOf } from '../../src/core/state.ts';
+import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type TestGame } from '../helpers/world.ts';
 
 const problemOf = ({ w, s }: TestGame, command: Command) => {
@@ -81,12 +82,10 @@ describe('corps', () => {
     expect(half!.units.map((u) => [u.class, u.lag])).toEqual([['foot', 0], ['horse', 1]]);
   });
 
-  test('600 men can be split however they are mixed, 599 cannot', () => {
+  test('the halves of a split corps are equal however it is mixed', () => {
     const game = board();
     const c = game.corps('me', 'home', 0, { units: [{ class: 'foot', lag: 0, men: 301 }, { class: 'horse', lag: 0, men: 299 }] });
     expect(done(game, { type: 'split', corps: c.id }).state.corps.map(menOf)).toEqual([300, 300]);
-    c.units[0]!.men = 300;
-    expect(problemOf(game, { type: 'split', corps: c.id })).toBe('tooFew');
   });
 });
 
@@ -152,6 +151,28 @@ describe('building', () => {
     expect(problemOf(game, build('second'))).toBeNull();
   });
 
+  test('occupied land takes its own list of buildings, and its walls can be repaired', () => {
+    const game = testGame({ links: 'home-taken taken-lost taken-bare', factions: { me: 'home lost', enemy: 'taken bare' }, buildings: { taken: ['wall'] }, wars: ['me-enemy'] });
+    const { p, f, s, w } = game;
+    s.occupier[p('taken')] = f('me') + 1;
+    s.occupier[p('lost')] = f('enemy') + 1;
+    w.bundle.balance.buildable = ['tower', 'moat', 'barracks'];
+    w.bundle.balance.buildableOccupied = ['tower', 'moat'];
+    const build = (id: string, building: string): Command => ({ type: 'build', province: p(id), building });
+    expect(['home', 'taken', 'lost', 'bare'].map((id) => buildableAt(w, s, p(id)))).toEqual([['tower', 'moat', 'barracks'], ['tower', 'moat'], [], []]);
+    expect(problemOf(game, build('taken', 'barracks'))).toBe('notBuildable');
+    expect([problemOf(game, build('lost', 'moat')), problemOf(game, build('bare', 'moat'))]).toEqual(['notYours', 'notYours']);
+    const built = done(game, build('taken', 'moat')).state;
+    expect(built.buildings[p('taken')]).toEqual(['wall', 'moat']);
+    expect(problemOf({ ...game, s: built }, build('home', 'moat'))).toBe('oncePerTurn');
+
+    const toggle = (id: string): Command => ({ type: 'toggleRepair', province: p(id) });
+    s.wall[p('taken')] = 40;
+    game.s = done(game, toggle('taken')).state;
+    expect(runTurn(w, game.s).state.wall[p('taken')]).toBe(65);
+    expect([problemOf(game, toggle('lost')), problemOf(game, toggle('bare'))]).toEqual(['notYours', 'notYours']);
+  });
+
   test('repairing a damaged wall can be switched on and off', () => {
     const game = testGame({ links: 'a-b b-c', factions: { me: 'a b', other: 'c' }, buildings: { a: ['wall'], c: ['wall'] } });
     const { p, s } = game;
@@ -164,11 +185,14 @@ describe('building', () => {
   });
 });
 
-test('splitting cannot get around the limit on corps, which would multiply the men that join every turn', () => {
-  const { w, s, corps } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
-  const mine = corps('me', 'a', 8000);
-  let state = s;
-  for (let i = 0; i < 2; i++) state = applyCommand(w, state, { type: 'split', corps: mine.id }).state;
-  expect(state.corps).toHaveLength(3);
-  expect(applyCommand(w, state, { type: 'split', corps: mine.id })).toEqual({ state, events: [], problem: 'tooManyCorps' });
+test('a corps can be split down to single men, as long as the country can have another corps', () => {
+  const game = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  const mine = game.corps('me', 'a', 2);
+  const split = () => applyCommand(game.w, game.s, { type: 'split', corps: mine.id });
+  game.s = split().state;
+  expect(game.s.corps.map((one) => one.units)).toEqual([[{ class: 'foot', lag: 0, men: 1 }], [{ class: 'foot', lag: 0, men: 1 }]]);
+  expect(split()).toEqual({ state: game.s, events: [], problem: 'tooFew' });
+  const full = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  for (let i = 0; i < 3; i++) full.corps('me', 'a', 1000);
+  expect(applyCommand(full.w, full.s, { type: 'split', corps: 1 })).toEqual({ state: full.s, events: [], problem: 'tooManyCorps' });
 });

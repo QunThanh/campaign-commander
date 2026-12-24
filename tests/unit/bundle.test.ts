@@ -14,6 +14,13 @@ const load = async (files: Files) => {
   return loadBundle(source, await loadCatalog(source), 'thu');
 };
 
+/** Two cultures, with the given one or mix of them in province a. */
+const twoCultures = (campaign: any, inA: unknown): void => {
+  campaign.cultures = [{ id: 'xuoi', name: 'Xuôi' }, { id: 'nui', name: 'Núi' }];
+  for (const faction of campaign.factions) faction.culture = 'xuoi';
+  campaign.provinceCultures = { a: inA, b: 'xuoi', c: 'nui', d: 'xuoi' };
+};
+
 test('loads a complete campaign without issues', async () => {
   const { bundle, issues } = await load(tinyPacks());
   expect(issues).toEqual([]);
@@ -53,6 +60,8 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['impossible number of people', 'campaign.json', 'population.a', (f) => editJson(f, CAMPAIGN, (c) => (c.population.a = -5))],
   ['unknown culture', 'campaign.json', 'factions[1].culture', (f) => editJson(f, CAMPAIGN, (c) => { c.cultures = [{ id: 'xuoi', name: 'Xuôi' }]; c.factions.forEach((f: any) => (f.culture = 'xuoi')); c.provinceCultures = { a: 'xuoi', b: 'xuoi', c: 'xuoi', d: 'xuoi' }; c.factions[1].culture = 'z'; })],
   ['province without a culture', 'campaign.json', 'provinceCultures', (f) => editJson(f, CAMPAIGN, (c) => { c.cultures = [{ id: 'xuoi', name: 'Xuôi' }]; c.factions.forEach((f: any) => (f.culture = 'xuoi')); c.provinceCultures = { a: 'xuoi', b: 'xuoi', c: 'xuoi', d: 'xuoi' }; delete c.provinceCultures.b; })],
+  ['shares of cultures that do not add up', 'campaign.json', 'provinceCultures.a', (f) => editJson(f, CAMPAIGN, (c) => twoCultures(c, { nui: 0.3, xuoi: 0.6 }))],
+  ['a share of an unknown culture', 'campaign.json', 'provinceCultures.a.z', (f) => editJson(f, CAMPAIGN, (c) => twoCultures(c, { z: 0.3, xuoi: 0.7 }))],
   ['missing owners', 'campaign.json', 'owners', (f) => editJson(f, CAMPAIGN, (c) => delete c.owners)],
   ['chieftain name without the province', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: 'Hào trưởng', colors: ['#ccddee'] }))],
   ['chieftain name with the province twice', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: '{province} {province}', colors: ['#ccddee'] }))],
@@ -71,6 +80,7 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['starting mix of an unknown class', 'balance.json', 'start.mixes[0][0].class', (f) => editJson(f, BALANCE, (b) => (b.start.mixes[0][0].class = 'voi'))],
   ['unknown building role', 'balance.json', 'buildings.wall', (f) => editJson(f, BALANCE, (b) => (b.buildings.wall = 'luy'))],
   ['unknown buildable', 'balance.json', 'buildable[0]', (f) => editJson(f, BALANCE, (b) => (b.buildable[0] = 'luy'))],
+  ['unknown buildable on occupied land', 'balance.json', 'buildableOccupied[0]', (f) => editJson(f, BALANCE, (b) => (b.buildableOccupied[0] = 'luy'))],
   ['duplicate px', 'map.json', 'provinces[1].px', (f) => editJson(f, MAP, (m) => (m.provinces[1].px = 1))],
   ['duplicate province', 'map.json', 'provinces[1].id', (f) => editJson(f, MAP, (m) => (m.provinces[1].id = 'a'))],
   ['link to unknown province', 'map.json', 'links[0].b', (f) => editJson(f, MAP, (m) => (m.links[0].b = 'z'))],
@@ -160,4 +170,11 @@ test('an unknown campaign returns an error instead of throwing', async () => {
   const { bundle, issues } = await loadBundle(source, await loadCatalog(source), 'khong-co');
   expect(bundle).toBeNull();
   expect(issues).toHaveLength(1);
+});
+
+test('a province may have several cultures', async () => {
+  const files = editJson(tinyPacks(), CAMPAIGN, (c) => twoCultures(c, { nui: 0.3, xuoi: 0.7 }));
+  const { bundle, issues } = await load(files);
+  expect(issues.filter((issue) => issue.level === 'error')).toEqual([]);
+  expect(bundle?.campaign.provinceCultures).toEqual({ a: { nui: 0.3, xuoi: 0.7 }, b: 'xuoi', c: 'nui', d: 'xuoi' });
 });

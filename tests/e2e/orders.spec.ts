@@ -47,9 +47,14 @@ const alone = (page: Page, at: number) => changeState(page, (s, place) => {
 test('a corps is sent by clicking its card, an order and a province, and goes there', async () => {
   const { app, page } = await open();
   await alone(page, 0);
+  // Engines only fire, all others only attack.
+  await changeState(page, (s) => { s.corps[0]!.engines = 2; });
   await clickCard(page, 0);
   await expect(side(page).getByRole('heading', { name: 'Quân đoàn 1' })).toBeVisible();
   await expect(button(page, 'Bắn phá tường')).toBeVisible();
+  await expect(button(page, 'Tiến công')).toHaveCount(0);
+  await changeState(page, (s) => { s.corps[0]!.engines = 0; });
+  await expect(button(page, 'Bắn phá tường')).toHaveCount(0);
   await button(page, 'Tiến công').click();
   // Own land is not a target: nothing happens.
   await clickProvince(page, 'b');
@@ -123,16 +128,87 @@ test('corps are split, merged and told to defend', async () => {
 
 test('a refused command says why, and a corps that dies closes its panel', async () => {
   const { app, page } = await open();
-  await changeState(page, (s) => { s.corps = [{ ...s.corps[0]!, at: 0, units: [{ ...s.corps[0]!.units[0]!, men: 400 }] }]; });
+  await changeState(page, (s) => { s.corps = [{ ...s.corps[0]!, at: 0, units: [{ ...s.corps[0]!.units[0]!, men: 1 }] }]; });
   await clickCard(page, 0);
-  // Too few men to work the engines.
+  // It has no engines.
   await expect(button(page, 'Bắn phá tường')).toHaveCount(0);
   await button(page, 'Tách đôi').click();
   await expect(side(page).getByRole('alert')).toHaveText('Quân đoàn quá ít người để tách đôi.');
-  await changeState(page, (s) => { s.corps[0]!.units[0]!.men = 200; s.recruits = s.recruits.map(() => 0); s.people = s.people.map(() => 0); });
+  // Without any land left it starves, down to the last man.
+  await changeState(page, (s) => { s.corps[0]!.units[0]!.men = 1; s.occupier = s.occupier.map(() => 2); });
   await button(page, 'Hết lượt').click();
   await expect(page.getByText('Lượt 2', { exact: true })).toBeVisible();
   await expect(side(page).getByRole('heading', { name: 'Quân đoàn 1' })).toHaveCount(0);
   await expect(side(page).getByRole('heading', { name: 'Tỉnh A' })).toBeVisible();
+  await app.close();
+});
+
+/** Two corps of mine in a and one in b, and a war with the country that holds d. */
+const three = (page: Page) => changeState(page, (s) => {
+  const corps = (id: number, at: number, men: number) => ({ ...s.corps[0]!, id, number: id, at, order: null, units: [{ ...s.corps[0]!.units[0]!, men }] });
+  s.corps = [corps(1, 0, 5000), corps(2, 0, 4000), corps(3, 1, 3000)];
+  s.nextCorpsId = 4;
+});
+const cardOf = async (page: Page, corps: number) => {
+  await expect.poll(async () => (await cardsOf(page)).some((card) => card.corps === corps)).toBe(true);
+  const card = (await cardsOf(page)).find((one) => one.corps === corps)!;
+  const { x, y } = (await page.locator('.stage').boundingBox())!;
+  return { x: x + card.cx, y: y + card.cy };
+};
+const COMMAND = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+test('several corps are picked with a box or with Cmd and a click, and take orders together', async () => {
+  const { app, page } = await open();
+  await three(page);
+  const [one, two, away] = [await cardOf(page, 1), await cardOf(page, 2), await cardOf(page, 3)];
+  const xs = [one.x, two.x, away.x];
+  const ys = [one.y, two.y, away.y];
+  await page.mouse.move(Math.max(...xs) + 12, Math.max(...ys) + 12);
+  await page.mouse.down();
+  await page.mouse.move(Math.min(...xs) - 12, Math.min(...ys) - 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(side(page).getByRole('heading', { name: '3 quân đoàn', exact: true })).toBeVisible();
+  // Corps in two provinces can neither merge nor split.
+  await expect(button(page, 'Gộp')).toBeDisabled();
+  await expect(button(page, 'Tách đôi')).toBeDisabled();
+  await button(page, 'Phòng thủ').click();
+  await expect.poll(async () => (await stateOf(page)).corps.map(({ order }) => order?.type)).toEqual(['defend', 'defend', 'defend']);
+
+  await page.keyboard.down(COMMAND);
+  await page.mouse.click(away.x, away.y);
+  await page.keyboard.up(COMMAND);
+  await expect(side(page).getByRole('heading', { name: '2 quân đoàn', exact: true })).toBeVisible();
+  await button(page, 'Tiến công').click();
+  await clickProvince(page, 'c');
+  await expect.poll(async () => (await stateOf(page)).corps.map(({ order }) => order)).toEqual([{ type: 'attack', to: 2 }, { type: 'attack', to: 2 }, { type: 'defend' }]);
+  await button(page, 'Gộp').click();
+  await expect.poll(async () => (await stateOf(page)).corps.map(({ order }) => order)).toEqual([{ type: 'defend' }, { type: 'merge', into: 1 }, { type: 'defend' }]);
+  await button(page, 'Hết lượt').click();
+  await expect(page.getByText('Lượt 2', { exact: true })).toBeVisible();
+  expect((await stateOf(page)).corps.filter(({ faction }) => faction === 0).map(({ id }) => id)).toEqual([1, 3]);
+  await app.close();
+});
+
+test('a group asks once before a war, and says who could not take the order', async () => {
+  const { app, page } = await open();
+  await three(page);
+  await changeState(page, (s) => {
+    s.owner[2] = 1;
+    s.garrison[2] = 0;
+    s.corps[2]!.engaged = true;
+    s.corps[2]!.order = { type: 'attack', to: 3 };
+  });
+  await clickCard(page, 1);
+  await page.keyboard.down(COMMAND);
+  for (const id of [1, 2]) { const { x, y } = await cardOf(page, id); await page.mouse.click(x, y); }
+  await page.keyboard.up(COMMAND);
+  await button(page, 'Tiến công').click();
+  await clickProvince(page, 'd');
+  const question = side(page).getByRole('alertdialog', { name: 'Tuyên chiến' });
+  await question.getByRole('button', { name: 'Tuyên chiến' }).click();
+  await expect(question).toHaveCount(0);
+  const state = await stateOf(page);
+  expect([state.wars.length, state.corps[0]?.order, state.corps[1]?.order]).toEqual([1, { type: 'attack', to: 3 }, { type: 'attack', to: 3 }]);
+  await expect(side(page).getByRole('alert')).toHaveText('1 quân đoàn không nhận được lệnh. Quân đoàn đang giao chiến nên chưa đổi lệnh được.');
   await app.close();
 });
