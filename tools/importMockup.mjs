@@ -77,13 +77,19 @@ const HAND_DRAWN = 5; // rivers drawn by hand at the end of RIV
 const natural = RIV.slice(0, -HAND_DRAWN).map(([shape, width], i) => ({ name: G.riv[i].n ?? '', width, lines: lines(shape.d) }));
 const drawn = RIV.slice(-HAND_DRAWN);
 
+// People per province for the game, not historical figures: 30,000 at the seat of a lord, less by terrain.
+const DELTA = ['Cửu Chân', 'Đại Hoàng', 'Chu Diên', 'Hải Thanh', 'An Biên', 'Quốc Oai', 'Hồng Châu', 'Nam Sách', 'Vũ Ninh', 'Cổ Loa', 'Đằng Châu'];
+const MIDLAND = ['Nông Cống', 'Thọ Xuân', 'Trường Yên', 'Thạch Thành', 'Ba Vì', 'Tam Dương', 'Vũ Nhai', 'Hoan Châu', 'Diễn Châu', 'Phúc Lộc', 'Vân Đồn', 'Hải Đông', 'Đường Lâm'];
+const peopleOf = (p, seat) => (seat ? 30000 : DELTA.includes(p.n) ? 20000 : MIDLAND.includes(p.n) ? 10000 : 5000);
+// The kind of land follows the people of the campaign after the chronicles, for there is one map and two campaigns. A classification for the game.
+const terrainOf = (p) => ({ 5000: 'mountain', 10000: 'hills' })[peopleOf(p, p.s2)] ?? 'plain';
 manifest('maps', 'bac-bo', 'Bắc Bộ và Bắc Trung Bộ');
 json('maps/bac-bo/map.json', {
   unitKm: 0.5545,
   home: [...LL(105, 21.5), ...LL(107.05, 19.75)].map((n) => round(n)),
   bounds: [-500, -150, 1650, 3150],
   zoom: { max: 12, mid: 0.95, near: 3.4 },
-  provinces: G.prov.map((p, i) => ({ id: provinceId[i], name: p.n, modern: p.nay, px: i + 1, x: p.x, y: p.y })),
+  provinces: G.prov.map((p, i) => ({ id: provinceId[i], name: p.n, modern: p.nay, px: i + 1, x: p.x, y: p.y, terrain: terrainOf(p) })),
   links: G.adj.map(([a, b, border]) => ({ a: provinceId[a], b: provinceId[b], border })),
   regions: [
     { id: 'dai-ly', code: 2, name: 'Đại Lý', ...at(103.1, 22.75) },
@@ -116,12 +122,12 @@ json('units/sau-thoi-ky/units.json', {
 });
 /** Buildings whose effect differs from the mockup's. */
 const NOTES = {
-  thanh: '+20% thuế, dân tăng thêm 0,25% mỗi lượt', cho: '+30% thuế', ruong: 'Dân tăng thêm 0,5% mỗi lượt', ren: 'Cho tuyển máy công thành',
+  thanh: '+20% thuế, dân tăng thêm 0,25% mỗi lượt', cho: '+30% thuế, dân tăng thêm 0,15% mỗi lượt', ruong: 'Dân tăng thêm 0,5% mỗi lượt', ren: 'Cho tuyển máy công thành',
   hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển ra quân chính quy, giá tuyển và lương rẻ hơn 25%', ngua: 'Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây',
   thap: '+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh',
 };
 /** The mockup has no place for the wounded. */
-const MEDIC = ['y', 'Quân y', 'Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%'];
+const MEDIC = ['y', 'Quân y', 'Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%; dân tăng thêm 0,1% mỗi lượt'];
 const MEDIC_PATH = 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8v8M8 12h8';
 /** In the mockup the town and its walls are one building. */
 /** The picture the user chose for the wall: a stretch of brickwork with battlements. */
@@ -178,23 +184,26 @@ json('rules/co-ban/balance.json', {
   cultureMix: 0.2,
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
   construction: {
-    thanh: { price: 2000, needs: null, tax: 0.2, growth: 0.0025 },
-    tuong: { price: 1000, needs: 'thanh', tax: 0, growth: 0 },
-    cho: { price: 1200, needs: null, tax: 0.3, growth: 0 },
-    ruong: { price: 800, needs: null, tax: 0, growth: 0.005 },
-    trai: { price: 800, needs: null, tax: 0, growth: 0 },
-    ngua: { price: 1000, needs: null, tax: 0, growth: 0 },
-    ren: { price: 1200, needs: null, tax: 0, growth: 0 },
-    hao: { price: 500, needs: null, tax: 0, growth: 0 },
-    thap: { price: 300, needs: null, tax: 0, growth: 0 },
-    y: { price: 600, needs: null, tax: 0, growth: 0 },
+    thanh: { price: 2000, turns: 4, needs: null, tax: 0.2, growth: 0.0025 },
+    tuong: { price: 1000, turns: 3, needs: 'thanh', tax: 0, growth: 0 },
+    cho: { price: 1200, turns: 2, needs: null, tax: 0.3, growth: 0.0015 },
+    ruong: { price: 800, turns: 2, needs: null, tax: 0, growth: 0.005 },
+    trai: { price: 800, turns: 2, needs: null, tax: 0, growth: 0 },
+    ngua: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0 },
+    ren: { price: 1200, turns: 2, needs: null, tax: 0, growth: 0 },
+    hao: { price: 500, turns: 2, needs: null, tax: 0, growth: 0 },
+    thap: { price: 300, turns: 1, needs: null, tax: 0, growth: 0 },
+    y: { price: 600, turns: 1, needs: null, tax: 0, growth: 0.001 },
   },
   economy: {
-    startMoney: 1500, taxPerThousand: 10, tradePerFriend: 0.05, tradeMax: 0.2, growth: 0.005, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+    startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
     // Engines are no soldiers: the infantry that works them is paid.
     wages: { [regular]: 35, [levy]: 25, [cavalry]: 60, [siege]: 0, [air]: 60 },
     prices: { [regular]: 150, [levy]: 150, [cavalry]: 300, [siege]: 0, [air]: 300 },
   },
+  taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
+  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500 },
+  assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y'],
   buildableOccupied: ['hao', 'thap'],
   maxAllies: 2,
@@ -233,20 +242,25 @@ for (const [id] of BUILDINGS) {
   write(`${SYMBOLS}/buildings/${id}.svg`, image);
 }
 
+// Marks for what goes on in a province, chosen by the user from docs/mockups/ky-hieu/dau-tinh.html: a hammer and a flame, with a white edge.
+const EDGE = '<filter id="h" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><feMorphology in="SourceAlpha" operator="dilate" radius="2.4"/><feGaussianBlur stdDeviation=".5"/><feComponentTransfer result="a"><feFuncA type="linear" slope="3"/></feComponentTransfer><feFlood flood-color="#fff"/><feComposite in2="a" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+const MARKS = {
+  work: '<g transform="rotate(-45 32 32)"><path d="M12 6H46L56 17V24H12Z" fill="#CLOTH"/><path d="M26 24H37V62H26Z" fill="#CLOTH"/></g>',
+  riot: '<path d="M33 1C36 13 53 21 53 41C53 54 44 63 32 63S11 54 11 41C11 31 17 26 20 17C24 20 26 24 26 28C31 21 34 12 33 1Z" fill="#CLOTH"/><path d="M33 34C35 41 42 43 42 50C42 56 38 59 32 59S22 56 22 50C22 45 25 43 27 39C29 41 30 42 30 44C32 41 33 38 33 34Z" fill="#fff"/>',
+};
+for (const [id, art] of Object.entries(MARKS)) write(`${SYMBOLS}/marks/${id}.svg`, svg('0 0 64 64', `${EDGE}<g filter="url(#h)"><g transform="translate(3.2 3.2) scale(.9)">${art}</g></g>`, 256));
+
 // ---------- Campaigns: the same map with two sets of borders ----------
 const factionId = Object.fromEntries(Object.entries(LORD).map(([key, [name]]) => [key, slug(name)]));
-/** Starting buildings, same rule as DEF() in the mockup's 06-rules.js. */
+/** Starting buildings, same rule as DEF() in the mockup's 06-rules.js, but without farms: those have to be built. */
 const startingBuildings = (p, owner, seat) => {
-  if (p.n === 'Hoa Lư') return ['thanh', 'tuong', 'hao', 'trai', 'ren', 'ruong'];
-  if (seat) return ['thanh', 'tuong', 'trai', 'ruong', 'cho', ...(owner === 'dct' ? ['hao'] : [])];
-  return owner === '-' ? [] : ['ruong'];
+  if (p.n === 'Hoa Lư') return ['thanh', 'tuong', 'hao', 'trai', 'ren'];
+  if (seat) return ['thanh', 'tuong', 'trai', 'cho', ...(owner === 'dct' ? ['hao'] : [])];
+  return [];
 };
-// People per province for the game, not historical figures: 30,000 at the seat of a lord, less by terrain.
-const DELTA = ['Cửu Chân', 'Đại Hoàng', 'Chu Diên', 'Hải Thanh', 'An Biên', 'Quốc Oai', 'Hồng Châu', 'Nam Sách', 'Vũ Ninh', 'Cổ Loa', 'Đằng Châu'];
-const MIDLAND = ['Nông Cống', 'Thọ Xuân', 'Trường Yên', 'Thạch Thành', 'Ba Vì', 'Tam Dương', 'Vũ Nhai', 'Hoan Châu', 'Diễn Châu', 'Phúc Lộc', 'Vân Đồn', 'Hải Đông', 'Đường Lâm'];
-const peopleOf = (p, seat) => (seat ? 30000 : DELTA.includes(p.n) ? 20000 : MIDLAND.includes(p.n) ? 10000 : 5000);
 /** Pale colours that no lord uses. */
 const CHIEFTAINS = { name: 'Hào trưởng {province}', colors: ['#cfe3c0', '#e9d3b4', '#c9dcea', '#ecc6c6', '#d9cfe9', '#e6e2a8', '#bfe0d4', '#dccbb9'] };
+const REBELS = { name: 'Nghĩa quân {province}', colors: ['#c98d6b', '#8e9f5a', '#7fa7a0', '#b98aa6', '#8a93c4', '#d08a8a', '#a89a7c', '#c9b45f'] };
 const campaign = (id, name, order, ownerKey, seatKey) => {
   manifest('campaigns', id, name, { order });
   const seatOf = (key) => provinceId[G.prov.findIndex((p) => p[ownerKey] === key && p[seatKey])];
@@ -260,6 +274,7 @@ const campaign = (id, name, order, ownerKey, seatKey) => {
     population: Object.fromEntries(G.prov.map((p, i) => [provinceId[i], peopleOf(p, p[seatKey])])),
     regionColors: { 'dai-ly': '#d9b0ac', 'nam-han': '#d0d09c', 'chiem-thanh': '#efbdb0' },
     chieftains: CHIEFTAINS,
+    rebels: REBELS,
   });
 };
 campaign('loan-12-su-quan-su-chep', 'Loạn 12 sứ quân', 1, 'o2', 's2');

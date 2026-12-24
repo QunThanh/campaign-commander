@@ -1,22 +1,28 @@
 import { useState } from 'react';
-import { buildableAt, buildProblem, isHeld, type Command } from '../../core/commands.ts';
+import { isHeld, type Command } from '../../core/commands.ts';
 import { friendly } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import type { Building } from '../../core/packs/types.ts';
+import { forecast } from '../../core/stability.ts';
 import { corpsAt, holderOf, menOf } from '../../core/state.ts';
+import { buildableAt, buildProblem } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Banner, Icon, PackSymbol } from '../art.tsx';
 import type { Selection } from '../selection.ts';
-import { buildingWords, buildRefusal, changeWords, cultureWords, hiddenWords, mainCultureWords, numberWords, TEXT, totalWords } from '../words.ts';
+import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, mainCultureWords, numberWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
 import { Act, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
 import { RaisePage } from './RaisePage.tsx';
+import { WorkQuestion } from './WorkQuestion.tsx';
 
 interface Props {
   game: Game;
   province: number;
   page: Selection['page'];
+  /** Whether it is asked if the building here should be given up. */
+  isCancelling: boolean;
   isLocked: boolean;
   onCommand: (command: Command) => void;
+  onCancelling: (province: number | null) => void;
   onCorps: (corps: number) => void;
   onFaction: (faction: number) => void;
   onPage: (page: Selection['page']) => void;
@@ -24,7 +30,7 @@ interface Props {
 }
 
 export function ProvincePanel(props: Props) {
-  const { game, province: index, page, isLocked, onCommand, onCorps, onFaction, onPage, onClose } = props;
+  const { game, province: index, page, isCancelling, isLocked, onCommand, onCancelling, onCorps, onFaction, onPage, onClose } = props;
   const { world, state, bundle } = game;
   const { map, campaign, units, balance, style } = bundle;
   const province = map.provinces[index];
@@ -40,6 +46,9 @@ export function ProvincePanel(props: Props) {
   const known = (id: string) => units.buildings.find((building) => building.id === id) ?? [];
   const buildings = built.flatMap(known);
   const buildable = buildableAt(world, state, state.player, index).filter((id) => !built.includes(id));
+  // What others are building is not shown.
+  const work = isHeld(state, index) ? (state.works[index] ?? null) : null;
+  const onCancel = () => { onCancelling(null); onCommand({ type: 'cancelBuild', province: index }); };
   const wall = built.includes(balance.buildings.wall) ? (state.wall[index] ?? 0) : null;
   const cultures = state.cultures[index] ?? {};
   // Occupied land gives its owner nothing and nobody is born there.
@@ -47,7 +56,7 @@ export function ProvincePanel(props: Props) {
   const [income, growth] = holder === owner ? [tax + earned, world.rules.economy.growth(world, state, index)] : [0, 0];
 
   if (page === 'raise' && isMine) return <RaisePage key={index} game={game} province={index} isLocked={isLocked} onCommand={onCommand} onBack={() => onPage(null)} onClose={onClose} />;
-  if (page === 'build' && buildable.length > 0) return <BuildPage {...props} name={province.name} color={onDark(color)} buildings={buildable.flatMap(known)} />;
+  if (page === 'build' && !work && buildable.length > 0) return <BuildPage {...props} name={province.name} color={onDark(color)} buildings={buildable.flatMap(known)} />;
 
   return (
     <Panel place="details" name={TEXT.province.name} about={index}>
@@ -65,7 +74,14 @@ export function ProvincePanel(props: Props) {
             ...(campaign.cultures.length > 0 ? [{ name: TEXT.province.cultures, value: mainCultureWords(bundle, cultures), title: cultureWords(bundle, cultures) }] : []),
           ]}
         />
-        {isMine && <Tiles tiles={[{ name: TEXT.province.income, value: changeWords(income) }, { name: TEXT.province.growth, value: changeWords(growth) }]} />}
+        <Tiles
+          tiles={[
+            ...(isMine ? [{ name: TEXT.province.income, value: changeWords(income) }, { name: TEXT.province.growth, value: changeWords(growth) }] : []),
+            ...(isMine ? [{ name: TEXT.province.stability, value: stabilityWords(state.stability[index] ?? 100) }] : []),
+            { name: TEXT.province.terrain, value: TERRAIN_NAMES[province.terrain] },
+          ]}
+        />
+        {isMine && <Mood game={game} province={index} />}
         {Object.keys(cultures).length > 1 && <p className="muted">{cultureWords(bundle, cultures)}</p>}
         {wall !== null && wall < 100 && isHeld(state, index) && (
           <Act name={state.repairing[index] ? TEXT.province.stopRepair : TEXT.province.repair} icon="round-shield" isOff={isLocked} onClick={() => onCommand({ type: 'toggleRepair', province: index })} />
@@ -76,13 +92,28 @@ export function ProvincePanel(props: Props) {
         </div>
         <div className="row">
           <h3>{TEXT.province.buildings}</h3>
-          <Buildings key={index} buildings={buildings} color={onDark(color)} onAdd={buildable.length > 0 ? () => onPage('build') : null} />
+          <Buildings key={index} buildings={buildings} color={onDark(color)} onAdd={!work && buildable.length > 0 ? () => onPage('build') : null} />
+          {work && !isCancelling && <Act name={TEXT.works.cancel} note={`${workWords(bundle, work)}. ${TEXT.works.cancelNote}`} icon="hammer" isOff={isLocked} onClick={() => (work.left < work.turns ? onCancelling(index) : onCancel())} />}
+          {work && isCancelling && <WorkQuestion game={game} province={index} isLocked={isLocked} onYes={onCancel} onNo={() => onCancelling(null)} />}
         </div>
         {isMine && <Act name={TEXT.province.raise} icon="team-upgrade" kind="main" isOff={isLocked} onClick={() => onPage('raise')} />}
         {!isMine && isHeld(state, index) && <p className="muted">{TEXT.province.noRaise}</p>}
         {!isMine && faction && <Act name={TEXT.province.showCountry(faction.name)} icon="shaking-hands" kind="main" onClick={() => onFaction(owner)} />}
       </div>
     </Panel>
+  );
+}
+
+/** Why the people of an own province are content or not, and where that leads. */
+function Mood({ game: { world, state }, province }: { game: Game; province: number }) {
+  const { change, isRioting } = world.rules.stability;
+  const [steps, next, left] = [stepWords(change(world, state, province)), forecastWords(forecast(world, state, province)), state.assimilation[province]?.left];
+  return (
+    <>
+      {isRioting(world, state, province) && <p className="problem">{TEXT.province.rioting}</p>}
+      {(steps || next) && <p className="muted">{steps} {next}</p>}
+      {left !== undefined && <p className="muted">{TEXT.cultures.going(turnsWords(left))}</p>}
+    </>
   );
 }
 
@@ -116,14 +147,15 @@ function BuildPage({ game, province, name, color, buildings, isLocked, onCommand
       <ul className="lines">
         {buildings.map(({ id, name: building }) => {
           const problem = buildProblem(world, state, state.player, province, id);
-          const price = numberWords(bundle.balance.construction[id]?.price ?? 0);
+          const plan = bundle.balance.construction[id];
+          const price = numberWords(plan?.price ?? 0);
           const [effect, why] = [buildingWords(world, state, province, id), problem && buildRefusal(world, state, id, problem)];
           return (
             <li key={id}>
-              <button type="button" aria-label={TEXT.province.build(building)} aria-description={[TEXT.province.price(price), why ?? effect].join('. ')} disabled={isLocked || problem !== null} onClick={() => onCommand({ type: 'build', province, building: id })}>
+              <button type="button" aria-label={TEXT.province.build(building)} aria-description={[TEXT.province.priceAndTurns(plan?.price ?? 0, plan?.turns ?? 0), why ?? effect].join('. ')} disabled={isLocked || problem !== null} onClick={() => onCommand({ type: 'build', province, building: id })}>
                 <PackSymbol className="medal building" kind="buildings" id={id} cloth={color} field="#ffffff" />
                 <span className="grow">{building}<small>{effect}</small>{why && <small className="problem">{why}</small>}</span>
-                <b className={problem === 'noMoney' ? 'price short' : 'price'}>{price}<Icon name="two-coins" /></b>
+                <b className={problem === 'noMoney' ? 'price short' : 'price'}><span>{price}<small>{TEXT.works.turns(plan?.turns ?? 0)}</small></span><Icon name="two-coins" /></b>
               </button>
             </li>
           );

@@ -7,11 +7,11 @@
     {"id":"ngua","name":"Chuồng ngựa","note":"Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây","showAt":"near"},
     {"id":"ren","name":"Lò rèn","note":"Cho tuyển máy công thành","showAt":"near"},
     {"id":"ruong","name":"Ruộng lúa","note":"Dân tăng thêm 0,5% mỗi lượt","showAt":"near"},
-    {"id":"cho","name":"Chợ","note":"+30% thuế","showAt":"near"},
+    {"id":"cho","name":"Chợ","note":"+30% thuế, dân tăng thêm 0,15% mỗi lượt","showAt":"near"},
     {"id":"thap","name":"Tháp canh","note":"+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh","showAt":"near"},
     {"id":"bay","name":"Sân bay","note":"Đóng phi đội, từ thời thuốc súng","showAt":"near"},
     {"id":"phao","name":"Pháo phòng không","note":"Bắn máy bay, khí cầu địch vào tỉnh","showAt":"near"},
-    {"id":"y","name":"Quân y","note":"Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%","showAt":"near"}
+    {"id":"y","name":"Quân y","note":"Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%; dân tăng thêm 0,1% mỗi lượt","showAt":"near"}
   ],
   "retired": ["kho","ben"]
 }

@@ -78,6 +78,50 @@ test('a page of a province closes with Escape, once the work is done, and when t
   expect(select(open, { type: 'stateChanged', state: s })).toEqual(some({ province: 0 }));
 });
 
+describe('the page of the own country', () => {
+  const opened = () => {
+    const country = select(select(NOTHING_SELECTED, { type: 'openFaction', faction: 0 }), { type: 'country', page: 'build' });
+    return select(country, { type: 'building', building: 'market' });
+  };
+
+  test('Escape goes from a building to the list, to the country, and out', () => {
+    const steps = [opened()];
+    for (let i = 0; i < 3; i++) steps.push(select(steps.at(-1)!, { type: 'escape' }));
+    expect(steps).toEqual([some({ faction: 0, country: 'build', building: 'market' }), some({ faction: 0, country: 'build' }), some({ faction: 0 }), NOTHING_SELECTED]);
+  });
+
+  test('stays open while orders are given and turns go by', () => {
+    const { s } = game();
+    expect(select(opened(), { type: 'done' })).toEqual(opened());
+    const page = opened();
+    expect(select(page, { type: 'stateChanged', state: s })).toBe(page);
+  });
+
+  test('closes when another country is opened, or this one is closed or lost', () => {
+    const { s } = game();
+    expect(select(opened(), { type: 'openFaction', faction: 1 })).toEqual(some({ faction: 1 }));
+    expect(select(opened(), { type: 'closeFaction' })).toEqual(NOTHING_SELECTED);
+    expect(select(opened(), { type: 'country', page: 'tax' })).toEqual(some({ faction: 0, country: 'tax' }));
+    s.factions[0]!.alive = false;
+    expect(select(opened(), { type: 'stateChanged', state: s })).toEqual(NOTHING_SELECTED);
+  });
+});
+
+test('the page for filling up a corps closes when it is done, dead, fighting or no longer at home', () => {
+  const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, wars: ['me-other'] });
+  const mine = g.corps('me', 'a', 1000);
+  const open = select(some({ province: 0, corps: [mine.id] }), { type: 'page', page: 'reinforce' });
+  expect(open.page).toBe('reinforce');
+  const pageAfter = (change: () => void) => { change(); return select(open, { type: 'stateChanged', state: g.s }).page; };
+  expect(select(open, { type: 'stateChanged', state: g.s })).toBe(open);
+  expect([select(open, { type: 'done' }), select(open, { type: 'escape' })]).toEqual(Array(2).fill(some({ province: 0, corps: [mine.id] })));
+  expect(pageAfter(() => { mine.engaged = true; })).toBeNull();
+  mine.engaged = false;
+  expect(pageAfter(() => { g.s.occupier[0] = 2; })).toBeNull();
+  g.s.occupier[0] = 0;
+  expect(pageAfter(() => { g.s.corps = []; })).toBeNull();
+});
+
 test('a corps in a fight keeps its panel but not its unfinished order', () => {
   const { s, corps } = game();
   const mine = corps('me', 'a', 1000, { engaged: true });
@@ -166,4 +210,30 @@ test('disbanding is asked about one own corps, and forgotten with it', () => {
   g.s.corps = [];
   expect(select(asked, { type: 'stateChanged', state: g.s })).toEqual(some({ province: 0 }));
   expect(select(some({ corps: [1, 2] }), { type: 'askDisband' })).toEqual(some({ corps: [1, 2] }));
+});
+
+test('leaving an alliance is asked about until something else is opened or the alliance is over', () => {
+  const { s } = game();
+  s.alliances = [{ sides: [0, 1], until: 30 }];
+  const asked = select(some({ faction: 1 }), { type: 'askLeave', faction: 1 });
+  expect(asked).toEqual(some({ faction: 1, leaving: 1 }));
+  expect(select(asked, { type: 'stateChanged', state: s })).toBe(asked);
+  expect(select(asked, { type: 'escape' })).toEqual(some({ faction: 1 }));
+  for (const event of [{ type: 'askLeave', faction: null }, { type: 'openFaction', faction: 0 }, { type: 'closeFaction' }, { type: 'picked', province: 0, corps: null }, { type: 'done' }] as const) expect(select(asked, event).leaving).toBeNull();
+  s.alliances = [];
+  expect(select(asked, { type: 'stateChanged', state: s })).toEqual(some({ faction: 1 }));
+});
+
+test('giving up a building is asked about until something else is picked or the work is over', () => {
+  const { s } = game();
+  s.works[0] = { building: 'market', left: 1, turns: 2, paid: 100 };
+  const asked = select(some({ province: 0 }), { type: 'askCancel', province: 0 });
+  expect(asked).toEqual(some({ province: 0, cancelling: 0 }));
+  expect(select(asked, { type: 'stateChanged', state: s })).toBe(asked);
+  expect(select(asked, { type: 'escape' })).toEqual(some({ province: 0 }));
+  for (const event of [{ type: 'askCancel', province: null }, { type: 'openFaction', faction: 0 }, { type: 'page', page: 'raise' }, { type: 'picked', province: 0, corps: null }, { type: 'done' }] as const) expect(select(asked, event).cancelling).toBeNull();
+  const inCountry = some({ faction: 0, country: 'build', building: 'market', cancelling: 0 });
+  for (const event of [{ type: 'building', building: null }, { type: 'country', page: null }, { type: 'closeFaction' }] as const) expect(select(inCountry, event).cancelling).toBeNull();
+  s.works[0] = null;
+  expect(select(asked, { type: 'stateChanged', state: s }).cancelling).toBeNull();
 });

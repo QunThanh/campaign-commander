@@ -4,7 +4,7 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { breakQuestion, buildingWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { TERRAIN_NAMES, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
 import { testGame } from '../helpers/world.ts';
 
 test('difficulties are described by the strength in the rules', () => {
@@ -12,6 +12,47 @@ test('difficulties are described by the strength in the rules', () => {
   expect([0.9, 1, 1.15, 1.25, 1.31].map(difficultyNote)).toEqual([
     'Nước máy yếu hơn 10%', 'Nước máy đánh ngang sức', 'Nước máy mạnh hơn 15%', 'Nước máy mạnh hơn 25%', 'Nước máy mạnh hơn 31%',
   ]);
+});
+
+test('the page of the country is told in short words', () => {
+  expect([standingWords({ place: 3, of: 13 }), turnsWords(2), buildAllWords({ provinces: [4, 5, 6], cost: 3600 })]).toEqual(['Hạng 3/13', 'còn 2 lượt', 'Xây ở tất cả: 3 tỉnh, 3.600 tiền']);
+});
+
+test('the mood of a province: how content it is, why, and for how long', () => {
+  // Never told to be better or worse than what it does: riots begin at 50, and at 0 it is over.
+  expect([100, 50.01, 50, 49.5, 0.2, 0].map(stabilityWords)).toEqual(['100%', '51%', '50%', '50%', '1%', '0%']);
+  expect(stepWords({ tax: 2, guard: 4, foreign: -1.74, assimilation: -1 })).toBe('Mỗi lượt: thuế +2, quân đóng giữ +4, dân khác văn hóa −1,7, đồng hóa −1.');
+  expect([stepWords({ tax: -5, guard: 0, foreign: 0, assimilation: 0 }), stepWords({ tax: 0, guard: 0, foreign: 0, assimilation: 0 })]).toEqual(['Mỗi lượt: thuế −5.', '']);
+  expect([forecastWords({ riot: 12, secession: 40 }), forecastWords({ riot: null, secession: 8 }), forecastWords({ riot: null, secession: null })]).toEqual([
+    'Còn khoảng 12 lượt nữa thì bạo loạn.', 'Còn khoảng 8 lượt nữa thì ly khai.', null,
+  ]);
+});
+
+test('what a level of taxes does, and what assimilating everywhere costs', () => {
+  const { w, s } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  const books = booksOf(w, s, 0);
+  expect(taxNotes(w, books, 'high', 12)).toEqual(['+100 mỗi lượt sau khi trả lương', 'Ổn định −2 mỗi lượt', '12 tỉnh sẽ mất dần ổn định']);
+  expect(taxNotes(w, books, 'normal', 0)).toHaveLength(2);
+  expect(assimilateAllWords(w.bundle, { provinces: [1, 2], cost: 1050 })).toBe('Đồng hóa tỉnh trên 20%: 2 tỉnh, 1.050/lượt');
+});
+
+test('what is being built, and what cancelling it brings back', () => {
+  const { w } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  const work = { building: 'market', left: 1, turns: 2, paid: 1200 };
+  expect(workWords(w.bundle, work)).toBe('Đang xây market, còn 1 lượt');
+  expect(cancelQuestion(w.bundle, 0, work)).toBe('Hủy xây market ở A? Đã xây 1/2 lượt nên chỉ nhận lại 600 trong 1.200 tiền.');
+});
+
+test('why no more men can join a corps, and what they do to its rank', () => {
+  expect([joinLimitWords({ men: 2000, limit: 'room' }), joinLimitWords({ men: 1000, limit: 'people' }), joinLimitWords({ men: 0, limit: 'money' })]).toEqual([
+    'Tối đa 2.000 lính: khi đó quân đoàn đủ như lúc mới lập.', 'Tối đa 1.000 lính: tỉnh không còn ai để tuyển.', 'Chưa đủ tiền để tuyển thêm.',
+  ]);
+  const { w, corps } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  const with_ = (wins: number) => corps('me', 'a', 1000, { wins });
+  expect(rankAfterWords(w, with_(10), with_(7.5))).toEqual({ text: 'Tụt từ Tá xuống Úy, kinh nghiệm còn 7,5.', isDrop: true });
+  expect(rankAfterWords(w, with_(2.5), with_(1))).toEqual({ text: 'Mất cấp Sĩ, kinh nghiệm còn 1.', isDrop: true });
+  expect(rankAfterWords(w, with_(6), with_(5.5))).toEqual({ text: 'Vẫn giữ cấp Úy, kinh nghiệm còn 5,5.', isDrop: false });
+  expect(rankAfterWords(w, with_(0), with_(0))).toBeNull();
 });
 
 test('every reason why a saved game does not open has its own sentence', () => {
@@ -84,6 +125,7 @@ const MINE: [TurnEvent, string][] = [
   [{ type: 'deserted', faction: 0, men: 1200 }, 'Không đủ tiền trả lương: 1.200 quân đã bỏ đi.'],
   [{ type: 'destroyed', corps: 99, faction: 0, province: 1 }, 'Một quân đoàn của bạn ở NEXT đã tan rã.'],
   [{ type: 'wallRepaired', province: 0 }, 'Tường HOME đã sửa xong.'],
+  [{ type: 'built', province: 0, building: 'market', by: 0 }, 'Đã xây xong market ở HOME.'],
   [{ type: 'orderCancelled', corps: 1, faction: 0, province: 1 }, 'Quân đoàn 1 phải bỏ lệnh ở NEXT.'],
   [{ type: 'warDeclared', by: 0, on: 1, just: true }, 'Bạn tuyên chiến với enemy.'],
   [{ type: 'warDeclared', by: 1, on: 0, just: false }, 'enemy tuyên chiến với bạn mà không có lý do chính đáng.'],
@@ -101,6 +143,13 @@ const MINE: [TurnEvent, string][] = [
   [{ type: 'peace', winner: 0, loser: 1, provinces: [], men: 0, money: 300 }, 'Bạn thắng enemy và ký hòa bình, nhận 300 tiền.'],
   [{ type: 'peace', winner: 1, loser: 0, provinces: [], men: 0, money: 0 }, 'enemy thắng bạn và ký hòa bình, không đòi gì.'],
   [{ type: 'eliminated', faction: 1 }, 'enemy đã mất nước.'],
+  [{ type: 'seceded', province: 1, faction: 2, from: [0], provinces: [1] }, 'NEXT tách khỏi bạn, lập third.'],
+  [{ type: 'seceded', province: 1, faction: 2, from: [0, 1], provinces: [1, 3] }, 'NEXT và 1 tỉnh khác tách khỏi bạn và enemy, lập third.'],
+  [{ type: 'assimilated', province: 0 }, 'Đã đồng hóa xong HOME.'],
+  [{ type: 'riot', province: 0 }, 'Bạo loạn ở HOME: tỉnh ngừng nộp thuế và không tuyển quân được.'],
+  [{ type: 'calmed', province: 0 }, 'HOME đã hết bạo loạn.'],
+  [{ type: 'unrest', provinces: [0, 1], to: 'riot' }, '2 tỉnh sắp bạo loạn trong 5 lượt tới: HOME, NEXT.'],
+  [{ type: 'unrest', provinces: [0], to: 'secession' }, '1 tỉnh sắp ly khai trong 5 lượt tới: HOME.'],
   [{ type: 'gameOver', outcome: 'won' }, 'Bạn đã thống nhất đất nước.'],
 ];
 
@@ -119,12 +168,12 @@ test('what others do among themselves stays unknown, news about countries travel
     { type: 'bombarded', province: 3, by: 1, factions: [1, 2], damage: 5, wall: 50 },
     { type: 'captured', province: 3, by: 1, from: 2 }, { type: 'occupied', province: 3, by: 1, from: 2 }, { type: 'liberated', province: 3, owner: 2, by: 2 },
     { type: 'merged', corps: 8, into: 9, faction: 1, province: 1 }, { type: 'attrition', corps: 8, faction: 1, province: 1, lost: 9, cutOff: true, surrounded: false },
-    { type: 'deserted', faction: 1, men: 500 }, { type: 'destroyed', corps: 8, faction: 1, province: 1 }, { type: 'wallRepaired', province: 1 }, { type: 'orderCancelled', corps: 8, faction: 1, province: 0 },
+    { type: 'assimilated', province: 1 }, { type: 'riot', province: 1 }, { type: 'calmed', province: 1 }, { type: 'deserted', faction: 1, men: 500 }, { type: 'destroyed', corps: 8, faction: 1, province: 1 }, { type: 'wallRepaired', province: 1 }, { type: 'built', province: 1, building: 'market', by: 1 }, { type: 'orderCancelled', corps: 8, faction: 1, province: 0 },
     { type: 'effortEnded', by: 1, on: 2, kind: 'improve' }, { type: 'allied', by: 1, with: 2, accepted: false }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true },
   ];
   expect(hidden.map((event) => eventWords(game, event))).toEqual(hidden.map(() => null));
   const news: TurnEvent[] = [
-    { type: 'warDeclared', by: 1, on: 2, just: true }, { type: 'allied', by: 1, with: 2, accepted: true }, { type: 'allianceEnded', sides: [1, 2], by: 1 }, { type: 'ceasefire', sides: [1, 2] },
+    { type: 'seceded', province: 2, faction: 2, from: [1], provinces: [2] }, { type: 'warDeclared', by: 1, on: 2, just: true }, { type: 'allied', by: 1, with: 2, accepted: true }, { type: 'allianceEnded', sides: [1, 2], by: 1 }, { type: 'ceasefire', sides: [1, 2] },
     { type: 'peace', winner: 1, loser: 2, provinces: [3], men: 0, money: 0 }, { type: 'eliminated', faction: 2 }, { type: 'chieftainJoined', faction: 2, by: 1, provinces: [3], men: 0 },
   ];
   expect(news.map((event) => eventWords(game, event))).not.toContain(null);
@@ -195,7 +244,7 @@ test('what a building or a corps still needs is named', () => {
   w.bundle.units.buildings = w.bundle.units.buildings.map((one) => ({ ...one, name: { city: 'Thành', stable: 'Chuồng ngựa' }[one.id] ?? one.id }));
   expect(buildRefusal(w, s, 'wall', 'needsBuilding')).toBe('Cần có Thành trước.');
   expect(buildRefusal(w, s, 'wall', 'noMoney')).toBe('Còn thiếu 900 tiền.');
-  expect(buildRefusal(w, s, 'wall', 'oncePerTurn')).toBe('Mỗi lượt chỉ dựng được một công trình.');
+  expect(buildRefusal(w, s, 'wall', 'busyBuilding')).toBe('Tỉnh đang xây một công trình khác.');
   expect(raiseRefusal(w, s, p('a'), 'cavalry', 1000, 'needsBuilding')).toBe('Cần có Chuồng ngựa trước.');
   expect(raiseRefusal(w, s, p('a'), 'infantry', 1000, 'noMoney')).toBe('Còn thiếu 50 tiền.');
   expect(raiseRefusal(w, s, p('a'), 'siege', 499, 'tooFewPeople')).toBe('Cần ít nhất 500 lính cho một máy.');
@@ -206,7 +255,9 @@ test('the treasury is told with what the next turn brings, item by item', () => 
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, people: { a: 50_000 }, buildings: { a: ['market'] }, money: { me: 2340 } });
   g.corps('me', 'a', 4000);
   const books = booksOf(g.w, g.s, 0);
-  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, trade: 0, wages: 140, change: 510, isShort: false });
+  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, trade: 0, wages: 140, assimilation: 0, change: 510, isShort: false, isPaused: false });
+  expect(moneyWords({ ...books, assimilation: 25, change: 485 })).toMatchObject({ value: '2.340 (+485)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140'], ['Đồng hóa', '−25']] });
+  expect(moneyWords({ ...books, isPaused: true }).warning).toBe('Lượt tới không đủ tiền nên đồng hóa tạm dừng.');
   expect(moneyWords(books)).toEqual({
     value: '2.340 (+510)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140']], warning: null,
   });
@@ -224,7 +275,11 @@ test('disbanding tells who goes where, and which of the places are lost', () => 
 });
 
 test('raising a corps tells its wages, and warns when the next turn cannot pay them', () => {
-  const books = { tax: 300, buildings: 0, trade: 0, money: 100, wages: 50, change: 250, isShort: false };
+  const books = { tax: 300, buildings: 0, trade: 0, money: 100, wages: 50, assimilation: 0, change: 250, isShort: false, isPaused: false };
   expect(upkeepWords(books, { ...books, wages: 383, change: -83 })).toEqual({ text: 'Thêm 333 lương mỗi lượt.', warning: null });
   expect(upkeepWords(books, { ...books, money: 0, wages: 1383, change: -1083, isShort: true })).toEqual({ text: 'Thêm 1.333 lương mỗi lượt.', warning: 'Lượt tới thiếu 1.083 tiền trả lương, quân sẽ đào ngũ.' });
+});
+
+test('the names of the terrain are those of the rules', () => {
+  expect(TERRAIN_NAMES).toEqual({ plain: 'Đồng bằng', hills: 'Trung du, ven biển', mountain: 'Miền núi' });
 });

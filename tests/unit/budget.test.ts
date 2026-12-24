@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { affordable, bestBuilding, purses } from '../../packs/rules/co-ban/lib/budget.ts';
-import { buildProblem } from '../../src/core/commands.ts';
+import { affordable, buildingPlans, purses, RESERVE_TURNS } from '../../packs/rules/co-ban/lib/budget.ts';
 import { wagesOf } from '../../src/core/economy.ts';
 import { totalOf } from '../../src/core/rules.ts';
 import { menOf, type GameState } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
+import { buildProblem } from '../../src/core/works.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /** The computer plays and everything can be built. */
@@ -38,6 +38,11 @@ describe('what a lord can pay for', () => {
     expect(most(game)).toBe(0);
   });
 
+  test('no more than there is room for', () => {
+    const game = lord(1_000_000);
+    expect(affordable(game.w, game.s, purseOf(game), game.p('b'), 'infantry', 0.5, 700)).toBe(700);
+  });
+
   test('two turns of wages are left over, those of the new men included', () => {
     // 1,000 men: 150 now and 50 for two turns.
     expect(most(lord(200))).toBe(1000);
@@ -49,21 +54,49 @@ describe('what a lord can pay for', () => {
 
 describe('what a lord builds', () => {
   const board = (more: Partial<Setup> = {}) => play({ links: 'me-far far-b b-c c-d', factions: { me: 'me far', lord: 'b c d' }, people: { b: 10_000, c: 30_000, d: 20_000 }, ...more });
-  const best = (game: TestGame) => {
-    const plan = bestBuilding(game.w, game.s, game.f('lord'), purseOf(game));
-    if (plan) expect(buildProblem(game.w, game.s, game.f('lord'), plan.province, plan.building)).toBeNull();
-    return plan && [game.w.bundle.map.provinces[plan.province]?.id, plan.building];
+  /** Everything it would start now, all of it possible and paid for, in provinces that have nothing else to do. */
+  const plansOf = (game: TestGame) => {
+    const [lord, purse] = [game.f('lord'), purseOf(game)];
+    const plans = buildingPlans(game.w, game.s, lord, purse);
+    for (const { province, building } of plans) expect(buildProblem(game.w, game.s, lord, province, building)).toBeNull();
+    const cost = plans.reduce((sum, { building }) => sum + (game.w.bundle.balance.construction[building]?.price ?? Infinity), 0);
+    if (plans.length > 0) expect(cost).toBeLessThanOrEqual(purse.money - purse.wages * RESERVE_TURNS);
+    expect(new Set(plans.map(({ province }) => province)).size).toBe(plans.length);
+    return plans.map(({ province, building }) => [game.w.bundle.map.provinces[province]?.id, building]);
   };
+  const best = (game: TestGame) => plansOf(game)[0] ?? null;
   const walled = { wars: ['me-lord'], buildings: { me: ['wall'], b: ['barracks'] } };
 
-  test('a camp first, where most people live', () => {
+  test('a camp first, where most people live, and only one', () => {
     expect(best(board())).toEqual(['c', 'barracks']);
+    expect(plansOf(board()).filter(([, building]) => building === 'barracks')).toHaveLength(1);
+    const game = board();
+    game.s.works[game.p('b')] = { building: 'barracks', left: 1, turns: 2, paid: 800 };
+    expect(plansOf(game).some(([, building]) => building === 'barracks')).toBe(false);
+  });
+
+  test('something in every province that has nothing to do, as far as the money goes', () => {
+    const game = board({ buildings: { b: ['barracks'] } });
+    expect(plansOf(game)).toEqual([['c', 'farm'], ['d', 'farm'], ['b', 'farm']]);
+    game.s.factions[1]!.money = 1700;
+    expect(plansOf(game)).toEqual([['c', 'farm'], ['d', 'farm']]);
+    game.corps('lord', 'c', 2000);
+    // 140 of 1,700 are kept for wages: what is left pays for no second farm, but for something cheaper.
+    expect(plansOf(game)).toEqual([['c', 'farm'], ['b', 'medic']]);
+    game.s.works[game.p('c')] = { building: 'moat', left: 1, turns: 2, paid: 500 };
+    expect(plansOf(game)).toEqual([['d', 'farm'], ['b', 'medic']]);
   });
 
   test('a forge when an enemy has walls, and it saves for it', () => {
     expect(best(board(walled))).toEqual(['c', 'forge']);
     expect(best(board({ ...walled, money: { lord: 1199 } }))).toBeNull();
     expect(best(board({ ...walled, buildings: { me: ['wall'], b: ['barracks', 'forge'] }, money: { lord: 1199 } }))).not.toBeNull();
+    // Nothing that comes after the forge is started while it saves, though the camp before it is.
+    expect(plansOf(board({ ...walled, buildings: { me: ['wall'] }, money: { lord: 1900 } }))).toEqual([['c', 'barracks']]);
+    const building = board({ ...walled, money: { lord: 1199 } });
+    building.s.works[building.p('d')] = { building: 'forge', left: 1, turns: 2, paid: 1200 };
+    expect(plansOf(building)).not.toEqual([]);
+    expect(plansOf(building).some(([, id]) => id === 'forge')).toBe(false);
   });
 
   test('does not save for a forge nobody lets it build', () => {
@@ -128,7 +161,7 @@ describe('a turn of the computer', () => {
   test('at peace it builds first and only raises corps in odd turns', () => {
     const game = play({ links: 'me-b b-c', factions: { me: 'me', lord: 'b c' }, people: { b: 100_000 }, money: { lord: 1000 } });
     const odd = runTurn(game.w, game.s).state;
-    expect(odd.buildings[game.p('b')]).toEqual(['barracks']);
+    expect(odd.works[game.p('b')]?.building).toBe('barracks');
     const even = { ...structuredClone(game.s), turn: 2 };
     even.factions[1]!.money = 1_000_000;
     expect(runTurn(game.w, even).state.corps).toEqual([]);
@@ -140,7 +173,7 @@ describe('a turn of the computer', () => {
     for (const turn of [1, 2]) {
       const { state } = runTurn(game.w, { ...structuredClone(game.s), turn });
       expect(state.corps).toHaveLength(1);
-      expect(state.buildings.flat()).toEqual([]);
+      expect(state.works.filter(Boolean)).toEqual([]);
     }
   });
 
@@ -165,7 +198,7 @@ describe('a turn of the computer', () => {
     const game = play({ links: 'me-b', factions: { me: 'me', chief: 'b' }, chieftains: ['chief'] });
     game.s.factions[1]!.money = 1_000_000;
     game.w.rules.ai.build(game.w, game.s, [0, 1]);
-    expect(game.s.buildings.flat()).toEqual([]);
+    expect(game.s.works.filter(Boolean)).toEqual([]);
   });
 
   test('a country that has lost everything it earns with only pays its wages', () => {
@@ -191,6 +224,19 @@ describe('the price of thinking', () => {
     Object.defineProperty(game.s, field, { configurable: true, enumerable: true, writable: true, value: list });
     return count;
   };
+
+  test('planning buildings goes through the map no more often for a large country', () => {
+    const counts = [3, 30].map((size) => {
+      const land = Array.from({ length: size }, (_, i) => `p${i}`);
+      const game = play({ links: `me-p0 ${land.slice(1).map((id, i) => `p${i}-${id}`).join(' ')}`, factions: { me: 'me', lord: land.join(' ') } });
+      const purse = purses(game.w, game.s)[1]!;
+      let found = 0;
+      const count = reads(game, 'corps', () => { found = buildingPlans(game.w, game.s, 1, purse).length; });
+      expect(found).toBe(size);
+      return count;
+    });
+    expect(counts[1]).toBe(counts[0]);
+  });
 
   test('looking for the most men there is money for does not go through all corps', () => {
     const game = play({ links: 'me-b', factions: { me: 'me', lord: 'b' }, people: { b: 40_000 }, money: { lord: 3000 } });

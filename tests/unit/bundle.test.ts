@@ -83,6 +83,8 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['chieftain name without the province', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: 'Hào trưởng', colors: ['#ccddee'] }))],
   ['chieftain name with the province twice', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: '{province} {province}', colors: ['#ccddee'] }))],
   ['no chieftain colours', 'campaign.json', 'chieftains.colors', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: 'Hào trưởng {province}', colors: [] }))],
+  ['rebel name without the province', 'campaign.json', 'rebels.name', (f) => editJson(f, CAMPAIGN, (c) => (c.rebels = { name: 'Nghĩa quân', colors: ['#ccddee'] }))],
+  ['no rebel colours', 'campaign.json', 'rebels.colors', (f) => editJson(f, CAMPAIGN, (c) => (c.rebels = { name: 'Nghĩa quân {province}', colors: [] }))],
   ['missing number', 'balance.json', 'supply.totalMax', (f) => editJson(f, BALANCE, (b) => delete b.supply.totalMax)],
   ['mistyped number', 'balance.json', 'difficulty.hard.garrison', (f) => editJson(f, BALANCE, (b) => (b.difficulty.hard.garrison = '1500'))],
   ['negative number', 'balance.json', 'combat.militia', (f) => editJson(f, BALANCE, (b) => (b.combat.militia = -1))],
@@ -108,9 +110,19 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['a class without a wage', 'balance.json', 'economy.wages', (f) => editJson(f, BALANCE, (b) => (b.economy.wages = {}))],
   ['the price of an unknown class', 'balance.json', 'economy.prices.voi', (f) => editJson(f, BALANCE, (b) => (b.economy.prices.voi = 1))],
   ['a price that is not a whole number', 'balance.json', 'construction.trai.price', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.price = 499.5))],
+  ['assimilation in no time', 'balance.json', 'assimilation.turns', (f) => editJson(f, BALANCE, (b) => (b.assimilation.turns = 0))],
+  ['rebel money that is not a whole number', 'balance.json', 'stability.rebelMoney', (f) => editJson(f, BALANCE, (b) => (b.stability.rebelMoney = 0.5))],
+  ['a guard of less than nobody', 'balance.json', 'stability.guardMen', (f) => editJson(f, BALANCE, (b) => (b.stability.guardMen = -1))],
   ['start money that is not a whole number', 'balance.json', 'economy.startMoney', (f) => editJson(f, BALANCE, (b) => (b.economy.startMoney = 0.5))],
   ['a peace that asks for money for nothing', 'balance.json', 'economy.moneyPerPoint', (f) => editJson(f, BALANCE, (b) => (b.economy.moneyPerPoint = 0))],
   ['a peace that asks for men for nothing', 'balance.json', 'peace.menPerPoint', (f) => editJson(f, BALANCE, (b) => (b.peace.menPerPoint = 0))],
+  ['a kind of land nobody knows', 'map.json', 'provinces[0].terrain', (f) => editJson(f, MAP, (m) => (m.provinces[0].terrain = 'swamp'))],
+  ['a building that takes no time', 'balance.json', 'construction.trai.turns', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.turns = 0))],
+  ['a building that takes half a turn more', 'balance.json', 'construction.trai.turns', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.turns = 1.5))],
+  ['a building without a time', 'balance.json', 'construction.trai.turns', (f) => editJson(f, BALANCE, (b) => delete b.construction.trai.turns)],
+  ['no growth for a kind of land', 'balance.json', 'economy.growth.hills', (f) => editJson(f, BALANCE, (b) => delete b.economy.growth.hills)],
+  ['a level of taxes that is missing', 'balance.json', 'taxLevels.high', (f) => editJson(f, BALANCE, (b) => delete b.taxLevels.high)],
+  ['a level of taxes that takes less than nothing', 'balance.json', 'taxLevels.low.rate', (f) => editJson(f, BALANCE, (b) => (b.taxLevels.low.rate = -1))],
   ['no start money', 'balance.json', 'economy.startMoney', (f) => editJson(f, BALANCE, (b) => delete b.economy.startMoney)],
   ['duplicate px', 'map.json', 'provinces[1].px', (f) => editJson(f, MAP, (m) => (m.provinces[1].px = 1))],
   ['duplicate province', 'map.json', 'provinces[1].id', (f) => editJson(f, MAP, (m) => (m.provinces[1].id = 'a'))],
@@ -145,6 +157,12 @@ test('raster codes that nothing declares are warnings', async () => {
   expect(removed.bundle).not.toBeNull();
   expect(removed.issues.map((issue) => [issue.level, issue.path])).toEqual([['warning', 'provinces'], ['warning', 'regions']]);
   expect(removed.issues[0]?.message).toContain('3');
+});
+
+test('land is plain unless the map says otherwise', async () => {
+  const { bundle, issues } = await load(editJson(tinyPacks(), MAP, (m) => (m.provinces[1].terrain = 'mountain')));
+  expect(issues).toEqual([]);
+  expect(bundle?.map.provinces.map(({ terrain }) => terrain)).toEqual(['plain', 'mountain', 'plain', 'plain']);
 });
 
 test('a mistake in a parent pack is reported in the parent file', async () => {
@@ -188,6 +206,13 @@ test('the name for unowned land comes from the campaign, with a neutral default'
   expect((await load(tinyPacks())).bundle?.campaign.unownedName).toBe('Vô chủ');
   const named = await load(editJson(tinyPacks(), CAMPAIGN, (c) => (c.unownedName = 'Bộ lạc')));
   expect(named.bundle?.campaign.unownedName).toBe('Bộ lạc');
+});
+
+test('rebels are optional', async () => {
+  const plain = await load(tinyPacks());
+  expect([plain.bundle?.campaign.rebels, plain.issues]).toEqual([null, []]);
+  const rebels = { name: 'Nghĩa quân {province}', colors: ['#ccddee'] };
+  expect((await load(editJson(tinyPacks(), CAMPAIGN, (c) => (c.rebels = rebels)))).bundle?.campaign.rebels).toEqual(rebels);
 });
 
 test('chieftains are optional', async () => {

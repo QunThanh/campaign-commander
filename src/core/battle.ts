@@ -4,7 +4,7 @@ import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
-import { addUnit, corpsAt, freeNumber, holderOf, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
+import { addUnit, changeHands, corpsAt, freeNumber, holderOf, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 /** Notes for one turn, shared by its steps. */
 export interface Turn {
@@ -23,6 +23,8 @@ export interface Turn {
   fought: Set<number>;
   /** Corps that marched or fell back this turn. */
   moved: Set<number>;
+  /** Countries without enough money this turn to go on assimilating. */
+  paused: Set<number>;
 }
 
 const totalMen = (corps: readonly Corps[]): number => corps.reduce((sum, one) => sum + menOf(one), 0);
@@ -182,7 +184,7 @@ function strongestSide({ w, s }: Turn, attackers: Corps[], province: number): Co
 function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): void {
   const { w, s, events } = t;
   const provinces = s.owner.flatMap((owner, province) => (owner === chieftain + 1 ? [province] : []));
-  for (const province of provinces) s.owner[province] = to + 1;
+  for (const province of provinces) changeHands(s, province, { owner: to + 1 });
   const left = s.corps.filter((corps) => corps.faction === chieftain);
   events.push({ type: 'chieftainJoined', faction: chieftain, by: to, provinces, men: totalMen(left) });
   const host = [...side].sort((a, b) => Number(b.faction === to) - Number(a.faction === to) || menOf(b) - menOf(a) || a.id - b.id)[0];
@@ -193,6 +195,7 @@ function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): 
         host.homes = joinedHomes(host, corps);
         for (const unit of corps.units) addUnit(host, unit, corps.wins);
         host.full += menOf(corps);
+        host.raised += corps.raised;
       }
       removeCorps(s, corps);
       continue;
@@ -209,26 +212,26 @@ function takeProvince(t: Turn, province: number, by: number, side: Corps[]): voi
   const owner = (s.owner[province] ?? 0) - 1;
   s.repairing[province] = false;
   if (owner < 0) {
-    s.owner[province] = by + 1;
+    changeHands(s, province, { owner: by + 1 });
     s.garrison[province] = 0;
     events.push({ type: 'captured', province, by, from: null });
     return;
   }
   if (!hostile(s, by, owner)) {
-    s.occupier[province] = 0;
+    changeHands(s, province, { occupier: 0 });
     events.push({ type: 'liberated', province, owner, by });
     return;
   }
   const taker = principalOf(s, by, owner);
   const faction = s.factions[owner];
   if (faction?.kind !== 'chieftain') {
-    s.occupier[province] = taker + 1;
+    changeHands(s, province, { occupier: taker + 1 });
     events.push({ type: 'occupied', province, by: taker, from: owner });
     return;
   }
   events.push({ type: 'captured', province, by: taker, from: owner });
   if (faction.capital === province) return chieftainJoins(t, owner, taker, side);
-  s.owner[province] = taker + 1;
+  changeHands(s, province, { owner: taker + 1 });
 }
 
 function defendersFlee(t: Turn, province: number, by: number): void {

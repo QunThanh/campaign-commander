@@ -42,8 +42,11 @@ function rasterise(image: CanvasImageSource, width: number, height: number): HTM
   return levels;
 }
 
-/** Reads the picture of a unit or building from the first folder that has it. Buildings may look different in every era. */
-export async function readSymbol(source: PackSource, dirs: readonly string[], era: string, kind: 'buildings' | 'units', id: string): Promise<string | null> {
+/** Pictures of buildings, units, and marks for what goes on in a province. */
+export type SymbolKind = 'buildings' | 'units' | 'marks';
+
+/** Reads a picture from the first folder that has it. Buildings may look different in every era. */
+export async function readSymbol(source: PackSource, dirs: readonly string[], era: string, kind: SymbolKind, id: string): Promise<string | null> {
   const files = kind === 'buildings' ? [`${id}-${era}`, id] : [id];
   for (const path of dirs.flatMap((dir) => files.map((file) => `${dir}/${kind}/${file}.svg`))) {
     const svg = await source.readText(path);
@@ -72,8 +75,8 @@ export class SymbolSet {
     this.fallback = rasterise(placeholder(style.ink), PLACEHOLDER_SIZE, PLACEHOLDER_SIZE);
   }
 
-  /** A square image of at least `size` device pixels where possible, or null while it is still loading. */
-  get(kind: 'buildings' | 'units', id: string, cloth: string, size: number, field = '#ffffff'): CanvasImageSource | null {
+  /** A square image of at least `size` device pixels where possible, or null while it is still loading and for marks the pack does not have. */
+  get(kind: SymbolKind, id: string, cloth: string, size: number, field = '#ffffff'): CanvasImageSource | null {
     const key = `${kind}/${id}/${cloth}/${field}`;
     const levels = this.images.get(key);
     if (levels !== undefined) return levels?.findLast((level) => level.width >= size) ?? levels?.[0] ?? null;
@@ -85,8 +88,9 @@ export class SymbolSet {
     return null;
   }
 
-  private async load(kind: 'buildings' | 'units', id: string, cloth: string, field: string): Promise<HTMLCanvasElement[]> {
+  private async load(kind: SymbolKind, id: string, cloth: string, field: string): Promise<HTMLCanvasElement[]> {
     const svg = await readSymbol(this.source, this.dirs, this.era, kind, id);
+    if (svg === null && kind === 'marks') return [];
     const image = svg === null ? null : await this.decode(tint(svg, cloth, field));
     // An SVG with zero width or height loads but shows nothing.
     if (image && image.naturalWidth > 0 && image.naturalHeight > 0) return rasterise(image, image.naturalWidth, image.naturalHeight);

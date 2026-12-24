@@ -1,8 +1,8 @@
 import { culturesOf } from './cultures.ts';
 import { Checker, type Json } from './packs/checker.ts';
-import { DIFFICULTIES, withNeeds, type Bundle, type PackIssue } from './packs/types.ts';
+import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
 import { pairKey, pairOf } from './relations.ts';
-import { menOf, type Corps, type Effort, type Faction, type GameState, type Order, type Pact, type Stake, type Unit, type War } from './state.ts';
+import { menOf, type Assimilation, type Corps, type Effort, type Faction, type GameState, type Order, type Pact, type Stake, type Unit, type War, type Work } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
@@ -10,6 +10,7 @@ const ORDERS = ['attack', 'move', 'bombard', 'defend', 'merge'] as const;
 const EFFORTS = ['improve', 'provoke'] as const;
 const OUTCOMES = ['won', 'lost'] as const;
 const SHARES_PRECISION = 0.001;
+const MOST_STABLE = 100;
 const WHOLE = Number.MAX_SAFE_INTEGER;
 
 /** `broken`: damaged, or not a saved game. `version`: from another version of the format. `packs`: made with other packs. */
@@ -35,7 +36,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     factions: s.factions.map((one) => ({ ...one, capital: province(one.capital) })),
     provinces: Object.fromEntries(bundle.map.provinces.map(({ id }, i) => [id, {
       owner: power(s.owner[i]), occupier: power(s.occupier[i]), buildings: s.buildings[i] ?? [], wall: s.wall[i] ?? 0,
-      repairing: s.repairing[i] ?? false, garrison: s.garrison[i] ?? 0,
+      repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, garrison: s.garrison[i] ?? 0,
       people: s.people[i] ?? 0, peak: s.peak[i] ?? 0, cultures: s.cultures[i] ?? {},
     }])),
     corps: s.corps.map((one) => ({
@@ -197,30 +198,40 @@ class Reader {
     const faction = this.faction(json.faction, `${path}.faction`);
     const isBarred = engines > 0 && given?.type === 'attack';
     const [order, engaged] = isBarred ? [null, false] : [given, isFighting];
+    // Nobody had lost anything when the game did not count it yet.
+    const full = json.full === undefined ? menOf({ units }) : this.count(json.full, `${path}.full`);
     return {
       id: this.count(json.id, `${path}.id`), faction, number: this.check.integer(json.number, `${path}.number`, 1, WHOLE),
       at: this.province(json.at, `${path}.at`), cameFrom: json.cameFrom === null ? null : this.province(json.cameFrom, `${path}.cameFrom`),
       units, order, engaged, resting: this.flag(json.resting, `${path}.resting`), cutOffTurns: this.count(json.cutOffTurns, `${path}.cutOffTurns`),
       // Games saved before there was experience do not have it.
       wins: json.wins === undefined ? 0 : this.amount(json.wins, `${path}.wins`),
-      engines,
-      // Nobody had lost anything when the game did not count it yet.
-      full: json.full === undefined ? menOf({ units }) : this.count(json.full, `${path}.full`),
+      engines, full,
       lost: json.lost === undefined ? 0 : this.count(json.lost, `${path}.lost`),
+      raised: json.raised === undefined ? Math.max(full, menOf({ units })) : this.count(json.raised, `${path}.raised`),
       homes: this.homes(json.homes, faction, `${path}.homes`),
     };
   };
 
+  /** Games saved before a level had to be kept are free to choose another one. */
+  private taxed(value: unknown, level: TaxLevel, path: string): Faction['taxed'] {
+    if (value === undefined) return { level, turns: this.balance.economy.taxTurns };
+    const json = this.check.record(value, path);
+    return { level: this.check.oneOf(json.level, `${path}.level`, TAX_LEVELS), turns: this.count(json.turns, `${path}.turns`) };
+  }
+
   private readonly country = (value: unknown, path: string): Faction => {
     const json = this.check.record(value, path);
     const kind = this.check.oneOf(json.kind, `${path}.kind`, KINDS);
+    const taxLevel = json.taxLevel === undefined ? 'normal' : this.check.oneOf(json.taxLevel, `${path}.taxLevel`, TAX_LEVELS);
     return {
       id: this.check.id(json.id, `${path}.id`), name: this.check.text(json.name, `${path}.name`), color: this.check.color(json.color, `${path}.color`),
       kind, capital: this.province(json.capital, `${path}.capital`), alive: this.flag(json.alive, `${path}.alive`),
       // Campaigns without cultures leave it empty.
       culture: this.cultures.size === 0 && json.culture === '' ? '' : this.known(json.culture, this.cultures, `${path}.culture`),
       money: this.isBeforeMoney ? (kind === 'major' ? this.balance.economy.startMoney : 0) : this.count(json.money, `${path}.money`),
-      builtTurn: this.isBeforeMoney ? 0 : this.count(json.builtTurn, `${path}.builtTurn`),
+      taxLevel, taxed: this.taxed(json.taxed, taxLevel, `${path}.taxed`),
+      isRebel: json.isRebel === undefined ? false : this.flag(json.isRebel, `${path}.isRebel`),
     };
   };
 
@@ -244,6 +255,32 @@ class Reader {
     return hadWall ? [...list, wall] : list;
   }
 
+  /** What is being built. In games saved when buildings stood at once that is nothing. */
+  private work(value: unknown, path: string): Work | null {
+    if (value === undefined || value === null) return null;
+    const json = this.check.record(value, path);
+    if (typeof json.building === 'string' && this.retired.has(json.building)) return null;
+    const turns = this.check.integer(json.turns, `${path}.turns`, 1, WHOLE);
+    return { building: this.known(json.building, this.buildings, `${path}.building`), turns, left: this.check.integer(json.left, `${path}.left`, 1, turns), paid: this.count(json.paid, `${path}.paid`) };
+  }
+
+  /** Everybody was content in games that did not know riots. */
+  private calm(value: unknown, path: string): number {
+    if (value === undefined) return MOST_STABLE;
+    const stability = this.amount(value, path);
+    if (stability > MOST_STABLE) this.check.error(path, 'more than content');
+    return stability;
+  }
+
+  /** The change of culture a province is going through. Older games did not know it. */
+  private change(value: unknown, path: string): Assimilation | null {
+    if (value === undefined || value === null) return null;
+    const json = this.check.record(value, path);
+    const from = this.check.dictionary(json.from, `${path}.from`, this.amount);
+    for (const culture of Object.keys(from)) this.known(culture, this.cultures, `${path}.from`);
+    return { left: this.check.integer(json.left, `${path}.left`, 1, WHOLE), from };
+  }
+
   /** The people of a province now and the most it has had. Games that did not count it yet take the first day for it. */
   private peopleOf(row: Json, province: string): { people: number; peak: number } {
     const path = `provinces.${province}`;
@@ -254,7 +291,7 @@ class Reader {
     return { people, peak };
   }
 
-  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'repairing' | 'garrison' | 'people' | 'peak' | 'cultures'> {
+  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'garrison' | 'people' | 'peak' | 'cultures'> {
     const json = this.check.record(value, 'provinces');
     for (const id of Object.keys(json)) this.province(id, 'provinces');
     const isNew = (id: string) => json[id] === undefined;
@@ -265,13 +302,13 @@ class Reader {
       return {
         owner: this.power(row.owner, `${path}.owner`), occupier: this.power(row.occupier, `${path}.occupier`),
         buildings: this.standing(row.buildings, `${path}.buildings`),
-        wall: this.amount(row.wall, `${path}.wall`), repairing: this.flag(row.repairing, `${path}.repairing`), garrison: this.count(row.garrison, `${path}.garrison`),
+        wall: this.amount(row.wall, `${path}.wall`), repairing: this.flag(row.repairing, `${path}.repairing`), work: this.work(row.work, `${path}.work`), stability: this.calm(row.stability, `${path}.stability`), assimilation: this.change(row.assimilation, `${path}.assimilation`), garrison: this.count(row.garrison, `${path}.garrison`),
         ...this.peopleOf(row, id), cultures: this.shares(row.cultures, id),
       };
     });
     return {
       owner: rows.map((row) => row.owner), occupier: rows.map((row) => row.occupier), buildings: rows.map((row) => row.buildings),
-      wall: rows.map((row) => row.wall), repairing: rows.map((row) => row.repairing), garrison: rows.map((row) => row.garrison),
+      wall: rows.map((row) => row.wall), repairing: rows.map((row) => row.repairing), works: rows.map((row) => row.work), stability: rows.map((row) => row.stability), assimilation: rows.map((row) => row.assimilation), garrison: rows.map((row) => row.garrison),
       people: rows.map((row) => row.people), peak: rows.map((row) => row.peak), cultures: rows.map((row) => row.cultures),
     };
   }
@@ -285,9 +322,6 @@ class Reader {
     factions.forEach((one, i) => this.factions.set(one.id, i));
     this.capitals = factions.map(({ capital }) => capital);
     const player = this.faction(json.player, 'player');
-    const [chosen] = factions.slice(player, player + 1);
-    // Only the player could build then, and the turn of it stood apart.
-    if (this.isBeforeMoney && chosen) chosen.builtTurn = json.builtTurn === undefined ? 0 : this.count(json.builtTurn, 'builtTurn');
 
     const corps = check.list(json.corps, 'corps', this.corps);
     check.unique(corps, (one) => one.id, (i) => `corps[${i}].id`);

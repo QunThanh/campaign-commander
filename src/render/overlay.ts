@@ -4,11 +4,11 @@ import { lodOf, toScreen, type Lod, type View } from '../core/view.ts';
 import { FONT, placeCards, symbolRadius, type CardBox } from './cards.ts';
 import { Crossings } from './crossings.ts';
 import { drawCard, SELECTED_RING } from './drawCard.ts';
-import { placeLabels, type LabelItem } from './labels.ts';
+import { placeLabels, type LabelItem, type Taken } from './labels.ts';
 import type { Marks } from './mapLayer.ts';
 import { drawMarks, drawOrders, drawWallBar, EdgeLayer } from './orders.ts';
 import { colorOf, sceneOf, type Scene } from './scene.ts';
-import type { SymbolSet } from './symbols.ts';
+import type { SymbolKind, SymbolSet } from './symbols.ts';
 
 const SEA_TEXT = '#3a86ab';
 const MUTED_TEXT = '#4a4740';
@@ -19,6 +19,7 @@ const MARGIN = 120; // CSS pixels around the window that still count as visible
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const CHOSEN_LINE = 3.5; // CSS pixels
+const MARK_SIZES = [15, 32] as const; // smallest and largest, CSS pixels
 const FAR_MARK = 6; // side of the squares that stand for corps on the whole map
 
 /** Everything drawn above the map with the 2D canvas: rivers, mountains, symbols and names. */
@@ -89,13 +90,14 @@ export class Overlay {
     drawOrders(context, view, scene, this.crossings, style);
     this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700), this.crossings);
     const labels = this.geographyLabels(view);
+    const signs: Taken[] = [];
     map.provinces.forEach((province, i) => {
       const [x, y] = toScreen(view, province.x, province.y);
       if (x < -MARGIN || y < -MARGIN || x > view.w + MARGIN || y > view.h + MARGIN) return;
-      this.drawProvince(i, x, y, view.k, lod, labels, scene);
+      this.drawProvince(i, x, y, view.k, lod, labels, signs, scene);
     });
     const fights = lod === 'far' ? [] : drawMarks(context, view, scene, map, style);
-    const taken = [...fights, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
+    const taken = [...fights, ...signs, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
     for (const label of placeLabels(labels, taken)) this.drawText(label);
     const look = { symbols: this.symbols, style, dpr };
     for (const box of this.boxes) drawCard(context, box, box.corps !== null && selected.has(box.corps), look);
@@ -209,7 +211,7 @@ export class Overlay {
     return labels;
   }
 
-  private drawProvince(index: number, x: number, y: number, k: number, lod: Lod, labels: LabelItem[], scene: Scene): void {
+  private drawProvince(index: number, x: number, y: number, k: number, lod: Lod, labels: LabelItem[], signs: Taken[], scene: Scene): void {
     const { context, game } = this;
     const { map, style } = game.bundle;
     const province = map.provinces[index];
@@ -221,7 +223,7 @@ export class Overlay {
     const buildings = game.state.buildings[index] ?? [];
     const main = lod === 'far' ? [] : buildings.filter((id) => this.showAt.get(id) === 'mid');
 
-    main.forEach((id, i) => this.drawImage(id, x + (i - (main.length - 1) / 2) * radius * 2.4, y, radius * 2.2, cloth));
+    main.forEach((id, i) => this.drawImage('buildings', id, x + (i - (main.length - 1) / 2) * radius * 2.4, y, radius * 2.2, cloth));
     if (main.length === 0 && capital !== undefined) {
       context.beginPath();
       context.arc(x, y, lod === 'far' ? 2.5 : 4, 0, 7);
@@ -233,8 +235,17 @@ export class Overlay {
     }
     if (lod === 'far') return;
 
+    // What goes on here stands beside the symbol; without one below the middle, where no card covers it.
+    const marks = [...(scene.works.has(index) ? ['work'] : []), ...(scene.riots.has(index) ? ['riot'] : [])];
+    const markSize = clamp(radius * 1.5, MARK_SIZES[0], MARK_SIZES[1]);
+    const hasSymbol = main.length > 0;
+    const [markX, markY] = hasSymbol ? [x + main.length * radius * 1.2 + markSize / 2, y] : [x - ((marks.length - 1) * markSize) / 2, y + 6 + markSize / 2];
+    const drawn = marks.filter((id, i) => this.drawImage('marks', id, markX + i * markSize, markY, markSize, cloth));
+    drawn.forEach((_, i) => signs.push({ x: markX + i * markSize, y: markY, w: markSize, h: markSize }));
+
     const wall = scene.walls.get(index);
-    const symbolEnd = y + (main.length > 0 ? radius * 1.1 : 0);
+    const marksEnd = drawn.length > 0 ? 6 + markSize : 0;
+    const symbolEnd = y + (hasSymbol ? radius * 1.1 : marksEnd);
     if (wall !== undefined) drawWallBar(context, x, symbolEnd + 3, k, wall, cloth);
     let below = symbolEnd + (wall === undefined ? 10 : 20);
     const addName = (text: string, size: number, priority: number, color: string) => {
@@ -257,12 +268,14 @@ export class Overlay {
     if (lod !== 'near') return;
     const row = buildings.filter((id) => this.showAt.get(id) !== 'mid');
     const size = Math.min(38, k * 4.6);
-    row.forEach((id, i) => this.drawImage(id, x + (i - (row.length - 1) / 2) * (size + 5), below + size / 2, size, cloth));
+    row.forEach((id, i) => this.drawImage('buildings', id, x + (i - (row.length - 1) / 2) * (size + 5), below + size / 2, size, cloth));
   }
 
-  private drawImage(id: string, x: number, y: number, size: number, cloth: string): void {
-    const image = this.symbols.get('buildings', id, cloth, size * this.dpr);
+  /** Tells whether there was an image to draw. */
+  private drawImage(kind: SymbolKind, id: string, x: number, y: number, size: number, cloth: string): boolean {
+    const image = this.symbols.get(kind, id, cloth, size * this.dpr);
     if (image) this.context.drawImage(image, x - size / 2, y - size / 2, size, size);
+    return image !== null;
   }
 
   private widthOf(text: string, size: number, weight: number): number {

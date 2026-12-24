@@ -1,4 +1,4 @@
-import type { Difficulty } from './packs/types.ts';
+import type { Difficulty, TaxLevel } from './packs/types.ts';
 
 export type { Difficulty };
 
@@ -27,9 +27,14 @@ export interface Corps {
   /** Men it had when it was raised or last merged, less those who starved, and how many of them are missing after battles. */
   full: number;
   lost: number;
+  /** The most men it can be filled up to: those it was raised with, whatever it has lost since. */
+  raised: number;
   /** Province -> weight of the men who were called up there. Not a number of men: losses and recovery leave it alone. */
   homes: Record<number, number>;
 }
+/** The map keeps the owner of a province in one byte, and 0 stands for nobody. */
+export const MAX_FACTIONS = 255;
+
 export interface Faction {
   id: string;
   name: string;
@@ -40,9 +45,18 @@ export interface Faction {
   culture: string;
   /** Whole and never below 0. Chieftains have none and need none. */
   money: number;
-  /** The turn it last built something, 0 for never. */
-  builtTurn: number;
+  taxLevel: TaxLevel;
+  /** The level that was last collected and for how many turns on end, counted up to `taxTurns` of the rules: only then may another one follow. */
+  taxed: { level: TaxLevel; turns: number };
+  /** Founded by provinces that broke away. */
+  isRebel: boolean;
 }
+
+/** What is being built in a province: `left` of its `turns` are still to go. `paid` is what it cost, whatever the price is now. */
+export interface Work { building: string; left: number; turns: number; paid: number }
+
+/** The people of a province take on the culture of its owner: `from` are the shares of the others when it began, `left` turns remain. */
+export interface Assimilation { left: number; from: Record<string, number> }
 
 /** Values of one country, fixed when the war began. `killed` is the men it lost in this war. */
 export interface Stake { land: Record<number, number>; capital: number; landPoints: number; men: number; killed: number }
@@ -65,6 +79,11 @@ export interface GameState {
   buildings: string[][];
   wall: number[];
   repairing: boolean[];
+  /** By province: what its holder is building there. */
+  works: (Work | null)[];
+  /** By province, from 0 to 100: how content the people are with their lord. */
+  stability: number[];
+  assimilation: (Assimilation | null)[];
   /** Men holding land nobody owns. */
   garrison: number[];
   /** By province: people living there now, and what share of them belongs to which culture; no shares in a campaign without cultures. */
@@ -108,6 +127,15 @@ export type TurnEvent =
   | { type: 'retreated'; corps: number; faction: number; from: number; to: number }
   | { type: 'destroyed'; corps: number; faction: number; province: number }
   | { type: 'wallRepaired'; province: number }
+  | { type: 'built'; province: number; building: string; by: number }
+  /** The people of a province no longer obey, or obey again. */
+  | { type: 'riot' | 'calmed'; province: number }
+  /** Provinces have left their lords and founded a country; `province` is its capital. */
+  | { type: 'seceded'; province: number; faction: number; from: number[]; provinces: number[] }
+  /** All people of a province are of the culture of its owner now. */
+  | { type: 'assimilated'; province: number }
+  /** What the player has to expect in a few turns if nothing changes. */
+  | { type: 'unrest'; provinces: number[]; to: 'riot' | 'secession' }
   | { type: 'orderCancelled'; corps: number; faction: number; province: number }
   | { type: 'warDeclared'; by: number; on: number; just: boolean }
   /** `by` is null when the alliance has run its time. */
@@ -123,6 +151,19 @@ export type TurnEvent =
 export const menOf = (corps: Pick<Corps, 'units'>): number => corps.units.reduce((sum, unit) => sum + unit.men, 0);
 /** Who controls a province now: the occupier when there is one, else the owner. Same numbering as `owner`. */
 export const holderOf = (s: GameState, province: number): number => s.occupier[province] || (s.owner[province] ?? 0);
+
+/**
+ * The only way land changes its owner or occupier once a game runs (numbers as in `owner`).
+ * Whatever its last holder was doing there is lost, and a new owner starts with content people.
+ */
+export function changeHands(s: GameState, province: number, to: { owner?: number; occupier?: number }): void {
+  const [holder, owner] = [holderOf(s, province), s.owner[province]];
+  if (to.owner !== undefined && to.owner !== s.owner[province]) s.stability[province] = 100;
+  s.owner[province] = to.owner ?? s.owner[province] ?? 0;
+  s.occupier[province] = to.occupier ?? s.occupier[province] ?? 0;
+  if (holderOf(s, province) !== holder) s.works[province] = null;
+  if (holderOf(s, province) !== holder || s.owner[province] !== owner) s.assimilation[province] = null;
+}
 
 export function corpsByProvince(s: GameState): Map<number, Corps[]> {
   const found = new Map<number, Corps[]>();
@@ -230,5 +271,5 @@ export function joinedHomes(...groups: Pick<Corps, 'units' | 'homes'>[]): Record
 
 /** A corps without orders, with the next id and number. It still has to be added with addCorps(). Its men come from where it stands, unless told otherwise. */
 export function newCorps(s: GameState, faction: number, at: number, units: Unit[], engines = 0, homes: Corps['homes'] = { [at]: menOf({ units }) }): Corps {
-  return { id: s.nextCorpsId++, faction, number: freeNumber(s, faction), at, cameFrom: null, units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines, full: menOf({ units }), lost: 0, homes };
+  return { id: s.nextCorpsId++, faction, number: freeNumber(s, faction), at, cameFrom: null, units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines, full: menOf({ units }), lost: 0, raised: menOf({ units }), homes };
 }

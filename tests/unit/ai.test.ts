@@ -1,14 +1,15 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { applyCommand, orderProblem } from '../../src/core/commands.ts';
 import { warBetween } from '../../src/core/diplomacy.ts';
+import { booksOf } from '../../src/core/economy.ts';
 import { declareWar, demandProblem } from '../../src/core/peace.ts';
 import type { World } from '../../src/core/rules.ts';
 import { startGame } from '../../src/core/setup.ts';
-import type { GameState, TurnEvent } from '../../src/core/state.ts';
+import { menOf, type Corps, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
-import { bestDemand } from '../../packs/rules/co-ban/ai.ts';
+import { bestDemand, taxFor } from '../../packs/rules/co-ban/ai.ts';
 import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
-import { testGame, type Setup } from '../helpers/world.ts';
+import { shippedRules, testGame, type Setup } from '../helpers/world.ts';
 
 const play = (setup: Setup) => testGame({ ...setup, thinking: true });
 /** Orders over several seeds, for choices the computer leaves to chance. */
@@ -83,6 +84,29 @@ describe('weak corps of the computer', () => {
     expect(fresh.order).toBeNull();
     tired.at = p('edge');
     expect(overSeeds(s, (copy) => { w.rules.ai.orders(w, copy); return copy.corps[1]?.order?.type; })).toEqual(new Set(['"defend"']));
+  });
+
+  test('are filled up at home before a new one is raised', () => {
+    const after = (id: string, more: Partial<Corps> = {}, setup: Partial<Setup> = {}) => {
+      const game = play({ links: 'cap-edge edge-me me-far', factions: { me: 'me far', enemy: 'cap edge' }, wars: ['me-enemy'], people: { cap: 100_000, edge: 100_000 }, ...setup });
+      const thin = game.corps('enemy', id, 1500, { full: 1500, raised: 5000, ...more });
+      const before = menOf(thin);
+      game.w.rules.ai.recruit(game.w, game.s);
+      return [menOf(thin) - before, game.s.corps.length - 1];
+    };
+    expect(after('edge')[0]).toBe(3500);
+    // Money for 3,500 men and their wages, but not for another corps after them.
+    expect(after('edge', {}, { money: { enemy: 900 } })).toEqual([3500, 0]);
+    expect(after('edge', { engaged: true, order: { type: 'attack', to: 2 } })[0]).toBe(0);
+    expect(after('me')[0]).toBe(0);
+    expect([after('edge', { raised: 1799 })[0], after('edge', { raised: 1800 })[0]]).toEqual([0, 300]);
+  });
+
+  test('of the player are left to the player', () => {
+    const { w, s, corps } = board();
+    const mine = corps('me', 'far', 1500, { raised: 5000 });
+    w.rules.ai.recruit(w, s);
+    expect(menOf(mine)).toBe(1500);
   });
 
   test('engines come up to the walls of an enemy, and never guard the capital', () => {
@@ -213,6 +237,29 @@ describe('diplomacy of the computer', () => {
     expect(asks(9000)).toEqual(new Set(['[]']));
   });
 
+  test('two countries of the computer may end their war as well, and only the weaker one asks', () => {
+    const talks = (own: number, foreign: number) => {
+      const { w, s, corps } = play({ links: 'me-a a-b', factions: { me: 'me', a: 'a', b: 'b' }, money: { me: 0, a: 0, b: 0 } });
+      if (own > 0) corps('a', 'a', own);
+      if (foreign > 0) corps('b', 'b', foreign);
+      declareWar(w, s, 1, 2);
+      // Not before it has been fought for ten turns.
+      s.turn += 9;
+      expect(overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy), 100)).toEqual(new Set(['[]']));
+      s.turn += 1;
+      return overSeeds(s, (copy) => {
+        const events = w.rules.ai.diplomacy(w, copy);
+        expect(events.some(({ type }) => type === 'ceasefire')).toBe(!warBetween(copy, 1, 2));
+        return events;
+      }, 100);
+    };
+    const [made, refused] = [{ type: 'ceasefire', sides: [1, 2] }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true }];
+    expect(talks(1000, 5000)).toEqual(new Set(['[]', JSON.stringify([made]), JSON.stringify([refused])]));
+    expect(talks(5000, 1000)).toEqual(new Set(['[]', JSON.stringify([{ type: 'ceasefire', sides: [2, 1] }]), JSON.stringify([{ type: 'ceasefireOffered', by: 2, to: 1, refused: true }])]));
+    // Two that are equal do not fight for ever either.
+    expect(talks(5000, 5000).size).toBe(3);
+  });
+
   test('a lord next to the player may declare war, but not early, not on two fronts, not in a truce, and never a chieftain', () => {
     const declared = (change: (s: GameState) => void) => {
       const { w, s } = play({ links: 'me-near me-chief near-far', factions: { me: 'me', near: 'near', chief: 'chief', far: 'far' }, chieftains: ['chief'] });
@@ -273,4 +320,68 @@ test('wars against chieftains, who never attack, do not keep the lords away', ()
     s.opinions['0-1'] = -60;
   for (const chief of [2, 3]) declareWar(w, s, 0, chief);
   expect(overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).filter((e) => e.type === 'warDeclared').length)).toEqual(new Set(['0', '1']));
+});
+
+describe('how the computer governs', () => {
+  /** Only taxes and assimilation are decided; nobody fights, builds or raises corps. */
+  const land = (setup: Partial<Setup> = {}) => {
+    const game = testGame({ links: 'me-a a-b b-c c-other', factions: { me: 'me', lord: 'a b c', other: 'other' }, ...setup });
+    game.w.rules = { ...game.w.rules, ai: { ...game.w.rules.ai, govern: shippedRules().ai.govern } };
+    game.w.bundle.campaign.population = {};
+    return game;
+  };
+
+  test.each([[true, 71, 'high'], [true, 70, 'normal'], [true, 55, 'low'], [true, 0, 'low'], [false, 100, 'normal'], [false, 56, 'normal'], [false, 55, 'low']] as const)(
+    'at war: %s, worst province: %i, so taxes are %s', (isAtWar, lowest, level) => { expect(taxFor(isAtWar, lowest)).toBe(level); });
+
+  test('the worst province decides, except occupied ones; the player is left alone', () => {
+    const { w, s, p } = land({ wars: ['lord-other', 'me-other'] });
+    const levels = () => { w.rules.ai.govern(w, s); return s.factions.map(({ taxLevel }) => taxLevel); };
+    expect(levels()).toEqual(['normal', 'high', 'high']);
+    s.stability[p('c')] = 60;
+    expect(levels()).toEqual(['normal', 'normal', 'high']);
+    s.occupier[p('c')] = 3;
+    expect(levels()).toEqual(['normal', 'high', 'high']);
+    s.stability[p('b')] = 20;
+    expect(levels()).toEqual(['normal', 'low', 'high']);
+  });
+
+  test('what a turn takes in and what it does to the people follow the same level', () => {
+    const { w, s, p } = land({ wars: ['lord-other'], money: { lord: 1000 } });
+    s.stability = s.stability.map(() => 90);
+    let state = s;
+    const seen: string[] = [];
+    for (let turn = 0; turn < 12; turn++) {
+      const { taxLevel, money } = state.factions[1]!;
+      seen.push(taxLevel);
+      const [books, before] = [booksOf(w, state, 1), state.stability[p('b')]!];
+      state = runTurn(w, state).state;
+      expect(books.tax).toBeCloseTo(300 * w.bundle.balance.taxLevels[taxLevel].rate);
+      expect(state.factions[1]!.money - money).toBe(books.change);
+      expect(state.stability[p('b')]! - before).toBe(w.bundle.balance.taxLevels[taxLevel].stability);
+    }
+    expect(new Set(seen)).toEqual(new Set(['normal', 'high']));
+  });
+
+  test('it keeps a level for as long as the player has to', () => {
+    const { w, s, p } = land({ wars: ['lord-other'] });
+    let state = runTurn(w, s).state;
+    expect(state.factions[1]!.taxLevel).toBe('high');
+    state = runTurn(w, state).state;
+    state.stability[p('b')] = 52;
+    const seen: string[] = [];
+    for (let turn = 0; turn < 5; turn++) { state = runTurn(w, state).state; seen.push(state.factions[1]!.taxLevel); }
+    expect(seen).toEqual(['high', 'high', 'high', 'low', 'low']);
+  });
+
+  test('foreign provinces are assimilated when two turns of wages and the costs are left', () => {
+    const begun = (money: number) => {
+      const { w, s, corps } = land({ cultures: { b: { other: 1 }, c: { one: 0.8, other: 0.2 }, me: { other: 1 } }, money: { lord: money } });
+      corps('lord', 'a', 10_000);
+      w.rules.ai.govern(w, s);
+      return s.assimilation.flatMap((one, province) => (one ? [w.bundle.map.provinces[province]!.id] : []));
+    };
+    // 350 for the corps every turn, 50 for 10,000 foreign people.
+    expect([begun(749), begun(750)]).toEqual([[], ['b']]);
+  });
 });

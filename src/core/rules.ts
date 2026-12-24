@@ -2,7 +2,7 @@ import type { Graph } from './graph.ts';
 import type { Bundle, Difficulty, PackIssue } from './packs/types.ts';
 import type { Corps, CorpsKind, GameState, TurnEvent, Unit, War } from './state.ts';
 
-export const RULE_FILES = ['combat', 'movement', 'supply', 'vision', 'recruit', 'economy', 'peace', 'relations', 'setup', 'ai'] as const;
+export const RULE_FILES = ['combat', 'movement', 'supply', 'vision', 'recruit', 'economy', 'stability', 'peace', 'relations', 'setup', 'ai'] as const;
 /** "rules/<folder>/combat" -> the default export of that file */
 export type RuleModules = Record<string, unknown>;
 
@@ -77,6 +77,18 @@ export interface Rules {
     growth(w: World, s: GameState, province: number): number;
     /** Share of the men who leave when that share of the wages is missing. */
     desertion(w: World, missing: number): number;
+    /** What it costs this turn to assimilate the foreign people of a province. */
+    assimilationCost(w: World, s: GameState, province: number): number;
+  };
+  stability: {
+    /** What a turn does to the stability of a province, item by item; nothing where it plays no part. */
+    change(w: World, s: GameState, province: number): { tax: number; guard: number; foreign: number; assimilation: number };
+    /** Whether a province pays no taxes and gives no men because of its mood. */
+    isRioting(w: World, s: GameState, province: number): boolean;
+    /** People of other cultures than the owner's, from 0 to 1. */
+    foreignShare(s: GameState, province: number): number;
+    /** Men who take up arms when it breaks away. */
+    rebels(w: World, s: GameState, province: number): number;
   };
   peace: {
     provincePoints(w: World, s: GameState, province: number, isCapital: boolean): number;
@@ -104,6 +116,8 @@ export interface Rules {
     recruit(w: World, s: GameState): void;
     /** Lets those of the given factions that the computer plays spend money on buildings. */
     build(w: World, s: GameState, factions: number[]): void;
+    /** Every country but the player's chooses its taxes and what it assimilates, for the turn to come. */
+    govern(w: World, s: GameState): void;
     /** The most money a country of the computer puts aside, for what it earns in a turn. */
     savings(w: World, s: GameState, faction: number, income: number): number;
   };
@@ -116,11 +130,12 @@ export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & strin
   supply: ['strain'],
   vision: ['sees'],
   recruit: ['available', 'infantry', 'needs', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
-  economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion'],
+  economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion', 'assimilationCost'],
+  stability: ['change', 'isRioting', 'foreignShare', 'rebels'],
   peace: ['provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'ceasefireChance'],
   relations: ['allianceChance'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],
-  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'savings'],
+  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'govern', 'savings'],
 };
 
 /** Picks each rule file from the nearest pack that has it. `dirs` is the pack itself, then the packs it extends. */

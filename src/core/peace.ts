@@ -3,7 +3,7 @@ import { attackable } from './march.ts';
 import { random } from './random.ts';
 import { changeOpinion, judgeWar, pairOf, stopEfforts } from './relations.ts';
 import type { World } from './rules.ts';
-import { addCorps, holderOf, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
+import { addCorps, changeHands, holderOf, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
 
 export interface Demand { provinces: number[]; men: number; money: number }
 export type DemandProblem = 'progress' | 'points' | 'notAdjacent' | 'notTheirs' | 'men' | 'money' | 'badMoney';
@@ -17,16 +17,25 @@ const totalMen = (corps: Corps[]): number => corps.reduce((sum, one) => sum + me
 
 // ---------- Putting the board in order ----------
 
-/** The closest province a corps can live in: its own country's, else an ally's. */
+/** The closest province a corps can live in and walk to: its own country's, else an ally's. */
 function homeFor(w: World, s: GameState, corps: Corps): number | undefined {
   const steps = new Map([[corps.at, 0]]);
   for (const [at, step] of steps) for (const next of w.graph.neighbours[at] ?? []) if (!steps.has(next)) steps.set(next, step + 1);
   const closest = (fits: (holder: number) => boolean) => {
     const distance = (province: number) => steps.get(province) ?? Infinity;
-    const places = s.owner.flatMap((_, province) => (holderOf(s, province) > 0 && fits(holderOf(s, province) - 1) ? [province] : []));
-    return places.sort((a, b) => (distance(a) === distance(b) ? 0 : distance(a) - distance(b)) || w.graph.km(corps.at, a) - w.graph.km(corps.at, b) || a - b)[0];
+    const places = s.owner.flatMap((_, province) => (steps.has(province) && holderOf(s, province) > 0 && fits(holderOf(s, province) - 1) ? [province] : []));
+    return places.sort((a, b) => distance(a) - distance(b) || w.graph.km(corps.at, a) - w.graph.km(corps.at, b) || a - b)[0];
   };
   return closest((holder) => holder === corps.faction) ?? closest((holder) => allied(s, holder, corps.faction));
+}
+
+/** Takes a corps out of whatever it is doing and off land it may not stand on. Returns false when it has nowhere to go and stays. */
+export function sendHome(w: World, s: GameState, corps: Corps): boolean {
+  const home = homeFor(w, s, corps);
+  Object.assign(corps, { order: null, engaged: false, cameFrom: null });
+  if (home === undefined) return false;
+  moveCorps(s, corps, home);
+  return true;
 }
 
 /**
@@ -34,16 +43,13 @@ function homeFor(w: World, s: GameState, corps: Corps): number | undefined {
  * longer stand on, and fights against people who are no longer enemies stop. A corps with nowhere to go stays.
  */
 export function settle(w: World, s: GameState): void {
-  s.occupier = s.occupier.map((holder, province) => {
+  s.occupier.forEach((holder, province) => {
+    if (holder === 0) return;
     const owner = s.owner[province] ?? 0;
-    return holder > 0 && owner > 0 && hostile(s, holder - 1, owner - 1) ? holder : 0;
+    if (owner === 0 || !hostile(s, holder - 1, owner - 1)) changeHands(s, province, { occupier: 0 });
   });
   for (const corps of s.corps) {
-    if (!w.rules.movement.canPass(s, corps.faction, corps.at)) {
-      const home = homeFor(w, s, corps);
-      Object.assign(corps, { order: null, engaged: false, cameFrom: null });
-      if (home !== undefined) moveCorps(s, corps, home);
-    }
+    if (!w.rules.movement.canPass(s, corps.faction, corps.at)) sendHome(w, s, corps);
     if (!corps.engaged || (corps.order?.type === 'attack' && attackable(s, corps.faction, corps.order.to))) continue;
     corps.order = null;
     corps.engaged = false;
@@ -64,7 +70,9 @@ export function eliminate(s: GameState, faction: number): void {
   s.opinions = Object.fromEntries(Object.entries(s.opinions).filter(([key]) => !pairOf(key).includes(faction)));
   s.ceasefireOffers = s.ceasefireOffers.filter((other) => other !== faction);
   delete s.allianceAsked[faction];
-  s.occupier = s.occupier.map((holder) => (holder === faction + 1 ? 0 : holder));
+  s.occupier.forEach((holder, province) => {
+    if (holder === faction + 1) changeHands(s, province, { occupier: 0 });
+  });
 }
 
 // ---------- War ----------
@@ -80,12 +88,17 @@ export function canDeclareWar(s: GameState, a: number, b: number): boolean {
   return Boolean(alive) && a !== b && !warBetween(s, a, b) && !allied(s, a, b) && !truceBetween(s, a, b);
 }
 
+/** Writes down a war and what both countries are worth now. What others think of it is not looked at. */
+export function startWar(w: World, s: GameState, a: number, b: number): void {
+  s.wars.push({ sides: [a, b], since: s.turn, stakes: [stakeOf(w, s, a), stakeOf(w, s, b)] });
+}
+
 /** Fixes what both countries are worth. Does nothing during a truce or an alliance. */
 export function declareWar(w: World, s: GameState, a: number, b: number): TurnEvent[] {
   if (!canDeclareWar(s, a, b)) return [];
   const just = judgeWar(w, s, a, b);
   stopEfforts(s, a, b, 'improve');
-  s.wars.push({ sides: [a, b], since: s.turn, stakes: [stakeOf(w, s, a), stakeOf(w, s, b)] });
+  startWar(w, s, a, b);
   settle(w, s);
   return [{ type: 'warDeclared', by: a, on: b, just }];
 }
@@ -193,8 +206,7 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
   endWar(w, s, winner, loser);
   if (demand.provinces.length > 0) changeOpinion(w, s, winner, loser, w.bundle.balance.relations.landTaken);
   for (const province of demand.provinces) {
-    s.owner[province] = winner + 1;
-    s.occupier[province] = 0;
+    changeHands(s, province, { owner: winner + 1, occupier: 0 });
     s.repairing[province] = false;
   }
   const events: TurnEvent[] = [{ type: 'peace', winner, loser, provinces: demand.provinces, men: demand.men, money: demand.money }];

@@ -26,9 +26,12 @@ beforeAll(async () => {
   busy.ceasefireOffers.push(4);
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
-  Object.assign(busy.factions[2]!, { money: 4321, builtTurn: 6 });
+  Object.assign(busy.factions[2]!, { money: 4321, taxLevel: 'high', taxed: { level: 'high', turns: 3 } });
+  busy.stability[1] = 37.25;
+  busy.assimilation[1] = { left: 12, from: { 'mien-nui': 0.4 } };
+  busy.works[1] = { building: 'thanh', left: 3, turns: 4, paid: 2000 };
   busy.corps[0]!.homes = { 3: 200, 5: 0.5 };
-  Object.assign(busy.corps[0]!, { engines: 2, full: 9000, lost: 700 });
+  Object.assign(busy.corps[0]!, { engines: 2, full: 9000, raised: 9500, lost: 700 });
   busy.repairing[3] = true;
   busy.occupier[3] = 5;
   const [first, second] = busy.corps.filter((corps) => corps.faction === 0);
@@ -74,7 +77,7 @@ test('a game saved before there was experience still opens, with nobody having a
 test('a game saved before cultures were mixed and losses recovered still opens', () => {
   const { state, problem } = fromSave(w.bundle, edited((file) => {
     for (const row of Object.values<any>(file.provinces)) { delete row.cultures; row.recruits = 500; }
-    for (const corps of file.corps) { delete corps.full; delete corps.lost; }
+    for (const corps of file.corps) { delete corps.full; delete corps.lost; delete corps.raised; }
   }));
   expect(problem).toBeNull();
   expect(state?.cultures).toEqual(w.bundle.map.provinces.map(({ id }) => ({ [w.bundle.campaign.provinceCultures[id] as string]: 1 })));
@@ -101,15 +104,64 @@ test('in a game saved before there was money, lords get what they would start wi
   for (const faction of state?.factions ?? []) expect(faction.money).toBe(faction.kind === 'major' ? 1500 : 0);
 });
 
-test('in a game saved before men had a home they come from the capital, and only the player has built', () => {
+test('in a game saved before men had a home they come from the capital, and the turn something was built is forgotten', () => {
   const { state, problem } = fromSave(w.bundle, edited((file) => {
     file.builtTurn = 7;
-    for (const faction of file.factions) { delete faction.money; delete faction.builtTurn; }
+    for (const faction of file.factions) { delete faction.money; faction.builtTurn = 7; }
     for (const corps of file.corps) delete corps.homes;
   }));
   expect(problem).toBeNull();
-  expect(state?.factions.map(({ builtTurn }) => builtTurn)).toEqual(state?.factions.map((_, i) => (i === state.player ? 7 : 0)));
+  expect(state).not.toHaveProperty('builtTurn');
+  for (const faction of state?.factions ?? []) expect(faction).not.toHaveProperty('builtTurn');
   for (const corps of state?.corps ?? []) expect([...homecoming(corps)]).toEqual([[state?.factions[corps.faction]?.capital, menOf(corps)]]);
+});
+
+test('a game with rebels opens as it was; without them in the file nobody is one', () => {
+  const angry = structuredClone(busy);
+  const at = angry.owner.findIndex((owner, province) => owner === 1 && !angry.occupier[province] && angry.factions[0]!.capital !== province);
+  angry.stability[at] = 0.5;
+  angry.factions[0]!.taxLevel = 'extreme';
+  const risen = runTurn(w, angry).state;
+  expect(risen.factions.at(-1)?.isRebel).toBe(true);
+  const { state } = fromSave(w.bundle, toSave(w.bundle, risen));
+  expect(state).toEqual(risen);
+  expect(played(w, state!, 10)).toEqual(played(w, risen, 10));
+  const old = fromSave(w.bundle, edited((file) => { for (const faction of file.factions) delete faction.isRebel; }));
+  expect(old.state?.factions.some(({ isRebel }) => isRebel)).toBe(false);
+});
+
+test('in a game saved when buildings stood at once nothing is being built, and one that is gone is not built any more', () => {
+  const works = (change: (file: any) => void) => fromSave(w.bundle, edited(change));
+  const old = works((file) => { for (const row of Object.values<any>(file.provinces)) delete row.work; });
+  expect([old.problem, old.state?.works]).toEqual([null, busy.works.map(() => null)]);
+  const settled = works((file) => { for (const row of Object.values<any>(file.provinces)) delete row.assimilation; });
+  expect([settled.problem, settled.state?.assimilation]).toEqual([null, busy.assimilation.map(() => null)]);
+  expect(works((file) => (Object.values<any>(file.provinces)[1].assimilation.left = 0)).problem).toBe('broken');
+  const calm = works((file) => { for (const row of Object.values<any>(file.provinces)) delete row.stability; });
+  expect([calm.problem, calm.state?.stability]).toEqual([null, busy.stability.map(() => 100)]);
+  expect(works((file) => (Object.values<any>(file.provinces)[1].stability = 101)).problem).toBe('broken');
+  const retired = works((file) => (Object.values<any>(file.provinces)[1].work.building = 'kho'));
+  expect([retired.problem, retired.state?.works[1]]).toEqual([null, null]);
+});
+
+test('a game saved before there were levels of taxes takes the normal one, and one that does not exist is broken', () => {
+  const old = fromSave(w.bundle, edited((file) => file.factions.forEach((faction: any) => delete faction.taxLevel)));
+  expect([old.problem, new Set(old.state?.factions.map(({ taxLevel }) => taxLevel))]).toEqual([null, new Set(['normal'])]);
+  expect(fromSave(w.bundle, edited((file) => (file.factions[0].taxLevel = 'none'))).problem).toBe('broken');
+  // Games from before a level had to be kept are free to change it.
+  const free = fromSave(w.bundle, edited((file) => file.factions.forEach((faction: any) => { faction.taxLevel = 'high'; delete faction.taxed; })));
+  expect(free.state?.factions[0]?.taxed).toEqual({ level: 'high', turns: w.bundle.balance.economy.taxTurns });
+  expect(fromSave(w.bundle, edited((file) => (file.factions[0].taxed = { level: 'high', turns: -1 }))).problem).toBe('broken');
+});
+
+test('in a game that did not remember how large a corps was raised, it is the full strength or the men it has', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => {
+    for (const corps of file.corps) delete corps.raised;
+    file.corps[1].full = 1;
+  }));
+  expect(problem).toBeNull();
+  expect([state?.corps[0]?.raised, state?.corps[1]?.raised]).toEqual([9000, menOf(busy.corps[1]!)]);
+  for (const raised of [-1, 0.5, 'many']) expect(fromSave(w.bundle, edited((file) => (file.corps[0].raised = raised))).problem).toBe('broken');
 });
 
 test('a game that did not remember the most people opens with those of the first day, or of today when there are more', () => {
@@ -180,6 +232,7 @@ describe('files that cannot be opened', () => {
       (file) => (file.player = 'khong-co'), (file) => (file.difficulty = 'x'), (file) => (file.factions[1].id = file.factions[0].id), (file) => (file.turn = 0),
       (file) => ((Object.values(file.provinces)[0] as any).peak = 1), (file) => (file.corps[0].homes = {}), (file) => (file.corps[0].homes = { 'hoa-lu': 0 }), (file) => (file.corps[0].homes = { 'hoa-lu': 1e308 }), (file) => (file.corps[0].homes = { 'hoa-lu': -1, 'chu-dien': 5 }), (file) => (file.factions[0].money = -1), (file) => (file.factions[1].money = 1.5), (file) => delete file.factions[1].money, (file) => (file.wars[0].stakes = []), (file) => (file.wars[0].sides[1] = file.wars[0].sides[0]), (file) => (file.outcome = 'x'),
       (file) => (file.opinions[0].value = 101), (file) => (file.efforts[0].kind = 'x'), (file) => (file.efforts[0].to = file.efforts[0].from),
+      ...[{ left: 5 }, { left: 0 }, { left: 1.5 }, { turns: 0 }, { paid: -1 }].map((bad) => (file: any) => void Object.assign(Object.values<any>(file.provinces)[1].work, bad)),
       (file) => ((Object.values(file.provinces)[0] as any).owner = 'khong-co'), (file) => ((Object.values(file.provinces)[0] as any).wall = 'x'),
     ];
     wrong.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'broken']));
@@ -189,7 +242,7 @@ describe('files that cannot be opened', () => {
     const changed: ((file: any) => void)[] = [
       (file) => (file.corps[0].at = 'khong-co'), (file) => (file.corps[0].homes = { 'khong-co': 5 }), (file) => (file.corps[0].order = { type: 'attack', to: 'khong-co' }), (file) => (file.corps[0].units[0].class = 'khong-co'),
       (file) => (file.factions[0].culture = 'khong-co'), (file) => (file.provinces['khong-co'] = Object.values(file.provinces)[0]),
-      (file) => delete file.provinces[Object.keys(file.provinces)[0]!], (file) => ((Object.values(file.provinces)[0] as any).buildings = ['khong-co']),
+      (file) => delete file.provinces[Object.keys(file.provinces)[0]!], (file) => ((Object.values(file.provinces)[0] as any).buildings = ['khong-co']), (file) => ((Object.values(file.provinces)[1] as any).work.building = 'khong-co'),
     ];
     changed.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'packs']));
     // Damage that no pack explains counts more.

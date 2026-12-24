@@ -125,6 +125,11 @@ test('an alliance is left only after a question', async () => {
   await button(page, /^Xem nước /).click();
   await button(page, 'Hủy liên minh').click();
   const question = side(page).getByRole('alertdialog', { name: 'Hủy liên minh' });
+  await expect(question).toBeVisible();
+  const { turn } = await stateOf(page);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(400);
+  expect((await stateOf(page)).turn).toBe(turn);
   await question.getByRole('button', { name: 'Thôi' }).click();
   expect((await stateOf(page)).alliances).toHaveLength(1);
   await button(page, 'Hủy liên minh').click();

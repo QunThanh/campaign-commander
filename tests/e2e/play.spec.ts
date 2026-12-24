@@ -92,7 +92,7 @@ test('clicking a province shows its details; Escape clears it', async () => {
   await clickProvince(page, 'hoa-lu');
   for (const text of ['Hoa Lư', 'Ninh Bình', 'Đinh Bộ Lĩnh']) await expect(panel(page).getByText(text, { exact: true }).first()).toBeVisible();
   const names = await provincePanel(page).locator('.icons .medal').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
-  expect(names).toEqual(['Thành', 'Tường', 'Hào', 'Trại lính', 'Lò rèn', 'Ruộng lúa']);
+  expect(names).toEqual(['Thành', 'Tường', 'Hào', 'Trại lính', 'Lò rèn']);
   await provincePanel(page).getByRole('button', { name: 'Lò rèn' }).hover();
   await expect(provincePanel(page).getByText(/^Lò rèn: ./)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -206,20 +206,33 @@ const button = (page: Page, name: string) => panel(page).getByRole('button', { n
 /** Beside the symbol and below the cards. */
 const pickProvince = async (page: Page, id: string) => { const { x, y } = await screenOf(page, id); await clickMap(page, { x: x + 60, y: y + 60 }); };
 
-test('one building a turn, then the button says why not', async () => {
+test('every province builds one thing at a time, and shows it until it stands', async () => {
   const { app, page } = await open();
   await pickProvince(page, 'a');
   await button(page, 'Dựng công trình').click();
   await button(page, 'Dựng Trại').click();
-  await expect(button(page, 'Trại')).toBeVisible();
-  // Everything there is stands here now.
+  await expect(button(page, 'Hủy xây')).toContainText('Đang xây Trại, còn 2 lượt');
+  await expect(button(page, 'Trại')).toHaveCount(0);
   await expect(button(page, 'Dựng công trình')).toHaveCount(0);
   await pickProvince(page, 'b');
   await button(page, 'Dựng công trình').click();
   await expect(button(page, 'Dựng Trại')).toBeDisabled();
-  await expect(panel(page).getByText('Mỗi lượt chỉ dựng được một công trình.')).toBeVisible();
-  await button(page, 'Hết lượt').click();
-  await expect(button(page, 'Dựng Trại')).toBeEnabled();
+  await expect(panel(page).getByText('Còn thiếu 100 tiền.')).toBeVisible();
+  await changeState(page, (s) => { s.factions[0]!.money = 800; });
+  await button(page, 'Dựng Trại').click();
+  await expect(button(page, 'Hủy xây')).toBeVisible();
+  // Nothing is lost yet, so nobody asks.
+  await button(page, 'Hủy xây').click();
+  await expect(button(page, 'Dựng công trình')).toBeVisible();
+  expect((await stateOf(page)).factions[0]!.money).toBe(800);
+  await pickProvince(page, 'a');
+  for (const turn of [2, 3]) {
+    await button(page, 'Hết lượt').click();
+    await expect(panel(page).getByText(`Lượt ${turn}`, { exact: true })).toBeVisible();
+    await expect(button(page, 'Hết lượt')).toBeEnabled();
+  }
+  await expect(button(page, 'Trại')).toBeVisible();
+  await expect(button(page, 'Hủy xây')).toHaveCount(0);
   await app.close();
 });
 
@@ -291,6 +304,15 @@ test('a market costs money and brings some; a wall says what it needs', async ()
   await expect(button(page, 'Dựng Chợ')).toContainText(/\+\d+ tiền mỗi lượt, \d+ lượt hoàn vốn/);
   await button(page, 'Dựng Chợ').click();
   await expect(money).toContainText('300');
+  // It earns nothing until it stands.
+  expect(await taxes()).toBe(before);
+  await expect(button(page, 'Hủy xây')).toContainText('Đang xây Chợ, còn 2 lượt');
+  for (const turn of [2, 3]) {
+    await button(page, 'Hết lượt').click();
+    await expect(panel(page).getByText(`Lượt ${turn}`, { exact: true })).toBeVisible();
+    await expect(button(page, 'Hết lượt')).toBeEnabled();
+  }
+  await expect(button(page, 'Chợ')).toBeVisible();
   expect(await taxes()).not.toBe(before);
   await app.close();
 });

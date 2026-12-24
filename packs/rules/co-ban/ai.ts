@@ -1,14 +1,17 @@
+import { assimilate, isWorthAssimilating } from '../../../src/core/assimilation.ts';
 import { alliesOf, allied, enemiesOf, friendly, hostile, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
+import { taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
-import { construct } from '../../../src/core/commands.ts';
 import { canDeclareWar, declareWar, demandProblem, priceOf, proposeCeasefire, signPeace, type Demand } from '../../../src/core/peace.ts';
 import { random, randomIndex } from '../../../src/core/random.ts';
-import { corpsLimit, isHome, raiseCorps } from '../../../src/core/recruit.ts';
+import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/core/recruit.ts';
 import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
+import type { TaxLevel } from '../../../src/core/packs/types.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
 import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
-import { affordable, bestBuilding, facesWalls, homesOf, purses, wageOfNew, type Purse } from './lib/budget.ts';
+import { construct } from '../../../src/core/works.ts';
+import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, wageOfNew, type Purse } from './lib/budget.ts';
 import { meansOf, strengthOf } from './peace.ts';
 
 // How much stronger than the defence an attacker wants to be.
@@ -25,18 +28,26 @@ const WAR_CHANCE = 0.18;
 /** A country this many times weaker than the player thinks about giving up. */
 const HOPELESS = 2;
 const CEASEFIRE_CHANCE = 0.25;
+/** Turns two countries of the computer fight before either asks for a ceasefire. */
+const FOUGHT_ENOUGH = 10;
 
 /** Men the computer must be able to call up and pay in a province before it makes a corps of them. It takes all it can feed. */
 const WORTH_A_CORPS = 1000;
+/** It does not call up fewer men than this to fill up a corps. */
+const WORTH_FILLING = 300;
 /** Corps with fewer men join others of their kind. */
 const TOO_WEAK = 1000;
 /** A corps with a smaller part of its full strength goes home to recover. */
 const WORN_OUT = 0.5;
 
 /** Wages take no more than this share of the income after new men have been called up. */
-const WAGE_SHARE = 0.55;
+const WAGE_SHARE = 0.4;
 /** Men it must be able to raise before two of its corps make room for a new one. */
 const WORTH_MERGING = 2000;
+
+/** Above this the people can bear high taxes for a war; at the lower one they need to be left alone. */
+const CONTENT = 70;
+const RESTLESS = 55;
 
 /** Turns of income after which it stops saving. */
 const SAVED_TURNS = 10;
@@ -101,6 +112,21 @@ function newCorpsFor(w: World, s: GameState, faction: number, province: number, 
   return null;
 }
 
+/** Corps of lords that lack men get them where they stand, if that is at home. What it costs leaves the purses. */
+function fillUp(w: World, s: GameState, money: readonly Purse[], fits: (faction: number) => boolean): void {
+  for (const corps of s.corps) {
+    const { faction, at } = corps;
+    const [purse, room] = [money[faction], roomIn(corps)];
+    if (!purse || room < WORTH_FILLING || !fits(faction) || !isHome(s, faction, at)) continue;
+    const men = affordable(w, s, purse, at, 'infantry', WAGE_SHARE, room);
+    if (men < WORTH_FILLING) continue;
+    const wage = wageOfNew(w, s, at, 'infantry', men);
+    if (reinforce(w, s, corps, 'infantry', men) !== null) continue;
+    purse.wages += wage;
+    purse.money = s.factions[faction]?.money ?? 0;
+  }
+}
+
 const countOf = (list: readonly number[]): Map<number, number> => list.reduce((counted, one) => counted.set(one, (counted.get(one) ?? 0) + 1), new Map<number, number>());
 
 function takeUnowned(w: World, s: GameState, corps: Corps): Order | null {
@@ -161,7 +187,7 @@ function roomMakers(w: World, s: GameState, guarding: ReadonlySet<number>, facti
 
   const sources = new Map<number, { province: number; men: number }>();
   s.owner.forEach((owner, province) => {
-    if (!full.has(owner - 1) || !w.rules.recruit.isOpen(w, s, province)) return;
+    if (!full.has(owner - 1) || !w.rules.recruit.isOpen(w, s, province) || w.rules.stability.isRioting(w, s, province)) return;
     const men = w.rules.recruit.available(w, s, province);
     if (men > (sources.get(owner - 1)?.men ?? 0)) sources.set(owner - 1, { province, men });
   });
@@ -253,12 +279,19 @@ function demandLand(w: World, s: GameState): TurnEvent[] {
   return events;
 }
 
+/** Against the player only the hopeless ask. Between two of the computer the weaker one does, or they would fight for ever. */
 function giveUp(w: World, s: GameState): TurnEvent[] {
   const strength = meansOf(w, s, s.player);
-  return enemiesOf(s, s.player).flatMap((enemy) => {
+  const toPlayer = enemiesOf(s, s.player).flatMap((enemy) => {
     if (strength < HOPELESS * meansOf(w, s, enemy) || random(s) >= CEASEFIRE_CHANCE) return [];
     return proposeCeasefire(w, s, enemy, s.player);
   });
+  const others = s.wars.filter(({ sides, since }) => !sides.includes(s.player) && s.turn - since >= FOUGHT_ENOUGH);
+  return [...toPlayer, ...others.flatMap(({ sides: [a, b] }) => {
+    if (random(s) >= CEASEFIRE_CHANCE) return [];
+    const [weaker, stronger] = meansOf(w, s, a) <= meansOf(w, s, b) ? [a, b] : [b, a];
+    return proposeCeasefire(w, s, weaker, stronger);
+  })];
 }
 
 function pickWar(w: World, s: GameState): TurnEvent[] {
@@ -296,6 +329,12 @@ function relate(w: World, s: GameState): void {
   });
 }
 
+/** How hard the computer taxes, by the stability of its worst province. */
+export function taxFor(isAtWar: boolean, lowest: number): TaxLevel {
+  if (lowest <= RESTLESS) return 'low';
+  return isAtWar && lowest > CONTENT ? 'high' : 'normal';
+}
+
 const ai: Rules['ai'] = {
   orders(w, s) {
     withCorpsIndex(s, () => {
@@ -327,8 +366,10 @@ const ai: Rules['ai'] = {
     const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
     // At peace every other turn is left for building.
     const isResting = (faction: number) => s.factions[faction]?.kind === 'major' && !isAtWar.has(faction) && s.turn % 2 === 0;
+    const money = purses(w, s);
+    withCorpsIndex(s, () => fillUp(w, s, money, (faction) => faction !== s.player && s.factions[faction]?.kind === 'major' && !isResting(faction)));
     const places = s.owner.flatMap((owner, province) => {
-      if (owner === 0 || owner === s.player + 1 || isResting(owner - 1)) return [];
+      if (owner === 0 || owner === s.player + 1 || isResting(owner - 1) || w.rules.stability.isRioting(w, s, province)) return [];
       const men = w.rules.recruit.available(w, s, province);
       return men >= WORTH_A_CORPS ? [{ province, faction: owner - 1, men }] : [];
     });
@@ -336,7 +377,6 @@ const ai: Rules['ai'] = {
     places.sort((a, b) => b.men - a.men || a.province - b.province);
     if (places.length === 0) return;
     const land = countOf(s.owner);
-    const money = purses(w, s);
     withCorpsIndex(s, () => {
       const corps = countOf(s.corps.map((one) => one.faction));
       for (const { province, faction } of places) {
@@ -361,8 +401,33 @@ const ai: Rules['ai'] = {
     const [money, homes] = [purses(w, s), homesOf(s)];
     for (const faction of builders) {
       const purse = money[faction];
-      const plan = purse && bestBuilding(w, s, faction, purse, homes);
-      if (plan) construct(w, s, faction, plan.province, plan.building);
+      const plans = purse ? buildingPlans(w, s, faction, purse, homes) : [];
+      for (const { province, building } of plans) construct(w, s, faction, province, building);
+    }
+  },
+
+  govern(w, s) {
+    const lords = new Set(s.factions.flatMap(({ alive, kind }, i) => (alive && kind === 'major' && i !== s.player ? [i] : [])));
+    const lowest = new Map<number, number>();
+    const foreign = new Map<number, number[]>();
+    s.owner.forEach((owner, province) => {
+      const lord = owner - 1;
+      if (!lords.has(lord) || s.occupier[province]) return;
+      lowest.set(lord, Math.min(lowest.get(lord) ?? Infinity, s.stability[province] ?? Infinity));
+      if (isWorthAssimilating(w, s, lord, province)) foreign.set(lord, [...(foreign.get(lord) ?? []), province]);
+    });
+    const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
+    const wages = foreign.size > 0 ? wagesOf(w, s) : [];
+    for (const lord of lords) {
+      const country = s.factions[lord];
+      if (!country) continue;
+      const level = taxFor(isAtWar.has(lord), lowest.get(lord) ?? Infinity);
+      if (taxWait(w, s, lord, level) === 0) country.taxLevel = level;
+      let spare = country.money - (wages[lord] ?? 0) * RESERVE_TURNS;
+      for (const province of foreign.get(lord) ?? []) {
+        spare -= w.rules.economy.assimilationCost(w, s, province);
+        if (spare >= 0) assimilate(w, s, lord, province);
+      }
     }
   },
 

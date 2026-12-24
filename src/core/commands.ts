@@ -1,14 +1,17 @@
+import { assimilate, assimilateAll, stopAssimilation, type AssimilationProblem } from './assimilation.ts';
 import { bombardProblem, type BombardProblem } from './bombard.ts';
 import { alliesOf, allied, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
-import { rememberPeak } from './economy.ts';
+import { rememberPeak, taxWait } from './economy.ts';
 import { attackable, canCapture, heldByFriend, routeOf } from './march.ts';
+import type { TaxLevel } from './packs/types.ts';
 import { acceptCeasefire, canDeclareWar, declareWar, demandProblem, proposeCeasefire, refuseCeasefire, settle, signPeace, type Demand, type DemandProblem } from './peace.ts';
 import { random } from './random.ts';
-import { hasMaxCorps, isHome, raiseCorps, type RaiseProblem } from './recruit.ts';
+import { hasMaxCorps, raiseCorps, reinforce, type RaiseProblem, type ReinforceKind, type ReinforceProblem } from './recruit.ts';
 import { ally, breakAlliance, opinionOf, startEffort, type EffortProblem } from './relations.ts';
 import type { World } from './rules.ts';
 import { addCorps, holderOf, homecoming, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
 import { judge } from './turn.ts';
+import { buildAll, cancelWork, construct, type WorkProblem } from './works.ts';
 
 /** Everything the player can do between two turns. Provinces and factions are indexes. */
 export type Command =
@@ -17,6 +20,7 @@ export type Command =
   | { type: 'split'; corps: number }
   | { type: 'disband'; corps: number }
   | { type: 'raise'; province: number; kind: CorpsKind; men: number }
+  | { type: 'reinforce'; corps: number; kind: ReinforceKind; men: number }
   | { type: 'declareWar'; on: number }
   | { type: 'offerAlliance'; to: number }
   | { type: 'endAlliance'; with: number }
@@ -26,13 +30,18 @@ export type Command =
   | { type: 'answerCeasefire'; from: number; accept: boolean }
   | { type: 'demandPeace'; from: number; demand: Demand }
   | { type: 'build'; province: number; building: string }
+  | { type: 'cancelBuild'; province: number }
+  | { type: 'buildAll'; building: string }
+  | { type: 'setTax'; level: TaxLevel }
+  | { type: 'assimilate' | 'stopAssimilation'; province: number }
+  | { type: 'assimilateAll' }
   | { type: 'toggleRepair'; province: number };
 
 /** Why a command was refused, for the interface to put into words. */
 export type Problem =
   | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
-  | RaiseProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'alreadyAllied' | 'notAllied' | 'maxAllies'
-  | EffortProblem | 'notActing' | 'tooCold' | 'tooSoon' | 'noOffer' | 'notBuildable' | 'alreadyBuilt' | 'oncePerTurn' | 'notDamaged';
+  | RaiseProblem | ReinforceProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'alreadyAllied' | 'notAllied' | 'maxAllies'
+  | EffortProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooCold' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept';
 
 type Result = TurnEvent[] | Problem;
 
@@ -98,9 +107,17 @@ function split(w: World, s: GameState, corps: Corps): Result {
   corps.order = null;
   const made = newCorps(s, corps.faction, corps.at, half.filter((unit) => unit.men > 0), 0, { ...corps.homes });
   // The corps that was there keeps the larger half of everything.
-  const [engines, full, lost] = [corps.engines, corps.full, corps.lost].map((all) => Math.floor(all / 2)) as [number, number, number];
-  Object.assign(corps, { engines: corps.engines - engines, full: corps.full - full, lost: corps.lost - lost });
-  addCorps(s, { ...made, engines, full, lost, cameFrom: corps.cameFrom, resting: corps.resting, cutOffTurns: corps.cutOffTurns, wins: corps.wins });
+  const [engines, full, lost, raised] = [corps.engines, corps.full, corps.lost, corps.raised].map((all) => Math.floor(all / 2)) as [number, number, number, number];
+  Object.assign(corps, { engines: corps.engines - engines, full: corps.full - full, lost: corps.lost - lost, raised: corps.raised - raised });
+  addCorps(s, { ...made, engines, full, lost, raised, cameFrom: corps.cameFrom, resting: corps.resting, cutOffTurns: corps.cutOffTurns, wins: corps.wins });
+  return [];
+}
+
+/** For the whole country. Only the level at the end of the turn counts, and that one stays for some turns. */
+function setTax(w: World, s: GameState, level: TaxLevel): Result {
+  if (taxWait(w, s, s.player, level) > 0) return 'taxKept';
+  const country = s.factions[s.player];
+  if (country) country.taxLevel = level;
   return [];
 }
 
@@ -178,41 +195,6 @@ function demandPeace(w: World, s: GameState, from: number, demand: Demand): Resu
 /** Whether the player controls a province, as its owner or as an occupier. */
 export const isHeld = (s: GameState, province: number): boolean => holderOf(s, province) === s.player + 1;
 
-/** What a country may build in a province, whether or not it stands there already. */
-export function buildableAt({ bundle: { balance } }: World, s: GameState, faction: number, province: number): string[] {
-  if (holderOf(s, province) !== faction + 1) return [];
-  return isHome(s, faction, province) ? balance.buildable : balance.buildableOccupied;
-}
-
-/** Why a country cannot build something in a province, or null. */
-export function buildProblem(w: World, s: GameState, faction: number, province: number, building: string): Problem | null {
-  const present = s.buildings[province];
-  const country = s.factions[faction];
-  if (!present || !country || holderOf(s, province) !== faction + 1) return 'notYours';
-  const plan = w.bundle.balance.construction[building];
-  if (!plan || !buildableAt(w, s, faction, province).includes(building)) return 'notBuildable';
-  if (present.includes(building)) return 'alreadyBuilt';
-  if (plan.needs !== null && !present.includes(plan.needs)) return 'needsBuilding';
-  if (country.builtTurn === s.turn) return 'oncePerTurn';
-  return plan.price > country.money ? 'noMoney' : null;
-}
-
-/** Builds and pays when nothing stands in the way. The computer builds with it as well. */
-export function construct(w: World, s: GameState, faction: number, province: number, building: string): Problem | null {
-  const problem = buildProblem(w, s, faction, province, building);
-  const country = s.factions[faction];
-  if (problem || !country) return problem;
-  const { buildings, combat, construction } = w.bundle.balance;
-  s.buildings[province]?.push(building);
-  country.builtTurn = s.turn;
-  country.money -= construction[building]?.price ?? 0;
-  if (building !== buildings.wall) return null;
-  // A new wall starts low and grows like a repair.
-  s.wall[province] = combat.wallRepair;
-  s.repairing[province] = true;
-  return null;
-}
-
 function toggleRepair(w: World, s: GameState, province: number): Result {
   if (!isHeld(s, province)) return 'notYours';
   const damaged = s.buildings[province]?.includes(w.bundle.balance.buildings.wall) && (s.wall[province] ?? 0) < 100;
@@ -227,6 +209,7 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'clearOrder': return withCorps(s, command.corps, (corps) => { releaseMergers(s, corps); corps.order = null; return []; });
     case 'split': return withCorps(s, command.corps, (corps) => split(w, s, corps));
     case 'disband': return withCorps(s, command.corps, (corps) => disband(s, corps));
+    case 'reinforce': return withCorps(s, command.corps, (corps) => reinforce(w, s, corps, command.kind, command.men) ?? []);
     case 'raise': return raiseCorps(w, s, s.player, command.province, command.kind, command.men) ?? [];
     case 'declareWar': return warProblem(s, command.on) ?? declareWar(w, s, s.player, command.on);
     case 'offerAlliance': return offerAlliance(w, s, command.to);
@@ -237,6 +220,12 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'answerCeasefire': return answerCeasefire(w, s, command.from, command.accept);
     case 'demandPeace': return demandPeace(w, s, command.from, command.demand);
     case 'build': return construct(w, s, s.player, command.province, command.building) ?? [];
+    case 'cancelBuild': return cancelWork(s, s.player, command.province) ?? [];
+    case 'setTax': return setTax(w, s, command.level);
+    case 'buildAll': return buildAll(w, s, s.player, command.building) ?? [];
+    case 'assimilate': return assimilate(w, s, s.player, command.province) ?? [];
+    case 'stopAssimilation': return stopAssimilation(s, s.player, command.province) ?? [];
+    case 'assimilateAll': return assimilateAll(w, s, s.player) ?? [];
     case 'toggleRepair': return toggleRepair(w, s, command.province);
   }
 }

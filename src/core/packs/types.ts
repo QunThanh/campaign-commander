@@ -10,7 +10,10 @@ export interface PackIssue { pack: string; file: string; path: string; message: 
 export interface PackEntry { dir: string; manifest: PackManifest }
 export interface Catalog { packs: Record<PackType, Map<string, PackEntry>>; issues: PackIssue[] }
 
-export interface Province { id: string; name: string; modern: string; px: number; x: number; y: number }
+/** Only decides how fast the people of a province grow. */
+export const TERRAINS = ['plain', 'hills', 'mountain'] as const;
+export type Terrain = (typeof TERRAINS)[number];
+export interface Province { id: string; name: string; modern: string; px: number; x: number; y: number; terrain: Terrain }
 export interface Tile { layer: 'provinces' | 'base'; file: string; x: number; y: number; w: number; h: number; cols: number; rows: number }
 export interface Region { id: string; code: number; name: string; x: number; y: number }
 export interface Link { a: string; b: string; border: Point[] }
@@ -52,9 +55,9 @@ export const START_NUMBERS = ['capitalMen', 'otherMen', 'playerCorps', 'largeCor
 export const RAISE_NUMBERS = ['share', 'foreignShare', 'cavalryShare', 'baseCorps', 'provincesPerCorps'] as const;
 /** Shares of the men lost in battle who come back each turn, and of the full strength they come back to. */
 export const RECOVERY_NUMBERS = ['perTurn', 'medicPerTurn', 'limit'] as const;
-/** Money at the start, taxes, trade, the growth of the people, and what a camp makes cheaper. Shares, except for amounts of money. */
+/** Money at the start, taxes, trade, and what a camp makes cheaper. Shares, except for amounts of money. */
 export const ECONOMY_NUMBERS = [
-  'startMoney', 'taxPerThousand', 'tradePerFriend', 'tradeMax', 'growth', 'desertion', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint',
+  'startMoney', 'taxPerThousand', 'taxTurns', 'tradePerFriend', 'tradeMax', 'desertion', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint',
 ] as const;
 /** Points of friendliness, from -100 to 100, and lengths in turns. */
 export const RELATION_NUMBERS = [
@@ -67,6 +70,15 @@ export const ALLIANCE_NUMBERS = [
 ] as const;
 export const DIFFICULTIES = ['easy', 'normal', 'hard', 'extreme'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
+/** How hard a country taxes its land. `rate` multiplies what its provinces pay. */
+export const TAX_LEVELS = ['low', 'normal', 'high', 'extreme'] as const;
+export type TaxLevel = (typeof TAX_LEVELS)[number];
+/**
+ * A province riots at `riotAt` and below. What adds to its stability every turn, also below 0: that many men of the owner, people
+ * of other cultures, and being assimilated. Then turns of warning, and what a new country begins with.
+ */
+export const STABILITY_NUMBERS = ['riotAt', 'guardMen', 'guard', 'foreign', 'assimilating', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney'] as const;
+export const ASSIMILATION_NUMBERS = ['turns', 'minShare', 'costPerThousand'] as const;
 export type Numbers<Keys extends readonly string[]> = Record<Keys[number], number>;
 
 /** One class inside the mix a new corps is made of. `lag` counts eras behind the campaign's. */
@@ -75,8 +87,8 @@ export interface MixPart { class: string; lag: number; share: number }
 export interface Rank { name: string; wins: number; bonus: number }
 /** The map has signs for this many. */
 export const MAX_RANKS = 4;
-/** What one building costs and does for the province it stands in. Shares are of the tax, or of the people on the first day. */
-export interface Construction { price: number; needs: string | null; tax: number; growth: number }
+/** What one building costs in money and turns, and does for the province it stands in. Shares are of the tax, or of the people on the first day. */
+export interface Construction { price: number; turns: number; needs: string | null; tax: number; growth: number }
 export interface Balance {
   marchSpeed: Record<string, number>;
   jointAttackBonus: number[];
@@ -103,8 +115,13 @@ export interface Balance {
   ranks: Rank[];
   /** By building id. Whatever can be built is listed here, and may need another building first. */
   construction: Record<string, Construction>;
-  /** `wages` for one turn and `prices` are for 1,000 men, by class. */
-  economy: Numbers<typeof ECONOMY_NUMBERS> & { wages: Record<string, number>; prices: Record<string, number> };
+  /** `wages` for one turn and `prices` are for 1,000 men, by class. `growth` is the share of the people of the first day born every turn. */
+  economy: Numbers<typeof ECONOMY_NUMBERS> & { growth: Record<Terrain, number>; wages: Record<string, number>; prices: Record<string, number> };
+  /** `stability` is what a level adds to the stability of every province each turn; it may be negative. */
+  taxLevels: Record<TaxLevel, { rate: number; stability: number }>;
+  stability: Numbers<typeof STABILITY_NUMBERS>;
+  /** How many turns it takes, the share of foreign people above which a province is worth it, and what 1,000 of them cost a turn. */
+  assimilation: Numbers<typeof ASSIMILATION_NUMBERS>;
   /** What a country may build on own land, and on land it has occupied in a war. */
   buildable: string[];
   buildableOccupied: string[];
@@ -145,7 +162,7 @@ export interface SymbolStyle {
 export interface Culture { id: string; name: string }
 /** `culture` is '' in campaigns without cultures. */
 export interface Faction { id: string; name: string; color: string; capital: string; culture: string }
-/** Small powers placed at random on unowned land. `name` holds one "{province}". */
+/** Powers that are not in the list of factions: small ones placed at random on unowned land, or rebels. `name` holds one "{province}". */
 export interface Chieftains { name: string; colors: string[] }
 export interface Campaign {
   map: string; rules: string; units: string; symbols: string; era: string; defaultFaction: string;
@@ -165,6 +182,8 @@ export interface Campaign {
   /** Shown as the owner of provinces nobody holds. */
   unownedName: string;
   chieftains: Chieftains | null;
+  /** Name and colours of countries founded by provinces that break away; without them none does. */
+  rebels: Chieftains | null;
 }
 
 export interface Raster { tile: Tile; data: Uint16Array }

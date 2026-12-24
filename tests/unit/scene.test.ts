@@ -200,3 +200,24 @@ test('only damaged walls get a bar', () => {
   g.s.wall[g.p('walled')] = 40;
   expect([...sceneOf(g.w, g.s, []).walls]).toEqual([[g.p('walled'), 40]]);
 });
+
+test('building and riots are marked in own provinces only', () => {
+  const g = board();
+  const work = { building: 'market', left: 1, turns: 2, paid: 100 };
+  g.s.works = g.s.works.map(() => work);
+  g.s.stability = g.s.stability.map(() => 10);
+  const { works, riots } = sceneOf(g.w, g.s, []);
+  expect([works, riots]).toEqual([new Set([g.p('home')]), new Set([g.p('home')])]);
+  g.s.stability[g.p('home')] = 100;
+  g.s.works[g.p('home')] = null;
+  const calm = sceneOf(g.w, g.s, []);
+  expect([calm.works.size, calm.riots.size]).toEqual([0, 0]);
+});
+
+test('what is built on occupied land is marked for the one who builds it', () => {
+  const g = testGame({ links: 'home-taken home-lost', factions: { me: 'home lost', enemy: 'taken' }, wars: ['me-enemy'] });
+  g.s.occupier[g.p('taken')] = 1;
+  g.s.occupier[g.p('lost')] = 2;
+  g.s.works = g.s.works.map(() => ({ building: 'tower', left: 1, turns: 1, paid: 100 }));
+  expect(sceneOf(g.w, g.s, []).works).toEqual(new Set([g.p('home'), g.p('taken')]));
+});

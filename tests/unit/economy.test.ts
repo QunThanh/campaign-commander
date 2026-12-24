@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { booksOf } from '../../src/core/economy.ts';
+import { booksAt, booksOf, taxWait } from '../../src/core/economy.ts';
 import { booksAfterRaise } from '../../src/core/recruit.ts';
+import { TAX_LEVELS, type TaxLevel } from '../../src/core/packs/types.ts';
 import { totalOf } from '../../src/core/rules.ts';
 import { applyCommand } from '../../src/core/commands.ts';
-import { menOf, type TurnEvent } from '../../src/core/state.ts';
+import { menOf, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
@@ -20,6 +21,20 @@ describe('income', () => {
     game.s.occupier[game.p('b')] = 2;
     // x earns from its own land only.
     expect(incomes(game).map(({ tax }) => tax)).toEqual([100, 100]);
+  });
+
+  test('the level of the taxes of a country counts for its buildings and trade too, and for nobody else', () => {
+    const game = testGame({ links: 'a-x', factions: { me: 'a', x: 'x' }, people: { a: 20_000, x: 20_000 }, buildings: { a: ['market'], x: ['market'] } });
+    const at = (level: TaxLevel) => {
+      game.s.factions[0]!.taxLevel = level;
+      const { tax, buildings } = game.w.rules.economy.provinceIncome(game.w, game.s, 0);
+      return [tax, buildings].map((n) => Math.round(n * 1000) / 1000);
+    };
+    expect(TAX_LEVELS.map(at)).toEqual([[140, 42], [200, 60], [260, 78], [320, 96]]);
+    expect(game.w.rules.economy.provinceIncome(game.w, game.s, 1)).toEqual({ tax: 200, buildings: 60 });
+    game.s.opinions = { '0-1': 30 };
+    game.s.factions[0]!.taxLevel = 'high';
+    expect(incomes(game).map(({ trade }) => Math.round(trade * 1000) / 1000)).toEqual([16.9, 13]);
   });
 
   test('only lords who are alive and at peace with us trade, up to 20%', () => {
@@ -101,6 +116,67 @@ test('new people come from the number of the first day, not from how many there 
   expect(growth()).toEqual([50, 100, 125]);
   game.s.people = [100, 90_000, 0];
   expect(growth()).toEqual([50, 100, 125]);
+});
+
+test('fewer people are born in the hills, and fewest in the mountains', () => {
+  const game = testGame({ links: 'a-b b-c c-d', factions: { me: 'a b c d' }, terrain: { b: 'hills', c: 'mountain', d: 'mountain' }, buildings: { d: ['market', 'medic'] } });
+  const { market, medic } = game.w.bundle.balance.construction;
+  Object.assign(market!, { growth: 0.0015 });
+  Object.assign(medic!, { growth: 0.001 });
+  const growth = () => ['a', 'b', 'c', 'd'].map((id) => game.w.rules.economy.growth(game.w, game.s, game.p(id)));
+  expect(growth()).toEqual([50, 40, 25, 50]);
+  game.s.people = [100, 90_000, 0, 7];
+  expect(growth()).toEqual([50, 40, 25, 50]);
+});
+
+describe('changing the taxes', () => {
+  const country = () => {
+    const game = testGame({ links: 'a-x', factions: { me: 'a', x: 'x' }, people: { a: 30_000 }, money: { me: 1500 } });
+    game.corps('me', 'a', 2000);
+    return game;
+  };
+  const setTax = (game: TestGame, level: TaxLevel) => {
+    const { state, problem } = applyCommand(game.w, game.s, { type: 'setTax', level });
+    expect(problem).toBeNull();
+    return { ...game, s: state };
+  };
+
+  test('back and forth within a turn changes nothing', () => {
+    const game = country();
+    const there = setTax(game, 'extreme');
+    expect(there.s.factions.map(({ taxLevel }) => taxLevel)).toEqual(['extreme', 'normal']);
+    expect(runTurn(game.w, setTax(there, 'normal').s)).toEqual(runTurn(game.w, game.s));
+  });
+
+  test('a level is kept for five turns before the next one, but a change of the same turn can be taken back', () => {
+    const game = country();
+    const wait = (s: GameState, level: TaxLevel) => taxWait(game.w, s, 0, level);
+    expect(TAX_LEVELS.map((level) => wait(game.s, level))).toEqual([0, 0, 0, 0]);
+    let { s } = setTax(setTax(game, 'extreme'), 'high');
+    expect(TAX_LEVELS.map((level) => wait(s, level))).toEqual([0, 0, 0, 0]);
+    const waits: number[] = [];
+    for (let turn = 0; turn < 5; turn++) {
+      s = runTurn(game.w, s).state;
+      waits.push(wait(s, 'normal'));
+      const { problem, state } = applyCommand(game.w, s, { type: 'setTax', level: 'normal' });
+      expect([problem, state.factions[0]!.taxLevel]).toEqual(turn < 4 ? ['taxKept', 'high'] : [null, 'normal']);
+      expect(applyCommand(game.w, s, { type: 'setTax', level: 'high' }).problem).toBeNull();
+    }
+    expect(waits).toEqual([4, 3, 2, 1, 0]);
+  });
+
+  test('the books at another level are those the change brings, and looking changes nothing', () => {
+    const game = country();
+    const unchanged = structuredClone(game.s);
+    for (const level of TAX_LEVELS) {
+      const books = booksAt(game.w, game.s, 0, level);
+      expect(game.s).toEqual(unchanged);
+      const changed = setTax(game, level);
+      expect(books).toEqual(booksOf(game.w, changed.s, 0));
+      expect(runTurn(game.w, changed.s).state.factions[0]?.money).toBe(books.money + books.change);
+    }
+    expect(TAX_LEVELS.map((level) => booksAt(game.w, game.s, 0, level).change)).toEqual([140, 230, 320, 410]);
+  });
 });
 
 describe('looking ahead before raising a corps', () => {

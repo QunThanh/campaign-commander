@@ -1,10 +1,10 @@
-import { buildProblem } from '../../../../src/core/commands.ts';
 import { enemiesOf, hostile } from '../../../../src/core/diplomacy.ts';
 import { wagesOf } from '../../../../src/core/economy.ts';
 import { isHome, largest } from '../../../../src/core/recruit.ts';
 import { opinionOf } from '../../../../src/core/relations.ts';
 import { totalOf, type World } from '../../../../src/core/rules.ts';
 import { holderOf, type CorpsKind, type GameState } from '../../../../src/core/state.ts';
+import { buildProblem } from '../../../../src/core/works.ts';
 
 // How the computer spends its money. A helper of ai.ts, not a rule file: those lie directly in the folder of the pack.
 
@@ -30,9 +30,9 @@ export function wageOfNew(w: World, s: GameState, province: number, kind: CorpsK
   return w.rules.economy.wage(w, s, { faction: (s.owner[province] ?? 0) - 1, at: province, units: w.rules.recruit.units(w, s, province, kind, men) });
 }
 
-/** Men that can be paid for now with two turns of wages left over, and fed later within `share` of the income. */
-export function affordable(w: World, s: GameState, purse: Purse, province: number, kind: CorpsKind, share: number): number {
-  const men = largest(w.rules.recruit.available(w, s, province), (count) => {
+/** Men that can be paid for now with two turns of wages left over, and fed later within `share` of the income; no more than `limit`. */
+export function affordable(w: World, s: GameState, purse: Purse, province: number, kind: CorpsKind, share: number, limit = Infinity): number {
+  const men = largest(Math.min(limit, w.rules.recruit.available(w, s, province)), (count) => {
     const wages = purse.wages + wageOfNew(w, s, province, kind, count);
     return wages <= purse.income * share && w.rules.economy.raiseCost(w, s, province, kind, count) + wages * RESERVE_TURNS <= purse.money;
   });
@@ -54,46 +54,57 @@ export function homesOf(s: GameState): number[][] {
   return homes;
 }
 
-/** The best thing to build now, or null. Whoever asks for many factions passes `homes`, so the map is gone through once. */
-export function bestBuilding(w: World, s: GameState, faction: number, purse: Purse, homes: readonly number[][] = homesOf(s)): Plan | null {
+/**
+ * Everything worth starting now, at most one for each province with nothing to do, best first, all of it paid for.
+ * Whoever asks for many factions passes `homes`, so the map is gone through once.
+ */
+export function buildingPlans(w: World, s: GameState, faction: number, purse: Purse, homes: readonly number[][] = homesOf(s)): Plan[] {
   const { construction, buildings } = w.bundle.balance;
-  const spare = purse.money - purse.wages * RESERVE_TURNS;
+  const plans: Plan[] = [];
+  let spare = purse.money - purse.wages * RESERVE_TURNS;
   const has = (province: number, building: string) => s.buildings[province]?.includes(building) ?? false;
   // Where most people live first.
   const home = [...(homes[faction] ?? [])].sort((a, b) => (s.people[b] ?? 0) - (s.people[a] ?? 0) || a - b);
+  const idle = new Set(home.filter((province) => !s.works[province]));
+  /** Whether it stands somewhere or is on its way. */
+  const hasAnywhere = (building: string) => home.some((province) => has(province, building) || s.works[province]?.building === building);
+  const priceOf = (building: string) => construction[building]?.price ?? Infinity;
   /** Whether nothing but money stands in the way. */
-  const isPossible = ({ province, building }: Plan) => [null, 'noMoney'].includes(buildProblem(w, s, faction, province, building));
-  const isPaid = ({ building }: Plan) => (construction[building]?.price ?? Infinity) <= spare;
-  const first = (plans: Plan[]) => plans.find((plan) => isPaid(plan) && isPossible(plan));
+  const isPossible = ({ province, building }: Plan) => idle.has(province) && [null, 'noMoney'].includes(buildProblem(w, s, faction, province, building));
+  const start = (plan: Plan): boolean => {
+    if (priceOf(plan.building) > spare || !isPossible(plan)) return false;
+    plans.push(plan);
+    idle.delete(plan.province);
+    spare -= priceOf(plan.building);
+    return true;
+  };
   const everywhere = (building: string): Plan[] => home.map((province) => ({ province, building }));
 
-  const camp = home.some((province) => has(province, buildings.barracks)) ? undefined : first(everywhere(buildings.barracks));
-  if (camp) return camp;
+  if (!hasAnywhere(buildings.barracks)) everywhere(buildings.barracks).some(start);
 
-  if (facesWalls(s, faction) && !home.some((province) => has(province, buildings.forge))) {
+  if (facesWalls(s, faction) && !hasAnywhere(buildings.forge)) {
     const forge = everywhere(buildings.forge).find(isPossible);
     // Saves until there is enough for it.
-    if (forge) return isPaid(forge) ? forge : null;
+    if (forge && !start(forge)) return plans;
   }
 
   if (s.turn % BORDER_EVERY === 0) {
     const isFeared = (other: number) => other >= 0 && other !== faction && (hostile(s, faction, other) || opinionOf(w, s, faction, other) < 0);
     const border = home.filter((province) => (w.graph.neighbours[province] ?? []).some((next) => isFeared(holderOf(s, next) - 1)));
-    const defence = first(border.flatMap((province) => [buildings.wall, buildings.moat, buildings.tower].map((building) => ({ province, building }))));
-    if (defence) return defence;
+    for (const province of border) [buildings.wall, buildings.moat, buildings.tower].some((building) => start({ province, building }));
   }
 
-  const turnsToPay = ({ province, building }: Plan) => {
-    const plan = construction[building];
-    const people = w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0;
-    const gain = w.rules.economy.provinceIncome(w, s, province).tax * (plan?.tax ?? 0) + people * (plan?.growth ?? 0) * WORTH_OF_A_PERSON;
-    return gain > 0 ? (plan?.price ?? 0) / gain : Infinity;
-  };
-  const earning = Object.keys(construction).flatMap(everywhere).map((plan) => ({ plan, turns: turnsToPay(plan) })).filter(({ turns }) => turns < Infinity);
-  const useful = first(earning.sort((a, b) => a.turns - b.turns || a.plan.province - b.plan.province).map(({ plan }) => plan));
-  if (useful) return useful;
+  const earning = [...idle].flatMap((province) => {
+    const { tax } = w.rules.economy.provinceIncome(w, s, province);
+    const people = (w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0) * WORTH_OF_A_PERSON;
+    return Object.entries(construction).flatMap(([building, plan]) => {
+      const gain = tax * plan.tax + people * plan.growth;
+      return gain > 0 && !has(province, building) ? [{ province, building, turns: plan.price / gain }] : [];
+    });
+  });
+  earning.sort((a, b) => a.turns - b.turns || a.province - b.province).forEach(({ province, building }) => start({ province, building }));
 
   const largestCamp = home.find((province) => has(province, buildings.barracks));
-  if (largestCamp === undefined) return null;
-  return first([buildings.stable, buildings.medic].map((building) => ({ province: largestCamp, building }))) ?? null;
+  if (largestCamp !== undefined) [buildings.stable, buildings.medic].some((building) => start({ province: largestCamp, building }));
+  return plans;
 }

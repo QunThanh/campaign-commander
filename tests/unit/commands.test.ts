@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { applyCommand, buildableAt, buildProblem, construct, type Command } from '../../src/core/commands.ts';
+import { applyCommand, type Command } from '../../src/core/commands.ts';
 import { declareWar } from '../../src/core/peace.ts';
 import { homecoming, menOf } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
+import { buildableAt } from '../../src/core/works.ts';
 import { testGame, type TestGame } from '../helpers/world.ts';
 
 const problemOf = ({ w, s }: TestGame, command: Command) => {
@@ -138,15 +139,15 @@ describe('diplomacy', () => {
 });
 
 describe('building', () => {
-  test('one tower a turn, on own land, only what may be built', () => {
+  test('on own land, only what may be built, once', () => {
     const game = board();
     const { p } = game;
     const build = (id: string, building = 'tower'): Command => ({ type: 'build', province: p(id), building });
     expect([problemOf(game, build('enemy')), problemOf(game, build('home', 'wall'))]).toEqual(['notYours', 'notBuildable']);
     game.s = done(game, build('home')).state;
+    expect(problemOf(game, build('home'))).toBe('busyBuilding');
+    game.s = runTurn(game.w, game.s).state;
     expect(game.s.buildings[p('home')]).toEqual(['tower']);
-    expect(problemOf(game, build('second'))).toBe('oncePerTurn');
-    game.s.turn++;
     expect(problemOf(game, build('home'))).toBe('alreadyBuilt');
     expect(problemOf(game, build('second'))).toBeNull();
   });
@@ -163,8 +164,8 @@ describe('building', () => {
     expect(problemOf(game, build('taken', 'barracks'))).toBe('notBuildable');
     expect([problemOf(game, build('lost', 'moat')), problemOf(game, build('bare', 'moat'))]).toEqual(['notYours', 'notYours']);
     const built = done(game, build('taken', 'moat')).state;
-    expect(built.buildings[p('taken')]).toEqual(['wall', 'moat']);
-    expect(problemOf({ ...game, s: built }, build('home', 'moat'))).toBe('oncePerTurn');
+    expect(built.works[p('taken')]?.building).toBe('moat');
+    expect(problemOf({ ...game, s: built }, build('home', 'moat'))).toBeNull();
 
     const toggle = (id: string): Command => ({ type: 'toggleRepair', province: p(id) });
     s.wall[p('taken')] = 40;
@@ -186,24 +187,13 @@ describe('building', () => {
     expect([problemOf(poor, build(poor, 'b', 'wall')), problemOf(poor, build(poor, 'a', 'wall'))]).toEqual(['needsBuilding', 'noMoney']);
     const game = site(1000);
     const { state } = done(game, build(game, 'a', 'wall'));
-    expect([state.factions[0]?.money, state.factions[1]?.money, state.wall[0], state.buildings[0]]).toEqual([0, 1000, 25, ['city', 'wall']]);
+    expect([state.factions[0]?.money, state.factions[1]?.money, state.works[0]?.paid]).toEqual([0, 1000, 1000]);
   });
 
   test('occupied land costs the full price', () => {
     const game = site(1000);
     game.s.occupier[game.p('x')] = 1;
     expect(done(game, { type: 'build', province: game.p('x'), building: 'tower' }).state.factions[0]?.money).toBe(700);
-  });
-
-  test('every country builds one thing a turn', () => {
-    const { w, s, p } = site(5000);
-    expect(construct(w, s, 1, p('x'), 'market')).toBeNull();
-    expect(construct(w, s, 0, p('a'), 'market')).toBeNull();
-    expect([buildProblem(w, s, 0, p('b'), 'market'), buildProblem(w, s, 1, p('y'), 'market')]).toEqual(['oncePerTurn', 'oncePerTurn']);
-    expect(s.factions.map(({ money }) => money)).toEqual([3800, 3800]);
-    s.turn++;
-    expect(buildProblem(w, s, 0, p('b'), 'market')).toBeNull();
-    expect(buildProblem(w, s, 0, p('y'), 'market')).toBe('notYours');
   });
 
   test('repairing a damaged wall can be switched on and off', () => {

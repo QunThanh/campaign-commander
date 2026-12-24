@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { orderProblem, type Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
 import { canCapture } from '../../core/march.ts';
+import { isHome, roomIn } from '../../core/recruit.ts';
 import type { Corps } from '../../core/state.ts';
 import type { SendAction } from '../../core/targets.ts';
 import { Icon, SiegeIcon } from '../art.tsx';
@@ -20,6 +21,7 @@ interface Props {
   onAction: (action: Selection['action']) => void;
   onCommands: (commands: readonly Command[]) => void;
   onDisband: () => void;
+  onReinforce: () => void;
 }
 
 const SEND: SendAction[] = ['attack', 'bombard', 'move'];
@@ -32,7 +34,7 @@ const Order = ({ name, icon, isPressed, isOff, why, tip, onClick }: OrderProps) 
   <button type="button" aria-pressed={isPressed} disabled={isOff} title={isOff ? why : tip} onClick={onClick}><span className="medal">{icon}</span>{name}</button>
 );
 
-export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, onDisband }: Props) {
+export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, onDisband, onReinforce }: Props) {
   const isGroup = corps.length > 1;
   const isApart = !isTogether(corps);
   const isEngaged = corps.every(({ engaged }) => engaged);
@@ -47,6 +49,8 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, 
   const siege = kindName(game.bundle, 'siege');
   const isDefending = corps.every(({ order }) => order?.type === 'defend');
   const hasOrder = corps.some(({ order }) => order);
+  const [first] = corps;
+  const room = first && !isGroup && isHome(game.state, game.state.player, first.at) ? roomIn(first) : null;
   const choose = (id: Selection['action']) => onAction(action === id ? null : id);
   const isAttackOff = isOff || isTooSmall || !canUse.attack;
   useKey('KeyA', isAttackOff ? null : () => choose('attack'));
@@ -68,6 +72,7 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, 
       {isTooSmall && !isEngaged && <p className="muted">{fewMen}</p>}
       {withEngines > 0 && <p className="muted">{TEXT.orders.engines(siege)}</p>}
       {merging && withEngines > 0 && withEngines < corps.length && <p className="muted">{TEXT.orders.mergeEngines(siege)}</p>}
+      {room !== null && <Act name={TEXT.corps.reinforce} note={room > 0 ? TEXT.corps.reinforceNote(numberWords(room)) : PROBLEM_WORDS.fullCorps} icon="team-upgrade" isOff={isOff || room === 0} onClick={onReinforce} />}
       {!isGroup && <Act name={TEXT.orders.disband} note={TEXT.orders.disbandNote} icon="three-friends" isOff={isOff} onClick={onDisband} />}
     </section>
   );

@@ -1,3 +1,4 @@
+import { isHeld } from '../core/commands.ts';
 import { friendly, relationOf, type Relation } from '../core/diplomacy.ts';
 import { eraBehind } from '../core/eras.ts';
 import { rankOf } from '../core/experience.ts';
@@ -53,6 +54,9 @@ export interface Scene {
   fights: number[];
   /** What is left of damaged walls, by province. */
   walls: Map<number, number>;
+  /** Provinces where the player is building something, and own ones that riot. */
+  works: ReadonlySet<number>;
+  riots: ReadonlySet<number>;
 }
 
 export function colorOf(style: SymbolStyle, relation: Relation): string {
@@ -154,6 +158,12 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
       const wall = state.wall[province] ?? 0;
       if (state.buildings[province]?.includes(wallId) && wall < 100) walls.set(province, wall);
     });
-    return { cards, relations, raised, edges, orders, fights: [...fights], walls };
+    const works = new Set<number>();
+    const riots = new Set<number>();
+    state.owner.forEach((owner, province) => {
+      if (state.works[province] && isHeld(state, province)) works.add(province);
+      if (owner === state.player + 1 && rules.stability.isRioting(world, state, province)) riots.add(province);
+    });
+    return { cards, relations, raised, edges, orders, fights: [...fights], walls, works, riots };
   });
 }

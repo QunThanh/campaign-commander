@@ -1,9 +1,12 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { fsSource } from '../../electron/packFiles.ts';
+import { booksOf } from '../../src/core/economy.ts';
 import { loadBundle } from '../../src/core/packs/bundle.ts';
 import { loadCatalog } from '../../src/core/packs/catalog.ts';
+import { startGame } from '../../src/core/setup.ts';
 import { importMockup } from '../helpers/imported.ts';
+import { realWorlds } from '../helpers/realWorld.ts';
 import type { Bundle, Catalog, PackIssue } from '../../src/core/packs/types.ts';
 
 const source = fsSource(importMockup());
@@ -72,6 +75,9 @@ describe('packs imported from the mockup', () => {
     const colors = campaign.chieftains?.colors ?? [];
     expect(new Set(colors).size).toBe(8);
     expect(campaign.factions.filter((f) => colors.includes(f.color))).toEqual([]);
+    expect(campaign.rebels?.name).toBe('Nghĩa quân {province}');
+    const all = [...campaign.factions.map((f) => f.color), ...colors, ...(campaign.rebels?.colors ?? [])];
+    expect([campaign.rebels?.colors.length, new Set(all).size]).toEqual([8, all.length]);
   });
 
   test.each([[SU_CHEP, 'dang-chau'], [LUOC_DO, 'van-don']])('%s: every province has people, most at the seats of the lords', (id, seat) => {
@@ -86,10 +92,18 @@ describe('packs imported from the mockup', () => {
 
   test('starting buildings follow the mockup', () => {
     const { buildings } = bundle(LUOC_DO).campaign;
-    expect(buildings['hoa-lu']).toEqual(['thanh', 'tuong', 'hao', 'trai', 'ren', 'ruong']);
-    expect(buildings['do-dong']).toEqual(['thanh', 'tuong', 'trai', 'ruong', 'cho', 'hao']);
-    expect(buildings['chu-dien']).toEqual(['ruong']);
+    expect(buildings['hoa-lu']).toEqual(['thanh', 'tuong', 'hao', 'trai', 'ren']);
+    expect(buildings['do-dong']).toEqual(['thanh', 'tuong', 'trai', 'cho', 'hao']);
+    expect(buildings['chu-dien']).toBeUndefined();
     expect(buildings['co-loa']).toBeUndefined();
+    // Whoever wants farms has to build them.
+    for (const id of [LUOC_DO, SU_CHEP]) expect(Object.values(bundle(id).campaign.buildings).flat()).not.toContain('ruong');
+  });
+
+  test('every province has its kind of land', () => {
+    const { provinces } = bundle(SU_CHEP).map;
+    const count = (kind: string) => provinces.filter(({ terrain }) => terrain === kind).length;
+    expect([count('mountain'), count('hills'), count('plain')]).toEqual([17, 12, 23]);
   });
 
   test('every unit and building has an image', async () => {
@@ -119,9 +133,10 @@ describe('packs imported from the mockup', () => {
       combat: { menPerEngine: 500, bombardDamage: 5, bombardMax: 45, stableBonus: 0.2, moatBonus: 0.15 },
       peace: { truceTurns: 35 },
       economy: {
-        startMoney: 1500, taxPerThousand: 10, tradePerFriend: 0.05, tradeMax: 0.2, growth: 0.005, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+        startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
         wages: { 'quan-dan': 25, 'chinh-quy': 35, 'co-dong': 60 }, prices: { 'quan-dan': 150, 'chinh-quy': 150, 'co-dong': 300 },
       },
+      taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
       difficulty: { easy: { power: 0.9 }, normal: { power: 1 }, hard: { power: 1.15 }, extreme: { power: 1.25 } },
       jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
       buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y' },
@@ -134,9 +149,22 @@ describe('packs imported from the mockup', () => {
       thanh: 2000, tuong: 1000, cho: 1200, ruong: 800, trai: 800, ngua: 1000, ren: 1200, hao: 500, thap: 300, y: 600,
     });
     expect(Object.entries(construction).flatMap(([id, { needs }]) => (needs === null ? [] : [[id, needs]]))).toEqual([['tuong', 'thanh']]);
-    expect([construction.thanh, construction.cho, construction.ruong].map((one) => [one?.tax, one?.growth])).toEqual([[0.2, 0.0025], [0.3, 0], [0, 0.005]]);
+    expect(Object.fromEntries(Object.entries(construction).map(([id, { turns }]) => [id, turns]))).toEqual({
+      thanh: 4, tuong: 3, cho: 2, ruong: 2, trai: 2, ngua: 2, ren: 2, hao: 2, thap: 1, y: 1,
+    });
+    expect([construction.thanh, construction.cho, construction.ruong, construction.y].map((one) => [one?.tax, one?.growth])).toEqual([[0.2, 0.0025], [0.3, 0.0015], [0, 0.005], [0, 0.001]]);
     // A corps with engines cannot attack, so nobody starts with any.
     expect(balance.start.mixes.flat().map((part) => part.class)).not.toContain(balance.siegeClass);
     for (const mix of balance.start.mixes) expect(mix.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1, 9);
   });
+});
+
+test('no lord loses money in the first turn at normal taxes', async () => {
+  const w = (await realWorlds())[SU_CHEP]!;
+  const changes = w.bundle.campaign.factions.map(({ id }) => {
+    const s = startGame(w, { player: id, difficulty: 'normal', seed: 1 });
+    return [id, booksOf(w, s, s.player).change] as const;
+  });
+  expect(changes.length).toBeGreaterThan(10);
+  expect(changes.filter(([, change]) => change < 0)).toEqual([]);
 });

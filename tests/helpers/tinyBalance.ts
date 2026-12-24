@@ -27,11 +27,14 @@ export const tinyBalance = {
   recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 },
   cultureMix: 0.2,
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
-  construction: { thanh: { price: 1000, needs: null, tax: 0.2, growth: 0.0025 }, trai: { price: 800, needs: null, tax: 0, growth: 0 } },
+  construction: { thanh: { price: 1000, turns: 4, needs: null, tax: 0.2, growth: 0.0025 }, trai: { price: 800, turns: 2, needs: null, tax: 0, growth: 0 } },
   economy: {
-    startMoney: 1500, taxPerThousand: 10, tradePerFriend: 0.05, tradeMax: 0.2, growth: 0.005, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+    startMoney: 1500, taxPerThousand: 10, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
     wages: { linh: 35 }, prices: { linh: 150 },
   },
+  taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
+  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500 },
+  assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['trai'], buildableOccupied: ['trai'], maxAllies: 2,
   relations: {
     start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,

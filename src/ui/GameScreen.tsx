@@ -17,6 +17,7 @@ import { LAYOUT } from './layout.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
 import { CorpsPanel } from './panel/CorpsPanel.tsx';
+import { CountryPage } from './panel/CountryPage.tsx';
 import { CountriesPanel } from './panel/CountriesPanel.tsx';
 import { DisbandQuestion } from './panel/DisbandQuestion.tsx';
 import { FactionPanel } from './panel/FactionPanel.tsx';
@@ -29,6 +30,7 @@ import { Act, Ask } from './panel/parts.tsx';
 import { PeaceTable } from './panel/PeaceTable.tsx';
 import { ProvincePanel } from './panel/ProvincePanel.tsx';
 import { Rail } from './panel/Rail.tsx';
+import { ReinforcePage } from './panel/ReinforcePage.tsx';
 import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
@@ -186,7 +188,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [game, save]);
 
   /** A question comes first: Space must not end the turn behind it. */
-  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || selection.isDisbanding;
+  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null;
   const onSpace = useCallback(() => {
     if (!isLocked && !isAsking) void onEndTurn();
   }, [isAsking, isLocked, onEndTurn]);
@@ -222,21 +224,32 @@ export function GameScreen({ world, start, onExit }: Props) {
         />
       );
     }
+    const onCancelling = (province: number | null) => send({ type: 'askCancel', province });
+    const onCloseCountry = () => send({ type: 'closeFaction' });
+    if (faction === state.player) {
+      return (
+        <CountryPage
+          game={game} page={selection.country} building={selection.building} cancelling={selection.cancelling} isLocked={isLocked} onRun={(command) => run([command])} onShow={(province) => mapRef.current?.centreOn(province)}
+          onPage={(page) => { setProblem(''); send({ type: 'country', page }); }} onBuilding={(building) => { setProblem(''); send({ type: 'building', building }); }} onCancelling={onCancelling} onClose={onCloseCountry}
+        />
+      );
+    }
     if (faction !== null) {
       return (
         <FactionPanel
-          game={game} faction={faction} isLocked={isLocked} onCommand={onCommand} onFaction={onFaction} onClose={() => send({ type: 'closeFaction' })}
+          game={game} faction={faction} isLeaving={selection.leaving === faction} isLocked={isLocked} onCommand={onCommand} onLeaving={(isAsked) => send({ type: 'askLeave', faction: isAsked ? faction : null })} onFaction={onFaction} onClose={onCloseCountry}
           onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0, money: 0 })}
         />
       );
     }
-    const orders = isOwn && <OrderBar game={game} corps={corps} action={action} isLocked={isLocked} onAction={onAction} onCommands={onCommands} onDisband={() => send({ type: 'askDisband' })} />;
+    const orders = isOwn && <OrderBar game={game} corps={corps} action={action} isLocked={isLocked} onAction={onAction} onCommands={onCommands} onDisband={() => send({ type: 'askDisband' })} onReinforce={() => send({ type: 'page', page: 'reinforce' })} />;
     if (corps.length > 1) return <GroupPanel game={game} corps={corps} onCorps={onCorps} onClose={onClose}>{orders}</GroupPanel>;
+    if (corps[0] && selection.page === 'reinforce') return <ReinforcePage key={corps[0].id} game={game} corps={corps[0]} isLocked={isLocked} onCommand={onCommand} onBack={() => send({ type: 'page', page: null })} onClose={onClose} />;
     if (corps[0]) return <CorpsPanel game={game} corps={corps[0]} onClose={onClose}>{orders}</CorpsPanel>;
     if (selection.province === null) return null;
     return (
       <ProvincePanel
-        game={game} province={selection.province} page={selection.page} isLocked={isLocked} onCommand={onCommand} onCorps={onCorps} onFaction={onFaction}
+        game={game} province={selection.province} page={selection.page} isCancelling={selection.cancelling === selection.province} isLocked={isLocked} onCommand={onCommand} onCancelling={onCancelling} onCorps={onCorps} onFaction={onFaction}
         onPage={(page) => send({ type: 'page', page })} onClose={onClose}
       />
     );

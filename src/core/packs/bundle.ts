@@ -2,7 +2,7 @@ import { Checker, type Json, type Place } from './checker.ts';
 import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import {
-  ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, TERRAINS, withNeeds,
 } from './types.ts';
 import type {
   Balance, Bundle, Campaign, Catalog, Chieftains, Construction, Faction, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
@@ -112,6 +112,7 @@ function readMap({ json, check }: Document): MapPack {
       return {
         id: check.id(p.id, `${path}.id`), name: check.text(p.name, `${path}.name`), modern: typeof p.modern === 'string' ? p.modern : '',
         px: check.integer(p.px, `${path}.px`, 1, 65535), x: check.number(p.x, `${path}.x`), y: check.number(p.y, `${path}.y`),
+        terrain: p.terrain === undefined ? 'plain' : check.oneOf(p.terrain, `${path}.terrain`, TERRAINS),
       };
     }),
     links: check.list(json.links, 'links', (item, path) => {
@@ -247,12 +248,16 @@ function readRanks(value: unknown, check: Checker): Rank[] {
 
 /** Money is counted in whole coins, and a save that holds anything else is not opened. */
 const MAX_PRICE = 1_000_000_000;
+const MAX_BUILDING_TURNS = 1000;
 
 function readConstruction(value: unknown, check: Checker): Record<string, Construction> {
   const construction = check.dictionary(value, 'construction', (item, path) => {
     const json = check.record(item, path);
     const needs = json.needs === undefined || json.needs === null ? null : check.text(json.needs, `${path}.needs`);
-    return { price: check.integer(json.price, `${path}.price`, 0, MAX_PRICE), needs, tax: check.amount(json.tax, `${path}.tax`), growth: check.amount(json.growth, `${path}.growth`) };
+    return {
+      price: check.integer(json.price, `${path}.price`, 0, MAX_PRICE), turns: check.integer(json.turns, `${path}.turns`, 1, MAX_BUILDING_TURNS), needs,
+      tax: check.amount(json.tax, `${path}.tax`), growth: check.amount(json.growth, `${path}.growth`),
+    };
   });
   const listed = new Set(Object.keys(construction));
   for (const [id, { needs }] of Object.entries(construction)) {
@@ -270,6 +275,7 @@ function readBalance({ json, check }: Document): Balance {
   const difficulty = check.record(json.difficulty, 'difficulty');
   const start = check.record(json.start, 'start');
   const economy = check.record(json.economy, 'economy');
+  const taxLevels = check.record(json.taxLevels, 'taxLevels');
   const perClass = (field: 'wages' | 'prices') => check.dictionary(economy[field], `economy.${field}`, (v, path) => check.amount(v, path));
   const balance: Balance = {
     marchSpeed: check.dictionary(json.marchSpeed, 'marchSpeed', (v, path) => check.positive(v, path)), attack: power('attack'), defence: power('defence'),
@@ -293,7 +299,13 @@ function readBalance({ json, check }: Document): Balance {
     cultureMix: check.amount(json.cultureMix, 'cultureMix'),
     ranks: readRanks(json.ranks, check),
     construction: readConstruction(json.construction, check),
-    economy: { ...readNumbers(check, json.economy, 'economy', ECONOMY_NUMBERS), wages: perClass('wages'), prices: perClass('prices') },
+    economy: { ...readNumbers(check, json.economy, 'economy', ECONOMY_NUMBERS), growth: readNumbers(check, economy.growth, 'economy.growth', TERRAINS), wages: perClass('wages'), prices: perClass('prices') },
+    taxLevels: Object.fromEntries(TAX_LEVELS.map((level) => {
+      const row = check.record(taxLevels[level], `taxLevels.${level}`);
+      return [level, { rate: check.amount(row.rate, `taxLevels.${level}.rate`), stability: check.number(row.stability, `taxLevels.${level}.stability`) }];
+    })) as Balance['taxLevels'],
+    stability: readNumbers(check, json.stability, 'stability', STABILITY_NUMBERS, true),
+    assimilation: readNumbers(check, json.assimilation, 'assimilation', ASSIMILATION_NUMBERS),
     buildable: check.list(json.buildable, 'buildable', (v, path) => check.text(v, path)),
     buildableOccupied: check.list(json.buildableOccupied, 'buildableOccupied', (v, path) => check.text(v, path)),
     maxAllies: check.amount(json.maxAllies, 'maxAllies'),
@@ -302,6 +314,9 @@ function readBalance({ json, check }: Document): Balance {
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
   if (!Number.isInteger(balance.economy.startMoney)) check.error('economy.startMoney', 'Cần số nguyên.');
+  for (const key of ['guardMen', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney'] as const) check.amount(balance.stability[key], `stability.${key}`);
+  if (!Number.isInteger(balance.stability.rebelMoney)) check.error('stability.rebelMoney', 'Cần số nguyên.');
+  if (Object.keys(check.record(json.assimilation, 'assimilation')).length > 0) check.integer(balance.assimilation.turns, 'assimilation.turns', 1, 999);
   // Prices are divided by these. A missing one has been reported already.
   if (economy.moneyPerPoint === 0) check.error('economy.moneyPerPoint', 'Cần số lớn hơn 0.');
   if (check.record(json.peace, 'peace').menPerPoint === 0) check.error('peace.menPerPoint', 'Cần số lớn hơn 0.');
@@ -384,13 +399,13 @@ const readStyle = ({ json, check }: Document): SymbolStyle => ({
   provinceBorderPx: check.positive(json.provinceBorderPx, 'provinceBorderPx'), factionBorderPx: check.positive(json.factionBorderPx, 'factionBorderPx'),
 });
 
-function readChieftains(value: unknown, check: Checker): Chieftains | null {
+function readNewcomers(value: unknown, field: 'chieftains' | 'rebels', check: Checker): Chieftains | null {
   if (value === undefined) return null;
-  const json = check.record(value, 'chieftains');
-  const name = check.text(json.name, 'chieftains.name');
-  if (name && name.split('{province}').length !== 2) check.error('chieftains.name', 'Tên phải chứa đúng một chỗ "{province}", game thay bằng tên tỉnh có thành.');
-  const colors = check.list(json.colors, 'chieftains.colors', (v, path) => check.color(v, path));
-  if (Array.isArray(json.colors) && colors.length === 0) check.error('chieftains.colors', 'Cần ít nhất một màu.');
+  const json = check.record(value, field);
+  const name = check.text(json.name, `${field}.name`);
+  if (name && name.split('{province}').length !== 2) check.error(`${field}.name`, 'Tên phải chứa đúng một chỗ "{province}", game thay bằng tên tỉnh trung tâm.');
+  const colors = check.list(json.colors, `${field}.colors`, (v, path) => check.color(v, path));
+  if (Array.isArray(json.colors) && colors.length === 0) check.error(`${field}.colors`, 'Cần ít nhất một màu.');
   return { name, colors };
 }
 
@@ -422,7 +437,7 @@ function readCampaign({ json, check }: Document): Campaign {
     provinceCultures: json.cultures === undefined ? {} : check.dictionary(json.provinceCultures, 'provinceCultures', (v, path) => readCultures(v, path, check)),
     regionColors: check.dictionary(json.regionColors, 'regionColors', (v, path) => check.color(v, path)),
     unownedName: json.unownedName === undefined ? 'Vô chủ' : check.text(json.unownedName, 'unownedName'),
-    chieftains: readChieftains(json.chieftains, check),
+    chieftains: readNewcomers(json.chieftains, 'chieftains', check), rebels: readNewcomers(json.rebels, 'rebels', check),
   };
   check.unique(campaign.factions, (f) => f.id, (i) => `factions[${i}].id`);
   const factions = new Set(campaign.factions.map((f) => f.id));

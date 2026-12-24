@@ -1,12 +1,16 @@
 import { alliesOf } from './diplomacy.ts';
+import { advanceAssimilation } from './assimilation.ts';
 import { ascending, assaults, clashes, destroy, dropOrder, loseForGood, type Turn } from './battle.ts';
 import { bombard, retreatEngines } from './bombard.ts';
 import { balanceBooks, growPeople } from './economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.ts';
 import { eliminate, refuseCeasefire, settle } from './peace.ts';
+import { secede } from './rebels.ts';
 import { recoverCorps } from './recruit.ts';
 import { advanceRelations, expireAlliances } from './relations.ts';
 import type { World } from './rules.ts';
+import { advanceStability, warnOfUnrest } from './stability.ts';
+import { advanceWorks } from './works.ts';
 import { addUnit, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 const FULL_WALL = 100;
@@ -59,7 +63,7 @@ function merge(t: Turn, corps: Corps): void {
   for (const unit of corps.units) addUnit(target, unit, corps.wins);
   target.engines += corps.engines;
   // A merged corps starts anew: its losses no longer count.
-  Object.assign(target, { full: menOf(target), lost: 0 });
+  Object.assign(target, { full: menOf(target), lost: 0, raised: target.raised + corps.raised });
   events.push({ type: 'merged', corps: corps.id, into, faction: corps.faction, province: corps.at });
   removeCorps(s, corps);
 }
@@ -150,6 +154,9 @@ function play(t: Turn): void {
   retreatEngines(t);
   dropSmallCorps(t);
   recruit(t);
+  advanceWorks(t);
+  advanceAssimilation(t);
+  secede(t, advanceStability(t));
   repair(t);
   removeLost(t);
   settle(w, s);
@@ -159,7 +166,9 @@ function play(t: Turn): void {
   expirePacts(s);
   const ended = expireAlliances(w, s);
   if (ended.length > 0) settle(w, s);
-  events.push(...ended);
+  events.push(...ended, ...warnOfUnrest(w, s));
+  // When the player decides as well, so that the taxes of a turn and what they do to the people follow the same level.
+  w.rules.ai.govern(w, s);
   // Last of all, so that the orders fit the relations of the turn they are carried out in.
   w.rules.ai.orders(w, s);
   events.push(...judge(s));
@@ -171,7 +180,7 @@ export function runTurn(world: World, state: GameState): { state: GameState; eve
   const s = structuredClone(state);
   // Nothing may depend on the order of this list, so it is always the same.
   s.corps.sort((a, b) => ascending(a.id, b.id));
-  const turn: Turn = { w: world, s, events: [], arrived: new Set(), assaulted: new Set(), shelled: new Set(), weakened: new Set(), fought: new Set(), moved: new Set() };
+  const turn: Turn = { w: world, s, events: [], arrived: new Set(), assaulted: new Set(), shelled: new Set(), weakened: new Set(), fought: new Set(), moved: new Set(), paused: new Set() };
   withCorpsIndex(s, () => play(turn));
   return { state: s, events: turn.events };
 }

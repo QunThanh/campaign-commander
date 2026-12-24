@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { editJson, tinyPacks, type Files } from '../helpers/tinyPacks.ts';
-import { colorsAt, isClose, screenOf, setOverlayVisible } from './helpers.ts';
+import { changeState, colorsAt, isClose, screenOf, setOverlayVisible } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -63,5 +63,37 @@ test('a broken image is replaced and reported, and the map still works', async (
   await expect(page.getByRole('status')).toContainText('buildings/thanh');
   await setOverlayVisible(page, false);
   await expectAt(page, 'b', '#cc2200');
+  await app.close();
+});
+
+/** Colours of the pack's two marks that are seen anywhere around a province. */
+async function marksAround(page: Page, id: string): Promise<string[]> {
+  const { x, y } = await screenOf(page, id);
+  const points = Array.from({ length: 40 * 40 }, (_, i) => ({ x: x - 80 + (i % 40) * 4, y: y - 80 + Math.floor(i / 40) * 4 }));
+  const colors = await colorsAt(page, points);
+  return ['#00aa00', '#aa00aa'].filter((hex) => colors.some((color) => isClose(color, hex)));
+}
+const busy = (page: Page) => changeState(page, (s) => {
+  s.works = s.works.map(() => ({ building: 'trai', left: 1, turns: 1, paid: 100 }));
+  s.stability = s.stability.map(() => 10);
+});
+
+test('own provinces that build or riot carry the marks of the pack', async () => {
+  const mark = (fill: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><rect width="100" height="100" fill="${fill}"/></svg>`;
+  const { app, page } = await open({ ...tinyPacks(), 'symbols/kieu-mot/marks/work.svg': mark('#00aa00'), 'symbols/kieu-mot/marks/riot.svg': mark('#aa00aa') });
+  expect(await marksAround(page, 'a')).toEqual([]);
+  await busy(page);
+  await expect.poll(() => marksAround(page, 'a')).toEqual(['#00aa00', '#aa00aa']);
+  await expect.poll(() => marksAround(page, 'b')).toEqual(['#00aa00', '#aa00aa']);
+  expect(await marksAround(page, 'd')).toEqual([]);
+  expect(await missing(page)).toEqual([]);
+  await app.close();
+});
+
+test('a pack without marks draws none and reports nothing', async () => {
+  const { app, page } = await open(tinyPacks());
+  await busy(page);
+  await page.waitForTimeout(300);
+  expect(await missing(page)).toEqual([]);
   await app.close();
 });

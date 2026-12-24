@@ -45,7 +45,10 @@ const economy: Rules['economy'] = {
   },
 
   provinceIncome(w, s, province) {
-    const tax = ((s.people[province] ?? 0) * w.bundle.balance.economy.taxPerThousand) / 1000;
+    if (w.rules.stability.isRioting(w, s, province)) return { tax: 0, buildings: 0 };
+    const { economy: { taxPerThousand }, taxLevels } = w.bundle.balance;
+    const level = s.factions[(s.owner[province] ?? 0) - 1]?.taxLevel ?? 'normal';
+    const tax = ((s.people[province] ?? 0) * taxPerThousand * taxLevels[level].rate) / 1000;
     return { tax, buildings: tax * sumOf(w, s, province, 'tax') };
   },
 
@@ -65,10 +68,14 @@ const economy: Rules['economy'] = {
   },
 
   growth(w, s, province) {
-    const first = w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0;
-    return Math.round(first * (w.bundle.balance.economy.growth + sumOf(w, s, province, 'growth')) + ALMOST);
+    const { campaign, map, balance } = w.bundle;
+    const land = map.provinces[province];
+    const first = campaign.population[land?.id ?? ''] ?? 0;
+    return Math.round(first * (balance.economy.growth[land?.terrain ?? 'plain'] + sumOf(w, s, province, 'growth')) + ALMOST);
   },
 
   desertion: (w, missing) => w.bundle.balance.economy.desertion * missing,
+
+  assimilationCost: (w, s, province) => ((s.people[province] ?? 0) * w.rules.stability.foreignShare(s, province) * w.bundle.balance.assimilation.costPerThousand) / 1000,
 };
 export default economy;

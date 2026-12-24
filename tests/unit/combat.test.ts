@@ -13,7 +13,7 @@ describe('strength of the classes, per 1,000 men', () => {
     w = (await realWorlds())[SU_CHEP]!;
     s = { ...startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 3 }), corps: [] };
   });
-  const one = (unitClass: string, lag = 0): Corps => ({ id: 1, faction: 0, number: 1, at: 4, cameFrom: null, units: [{ class: unitClass, lag, men: 1000 }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: 0, lost: 0, homes: { 4: 1000 } });
+  const one = (unitClass: string, lag = 0): Corps => ({ id: 1, faction: 0, number: 1, at: 4, cameFrom: null, units: [{ class: unitClass, lag, men: 1000 }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: 0, lost: 0, raised: 0, homes: { 4: 1000 } });
 
   test.each([['chinh-quy', 1100, 1300], ['quan-dan', 700, 900], ['co-dong', 1250, 800], ['cong-pha', 0, 0]])('%s', (unitClass, attack, defence) => {
     const [from] = w.graph.neighbours[5]!.filter((p) => !s.buildings[p]?.includes('ngua'));
