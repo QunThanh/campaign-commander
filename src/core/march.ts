@@ -1,7 +1,7 @@
 import { friendly, hostile } from './diplomacy.ts';
 import { findPath } from './graph.ts';
 import type { World } from './rules.ts';
-import { corpsAt, holderOf, withCorpsIndex, type Corps, type GameState } from './state.ts';
+import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type GameState } from './state.ts';
 
 export interface Stop { at: number; turn: number; fight: boolean }
 export interface Plan { path: number[]; stops: Stop[]; turns: number }
@@ -24,6 +24,9 @@ export function attackable(s: GameState, faction: number, province: number): boo
   const holder = holderOf(s, province);
   return holder === 0 || hostile(s, faction, holder - 1);
 }
+
+/** Whether a corps has enough men to take a province. Each corps of a joint attack needs them. */
+export const canCapture = (w: World, corps: Corps): boolean => menOf(corps) >= w.bundle.balance.combat.captureMen;
 
 export function heldByFriend(s: GameState, faction: number, province: number): boolean {
   const holder = holderOf(s, province);

@@ -36,6 +36,46 @@ describe('sieges', () => {
 });
 
 describe('taking land', () => {
+  /** An attack on land without any defenders by corps of these sizes. */
+  const attackBy = (...sizes: number[]) => {
+    const game = noLuck(testGame({ links: 'a-b', factions: { me: 'a' } }));
+    const { w, s, p, corps } = game;
+    s.garrison[p('b')] = 0;
+    const mine = sizes.map((men) => corps('me', 'a', men, attack(p('b'))));
+    const { state, events } = runTurn(w, s);
+    return { owner: state.owner[p('b')], corps: mine.map((one) => find(state, one)), cancelled: ofType(events, 'orderCancelled').length, assaults: ofType(events, 'assault').length, b: p('b'), a: p('a') };
+  };
+
+  test('takes more than 20 men', () => {
+    const few = attackBy(20);
+    expect(few).toMatchObject({ owner: 0, cancelled: 1, assaults: 0, corps: [{ at: few.a, order: null, engaged: false }] });
+    const enough = attackBy(21);
+    expect(enough).toMatchObject({ owner: 1, cancelled: 0, assaults: 1, corps: [{ at: enough.b }] });
+  });
+
+  test('a corps that is too small does not come along with a larger one', () => {
+    const both = attackBy(20, 21);
+    expect(both).toMatchObject({ owner: 1, cancelled: 1, corps: [{ at: both.a }, { at: both.b }] });
+  });
+
+  test('a corps worn down to 20 men gives up its attack', () => {
+    const { w, s, p, corps } = noLuck(testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, wars: ['me-enemy'] }));
+    const mine = corps('me', 'a', 20, { ...attack(p('b')), engaged: true, full: 900 });
+    const { state, events } = runTurn(w, s);
+    expect(find(state, mine)).toMatchObject({ at: p('a'), order: null, engaged: false });
+    expect(ofType(events, 'assault')).toEqual([]);
+  });
+
+  test('a province attacked by too few men still pays and grows', () => {
+    const peopleAfter = (men: number) => {
+      const { w, s, p, corps } = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, wars: ['me-enemy'] });
+      if (men > 0) corps('me', 'a', men, attack(p('b')));
+      return runTurn(w, s).state.people[p('b')];
+    };
+    expect(peopleAfter(20)).toBe(peopleAfter(0));
+    expect(peopleAfter(21)).toBeLessThan(peopleAfter(0) ?? 0);
+  });
+
   test('a lord\'s province is occupied, and freed when it is taken back', () => {
     const { w, s, p, corps } = noLuck(testGame({ links: 'a-b b-c', factions: { me: 'a', enemy: 'c b' }, wars: ['me-enemy'] }));
     const mine = corps('me', 'a', 5000, attack(p('b')));

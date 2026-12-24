@@ -18,6 +18,7 @@ import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
 import { CorpsPanel } from './panel/CorpsPanel.tsx';
 import { CountriesPanel } from './panel/CountriesPanel.tsx';
+import { DisbandQuestion } from './panel/DisbandQuestion.tsx';
 import { FactionPanel } from './panel/FactionPanel.tsx';
 import { GroupPanel } from './panel/GroupPanel.tsx';
 import { LogPanel } from './panel/LogPanel.tsx';
@@ -211,7 +212,7 @@ export function GameScreen({ world, start, onExit }: Props) {
       return (
         <PeaceTable
           game={game} draft={draft} view={demand} isLocked={isLocked} onDraft={onDraft} onCancel={onEscape}
-          onSign={() => onCommand({ type: 'demandPeace', from: draft.from, demand: { provinces: draft.provinces, men: draft.men } })}
+          onSign={() => onCommand({ type: 'demandPeace', from: draft.from, demand: { provinces: draft.provinces, men: draft.men, money: draft.money } })}
         />
       );
     }
@@ -219,11 +220,11 @@ export function GameScreen({ world, start, onExit }: Props) {
       return (
         <FactionPanel
           game={game} faction={faction} isLocked={isLocked} onCommand={onCommand} onFaction={onFaction} onClose={() => send({ type: 'closeFaction' })}
-          onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0 })}
+          onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0, money: 0 })}
         />
       );
     }
-    const orders = isOwn && <OrderBar game={game} corps={corps} action={action} isLocked={isLocked} onAction={onAction} onCommands={onCommands} />;
+    const orders = isOwn && <OrderBar game={game} corps={corps} action={action} isLocked={isLocked} onAction={onAction} onCommands={onCommands} onDisband={() => send({ type: 'askDisband' })} />;
     if (corps.length > 1) return <GroupPanel game={game} corps={corps} onCorps={onCorps} onClose={onClose}>{orders}</GroupPanel>;
     if (corps[0]) return <CorpsPanel game={game} corps={corps[0]} onClose={onClose}>{orders}</CorpsPanel>;
     if (selection.province === null) return null;
@@ -257,6 +258,7 @@ export function GameScreen({ world, start, onExit }: Props) {
             {hasFailed && <p className="notice bad" role="alert">{TEXT.game.turnFailed}</p>}
             {problem && <p className="notice bad" role="alert">{problem}</p>}
             {confirmWar && <WarQuestion game={game} on={confirmWar.on} onYes={onDeclareWar} onNo={onEscape} />}
+            {selection.isDisbanding && isOwn && corps[0] && <DisbandQuestion game={game} corps={corps[0]} onYes={() => onCommand({ type: 'disband', corps: corps[0]?.id ?? -1 })} onNo={onEscape} />}
             {!confirmWar && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}
             <Offers game={game} isLocked={isLocked} onCommand={onCommand} />
           </div>

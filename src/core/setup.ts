@@ -1,5 +1,5 @@
 import { mainCulture, mixCultures } from './cultures.ts';
-import type { Difficulty } from './packs/types.ts';
+import { withNeeds, type Difficulty } from './packs/types.ts';
 import { random, randomIndex, shuffled } from './random.ts';
 import type { World } from './rules.ts';
 import type { Faction, GameState } from './state.ts';
@@ -37,26 +37,27 @@ function chieftainLands({ bundle, graph }: World, s: GameState): number[][] {
 function placeChieftains(w: World, s: GameState): void {
   const { chieftains } = w.bundle.campaign;
   if (!chieftains) return;
-  const { wall, barracks } = w.bundle.balance.buildings;
+  const { balance } = w.bundle;
+  const seatBuildings = [balance.buildings.wall, balance.buildings.barracks].flatMap((building) => withNeeds(balance, building));
   chieftainLands(w, s).forEach((land, i) => {
     const seat = land[0] as number;
     const province = w.bundle.map.provinces[seat];
     s.factions.push({
       id: `chieftain-${province?.id ?? seat}`, name: chieftains.name.replace('{province}', () => province?.name ?? ''),
       color: chieftains.colors[i % chieftains.colors.length] ?? '#cccccc', kind: 'chieftain', capital: seat, alive: true,
-      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']),
+      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']), money: 0, builtTurn: 0,
     });
     for (const at of land) s.owner[at] = s.factions.length;
-    s.buildings[seat] = [...new Set([...(s.buildings[seat] ?? []), wall, barracks])];
+    s.buildings[seat] = [...new Set([...(s.buildings[seat] ?? []), ...seatBuildings])];
   });
 }
 
 /** Lords as the campaign lists them. One without land is out from the start; one with a lost capital moves to its first province. */
-function lordsOf({ bundle: { campaign, map } }: World, owner: number[]): Faction[] {
+function lordsOf({ bundle: { campaign, map, balance } }: World, owner: number[]): Faction[] {
   return campaign.factions.map((faction, i) => {
     const capital = map.provinces.findIndex((province) => province.id === faction.capital);
     const first = owner.indexOf(i + 1);
-    return { id: faction.id, name: faction.name, color: faction.color, kind: 'major', capital: owner[capital] === i + 1 ? capital : Math.max(first, 0), alive: first >= 0, culture: faction.culture };
+    return { id: faction.id, name: faction.name, color: faction.color, kind: 'major', capital: owner[capital] === i + 1 ? capital : Math.max(first, 0), alive: first >= 0, culture: faction.culture, money: balance.economy.startMoney, builtTurn: 0 };
   });
 }
 
@@ -83,12 +84,13 @@ export function startGame(world: World, options: StartOptions): GameState {
   const { map, campaign, balance } = world.bundle;
   const owner = startingOwners(world);
   const factions = lordsOf(world, owner);
+  const people = map.provinces.map(({ id }) => campaign.population[id] ?? 0);
   const each = <T>(value: T): T[] => owner.map(() => value);
   const s: GameState = {
     turn: 1, random: options.seed >>> 0, difficulty: options.difficulty, player: playerIndex(world, factions, options.player), factions,
     owner, occupier: each(0), buildings: map.provinces.map((province) => [...(campaign.buildings[province.id] ?? [])]),
-    wall: each(0), repairing: each(false), garrison: each(0), people: map.provinces.map(({ id }) => campaign.population[id] ?? 0), cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [],
-    ceasefireOffers: [], allianceAsked: {}, builtTurn: 0, outcome: null,
+    wall: each(0), repairing: each(false), garrison: each(0), people, peak: [...people], cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [],
+    ceasefireOffers: [], allianceAsked: {}, outcome: null,
   };
   placeChieftains(world, s);
   const garrison = world.rules.setup.garrison(world, s.difficulty);

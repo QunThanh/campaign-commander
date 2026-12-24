@@ -49,7 +49,7 @@ const takesPart = (s: GameState, faction: number): boolean =>
 const supply: Rules['supply'] = {
   strain(w, s, corps) {
     if (!takesPart(s, corps.faction)) return null;
-    const { supply: numbers, buildings } = w.bundle.balance;
+    const { supply: numbers } = w.bundle.balance;
     const neighbours = w.graph.neighbours[corps.at] ?? [];
     const enemies = neighbours.filter((next) => corpsAt(s, next).some((other) => hostile(s, other.faction, corps.faction))).length;
     // Land of our own side next door keeps the road open, however many enemies there are.
@@ -59,8 +59,7 @@ const supply: Rules['supply'] = {
     if (!cutOff && !surrounded) return null;
     const fromCutOff = cutOff ? Math.min(numbers.cutOffMax, numbers.cutOffFirst + numbers.cutOffStep * corps.cutOffTurns) : 0;
     const fromEnemies = surrounded ? Math.min(numbers.surroundedMax, numbers.surroundedPerProvince * enemies) : 0;
-    const granary = heldByFriends(s, corps.faction, corps.at) && s.buildings[corps.at]?.includes(buildings.granary);
-    return { cutOff, surrounded, loss: Math.min(numbers.totalMax, fromCutOff + fromEnemies) * (granary ? numbers.granaryFactor : 1) };
+    return { cutOff, surrounded, loss: Math.min(numbers.totalMax, fromCutOff + fromEnemies) };
   },
 };
 export default supply;

@@ -33,6 +33,7 @@ export function CorpsPanel({ game, corps, onClose, children }: Props) {
             { name: TEXT.corps.men, value: numberWords(menOf(corps)) },
             ...(hasRanks ? [{ name: TEXT.corps.rank, value: experience.short, title: experience.rank }] : []),
             { name: TEXT.corps.speed, value: TEXT.corps.perTurn(world.rules.movement.speed(world, corps)) },
+            ...(corps.faction === state.player ? [{ name: TEXT.corps.wage, value: numberWords(world.rules.economy.wage(world, state, corps)) }] : []),
             ...(corps.engines > 0 ? [{ name: kindName(bundle, 'siege'), value: `${working}/${corps.engines}`, title: TEXT.corps.working(working, corps.engines) }] : []),
           ]}
         />

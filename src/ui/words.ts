@@ -1,19 +1,27 @@
 import type { Problem } from '../core/commands.ts';
 import { allied, warBetween } from '../core/diplomacy.ts';
+import { gainOf, type Books } from '../core/economy.ts';
 import { eraBehind } from '../core/eras.ts';
 import type { Game } from '../core/game.ts';
 import { nextRank, rankOf } from '../core/experience.ts';
 import { planOf } from '../core/march.ts';
 import type { Bundle, Difficulty } from '../core/packs/types.ts';
+import type { RaiseProblem } from '../core/recruit.ts';
 import { isFriend, isHated, opinionOf } from '../core/relations.ts';
 import type { AllianceReason, Strain, World } from '../core/rules.ts';
-import { holderOf, menOf, type Corps, type CorpsKind, type Effort, type GameState, type TurnEvent, type Unit } from '../core/state.ts';
+import { holderOf, homecoming, menOf, type Corps, type CorpsKind, type Effort, type GameState, type TurnEvent, type Unit } from '../core/state.ts';
 import type { SendAction } from '../core/targets.ts';
 import type { SavedNote, SavedProblem } from './savedGames.ts';
 
 // Everything the player reads is here, except messages about faulty packs (core) and graphics (render). Names come from the packs.
 
 export const numberWords = (value: number): string => Math.round(value).toLocaleString('vi-VN');
+/** "+500", "−140" or "0". */
+export const changeWords = (value: number): string => {
+  const rounded = Math.round(value);
+  if (rounded === 0) return '0';
+  return `${rounded > 0 ? '+' : '−'}${numberWords(Math.abs(rounded))}`;
+};
 export const percentWords = (share: number): string => `${Math.round(share * 100)}%`;
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: 'Dễ', normal: 'Vừa', hard: 'Khó', extreme: 'Cực khó' };
@@ -55,10 +63,13 @@ export const PROBLEM_WORDS: Record<Problem | 'busy', string> = {
   needsWar: 'Phải có chiến tranh với nước này trước.',
   noRoute: 'Không có đường tới đó.',
   tooFew: 'Quân đoàn quá ít người để tách đôi.',
+  tooFewToAttack: 'Quân đoàn quá ít lính để đánh chiếm tỉnh.',
   notYours: 'Bạn không nắm giữ tỉnh này.',
   besieged: 'Tỉnh đang bị đánh nên chưa tuyển được.',
   tooFewPeople: 'Không đủ người để tuyển.',
   tooManyCorps: 'Đã đủ số quân đoàn. Có thêm tỉnh hoặc gộp bớt thì mới lập thêm được.',
+  needsBuilding: 'Tỉnh còn thiếu công trình cần có trước.',
+  noMoney: 'Không đủ tiền.',
   noSiege: 'Không có máy công thành nào đủ lính để bắn.',
   hasEngines: 'Quân đoàn có máy công thành chỉ bắn phá tường, không tiến công.',
   noWall: 'Tỉnh này không còn tường để bắn.',
@@ -84,6 +95,8 @@ export const PROBLEM_WORDS: Record<Problem | 'busy', string> = {
   notAdjacent: 'Tỉnh đòi phải nối liền với đất của bạn.',
   notTheirs: 'Có tỉnh không còn là của họ để giao.',
   men: 'Số quân đòi quá ít hoặc nhiều hơn số họ có.',
+  money: 'Số tiền đòi nhiều hơn số họ có.',
+  badMoney: 'Số tiền đòi phải là số nguyên, từ 0 trở lên.',
 };
 
 /** What to say when some of the commands to several corps were turned down. The most common reason stands for all. */
@@ -101,6 +114,69 @@ export function unitName(bundle: Bundle, unit: Unit): string {
   const found = bundle.units.classes.find(({ id }) => id === unit.class);
   return found?.eras[eraBehind(bundle, unit.lag) ?? ''] ?? found?.name ?? unit.class;
 }
+
+// ---------- Money ----------
+
+/** What a country has and what the next turn does to it, item by item. */
+export function moneyWords({ money, tax, buildings, trade, wages, change, isShort }: Books): { value: string; lines: [string, string][]; warning: string | null } {
+  return {
+    value: `${numberWords(money)} (${changeWords(change)})`,
+    lines: [['Thuế', changeWords(tax)], ['Công trình', changeWords(buildings)], ['Giao thương', changeWords(trade)], ['Lương', changeWords(-wages)]],
+    warning: isShort ? 'Lượt tới không đủ trả lương, quân sẽ đào ngũ.' : null,
+  };
+}
+
+const buildingName = ({ units }: Bundle, building: string): string => units.buildings.find(({ id }) => id === building)?.name ?? building;
+
+/** "+60 tiền mỗi lượt, 20 lượt hoàn vốn", "+100 dân mỗi lượt", or the note of the building when it does neither. */
+export function buildingWords(world: World, state: GameState, province: number, building: string): string {
+  const { money, people } = gainOf(world, state, province, building);
+  const price = world.bundle.balance.construction[building]?.price ?? 0;
+  const parts = [
+    ...(Math.round(money) > 0 ? [`${changeWords(money)} tiền mỗi lượt, ${numberWords(Math.ceil(price / money))} lượt hoàn vốn`] : []),
+    ...(people > 0 ? [`${changeWords(people)} dân mỗi lượt`] : []),
+  ];
+  return parts.join(', ') || (world.bundle.units.buildings.find(({ id }) => id === building)?.note ?? '');
+}
+
+const lackWords = (bundle: Bundle, building: string | null | undefined): string => (building ? `Cần có ${buildingName(bundle, building)} trước.` : PROBLEM_WORDS.needsBuilding);
+const shortWords = (state: GameState, price: number): string => `Còn thiếu ${numberWords(Math.max(0, price - (state.factions[state.player]?.money ?? 0)))} tiền.`;
+
+/** Why the player cannot build something, with what is missing. */
+export function buildRefusal({ bundle }: World, state: GameState, building: string, problem: Problem): string {
+  const plan = bundle.balance.construction[building];
+  if (problem === 'needsBuilding') return lackWords(bundle, plan?.needs);
+  return problem === 'noMoney' ? shortWords(state, plan?.price ?? 0) : PROBLEM_WORDS[problem];
+}
+
+/** Why the player cannot raise a corps, with what is missing. */
+export function raiseRefusal(world: World, state: GameState, province: number, kind: CorpsKind, men: number, problem: RaiseProblem): string {
+  const { rules, bundle } = world;
+  if (problem === 'needsBuilding') return lackWords(bundle, rules.recruit.needs(world, kind));
+  if (problem === 'noMoney') return shortWords(state, rules.economy.raiseCost(world, state, province, kind, men));
+  if (problem === 'tooFewPeople' && kind === 'siege' && men <= rules.recruit.available(world, state, province)) return TEXT.province.perEngine(numberWords(bundle.balance.combat.menPerEngine));
+  return PROBLEM_WORDS[problem];
+}
+
+/** What a new corps adds to the wages, and a warning when the next turn cannot pay them. */
+export function upkeepWords(before: Books, after: Books): { text: string; warning: string | null } {
+  const missing = -(after.money + after.change);
+  return {
+    text: `Thêm ${numberWords(after.wages - before.wages)} lương mỗi lượt.`,
+    warning: after.isShort ? `Lượt tới thiếu ${numberWords(missing)} tiền trả lương, quân sẽ đào ngũ.` : null,
+  };
+}
+
+/** Whether to send the men of a corps home, and where that is. */
+export function disbandQuestion({ state, bundle }: Game, corps: Corps): { title: string; text: string } {
+  const homes = [...homecoming(corps)].map(([province, men]) => {
+    const lost = state.owner[province] === state.player + 1 ? '' : ' (không còn là đất của bạn)';
+    return `${numberWords(men)} người về ${provinceName(bundle, province)}${lost}`;
+  });
+  return { title: `Giải tán quân đoàn ${corps.number}?`, text: `Lính về quê làm dân: ${homes.join(', ')}.${corps.engines > 0 ? ' Máy công thành sẽ mất.' : ''}` };
+}
+
+// ---------- Orders ----------
 
 const arrivalWords = (turns: number | undefined): string => {
   if (turns === undefined) return 'không còn đường tới';
@@ -270,6 +346,7 @@ const EVENT_WORDS: { [T in TurnEvent['type']]: (event: EventOf<T>, tell: Teller)
     const trouble = [cutOff ? 'cô lập' : '', surrounded ? 'bao vây' : ''].filter(Boolean).join(' và ');
     return isMe(faction) ? `${number(corps)} ở ${at(province)} bị ${trouble}, mất ${numberWords(lost)} quân.` : null;
   },
+  deserted: ({ faction, men }, { isMe }) => (isMe(faction) ? `Không đủ tiền trả lương: ${numberWords(men)} quân đã bỏ đi.` : null),
   retreated: ({ corps, faction, from, to }, { at, isMe, number }) => (isMe(faction) ? `${number(corps)} còn quá ít lính, đã kéo máy từ ${at(from)} lùi về ${at(to)}.` : null),
   destroyed: ({ faction, province }, { at, isMe }) => (isMe(faction) ? `Một quân đoàn của bạn ở ${at(province)} đã tan rã.` : null),
   wallRepaired: ({ province }, { state, at, isMe }) => (isMe(holderOf(state, province) - 1) ? `Tường ${at(province)} đã sửa xong.` : null),
@@ -290,8 +367,9 @@ const EVENT_WORDS: { [T in TurnEvent['type']]: (event: EventOf<T>, tell: Teller)
     return refused ? `${Who(to)} từ chối ngưng chiến với ${who(by)}.` : `${Who(by)} xin ngưng chiến với ${who(to)}.`;
   },
   ceasefire: ({ sides: [a, b] }, { who, Who }) => `${Who(a)} và ${who(b)} đã ngưng chiến.`,
-  peace: ({ winner, loser, provinces, men }, { who, Who, at }) => {
-    const gains = [provinces.map(at).join(', '), men > 0 ? `${numberWords(men)} quân` : ''].filter(Boolean).join(' và ');
+  peace: ({ winner, loser, provinces, men, money }, { who, Who, at }) => {
+    const parts = [provinces.map(at).join(', '), men > 0 ? `${numberWords(men)} quân` : '', money > 0 ? `${numberWords(money)} tiền` : ''].filter(Boolean);
+    const gains = [parts.slice(0, -1).join(', '), ...parts.slice(-1)].filter(Boolean).join(' và ');
     return `${Who(winner)} thắng ${who(loser)} và ký hòa bình, ${gains ? `nhận ${gains}` : 'không đòi gì'}.`;
   },
   eliminated: ({ faction }, { Who }) => `${Who(faction)} đã mất nước.`,
@@ -355,7 +433,7 @@ export const TEXT = {
       ['Bấm', 'chọn tỉnh hoặc quân đoàn'], ['Kéo chuột', 'chọn nhiều quân đoàn'], ['Cmd hoặc Ctrl + bấm', 'thêm, bớt quân đoàn'], ['Kéo chuột phải', 'di chuyển bản đồ, hoặc giữ phím cách rồi kéo'],
       ['Con lăn', 'phóng to, thu nhỏ'], ['Esc', 'quay lại một bước'],
     ] as [string, string][],
-    provinces: 'Số tỉnh', people: 'Dân', men: 'Tổng quân', corps: 'Số quân đoàn',
+    provinces: 'Số tỉnh', people: 'Dân', men: 'Tổng quân', corps: 'Số quân đoàn', money: 'Tiền',
     listNames: { army: 'Quân của bạn', countries: 'Ngoại giao', wars: 'Chiến sự', log: 'Nhật ký' }, lists: 'Danh sách',
     idle: (count: number) => (count > 0 ? `Quân của bạn, ${count} quân đoàn chưa có lệnh` : 'Quân của bạn'),
     leaving: 'Rời ván chưa lưu', leavingQuestion: 'Vẫn chưa lưu được ván này. Rời đi thì mất những gì đã chơi từ lần lưu cuối.', leave: 'Vẫn rời đi', stay: 'Ở lại',
@@ -368,7 +446,7 @@ export const TEXT = {
   corps: {
     name: 'Quân đoàn', number: (number: number) => `Quân đoàn ${number}`, of: (number: number, country: string) => `Quân đoàn ${number} của ${country}`,
     place: (province: string) => `Đóng ở ${province}`, foreignPlace: (country: string, province: string) => `Quân của ${country}, đóng ở ${province}`, card: (number: number) => `QĐ${number}`, cardOf: (number: number, men: string) => `Quân đoàn ${number}, ${men} quân`, at: (number: number, province: string) => `Quân đoàn ${number}, ${province}`,
-    men: 'Quân số', rank: 'Cấp bậc', wins: 'Kinh nghiệm', winsNote: 'Mỗi trận thắng được từ 1 điểm, trận ngang sức được nhiều hơn. Tính trung bình theo số quân, nên lính mới vào sẽ làm giảm.', working: (working: number, all: number) => `${working}/${all} máy đủ lính để bắn`, recovering: (men: string, upTo: string) => `Hồi ${men} quân mỗi lượt, tới ${upTo}.`, notRecovering: 'Quân bị thương chỉ hồi trên đất mình, khi không bị đánh.', speed: 'Tốc độ', perTurn: (provinces: number) => `${provinces} tỉnh/lượt`, resting: 'Nghỉ lượt này để chỉnh đốn sau trận đánh.',
+    men: 'Quân số', rank: 'Cấp bậc', wins: 'Kinh nghiệm', winsNote: 'Mỗi trận thắng được từ 1 điểm, trận ngang sức được nhiều hơn. Tính trung bình theo số quân, nên lính mới vào sẽ làm giảm.', working: (working: number, all: number) => `${working}/${all} máy đủ lính để bắn`, recovering: (men: string, upTo: string) => `Hồi ${men} quân mỗi lượt, tới ${upTo}.`, notRecovering: 'Quân bị thương chỉ hồi trên đất mình, khi không bị đánh.', speed: 'Tốc độ', wage: 'Lương mỗi lượt', perTurn: (provinces: number) => `${provinces} tỉnh/lượt`, resting: 'Nghỉ lượt này để chỉnh đốn sau trận đánh.',
     own: 'Quân của bạn', count: (count: number, most: number) => `${count}/${most} quân đoàn`, none: 'Bạn không còn quân đoàn nào.',
   },
   orders: {
@@ -377,6 +455,8 @@ export const TEXT = {
     attack: 'Tiến công', move: 'Di chuyển', bombard: 'Bắn phá tường', defend: 'Phòng thủ', merge: 'Gộp', split: 'Tách đôi', clear: 'Hủy lệnh',
     engines: (name: string) => `Quân đoàn có ${name.toLocaleLowerCase('vi')} chỉ bắn phá tường, không tiến công.`,
     mergeEngines: (name: string) => `Sau khi gộp, cả quân đoàn có ${name.toLocaleLowerCase('vi')} nên không tiến công được nữa.`,
+    fewMen: (men: string) => `Phải có ít nhất ${men} lính mới đánh chiếm được tỉnh.`,
+    disband: 'Giải tán', disbandNote: 'Lính về quê làm dân, không phải trả lương nữa',
     noOrders: 'Chưa có lệnh nào để hủy.', defending: 'Đang phòng thủ rồi.',
     noMates: 'Không có quân đoàn nào khác của bạn ở tỉnh này để gộp.', mergeNote: 'Mất 1 lượt, trong lượt đó cả hai cùng phòng thủ.', mergeInto: (number: number) => `Gộp vào quân đoàn ${number}`,
   },
@@ -385,10 +465,10 @@ export const TEXT = {
   },
   province: {
     name: 'Tỉnh', modern: 'Nay thuộc', seatOf: (country: string) => `Căn cứ của ${country}`, heldBy: (country: string) => `Đang bị ${country} tạm chiếm`, showCountry: (country: string) => `Xem nước ${country}`,
-    people: 'Dân', cultures: 'Văn hóa', recruits: 'Tuyển được', wall: 'Máu tường', repair: 'Sửa tường', stopRepair: 'Ngừng sửa', troops: 'Quân trong tỉnh',
-    raise: 'Tuyển quân', raiseHint: (province: string, men: string) => `${province}, còn tuyển được ${men} người`, men: 'Số lính', menSlider: 'Kéo để chọn số lính', raiseNote: 'Mỗi lần tuyển thành một quân đoàn mới.', noRaise: 'Đất tạm chiếm chưa tuyển quân được.',
+    people: 'Dân', cultures: 'Văn hóa', recruits: 'Tuyển được', income: 'Thu mỗi lượt', growth: 'Dân tăng', wall: 'Máu tường', repair: 'Sửa tường', stopRepair: 'Ngừng sửa', troops: 'Quân trong tỉnh',
+    raise: 'Tuyển quân', raiseHint: (province: string, men: string) => `${province}, còn tuyển được ${men} người`, men: 'Số lính', menSlider: 'Kéo để chọn số lính', raiseNote: (money: string) => `Mỗi lần tuyển thành một quân đoàn mới. Kho có ${money} tiền.`, price: (money: string) => `${money} tiền`, noRaise: 'Đất tạm chiếm chưa tuyển quân được.',
     withEngines: (units: string, engines: number, name: string) => `${units}, ${engines} ${name.toLocaleLowerCase('vi')}`,
-    perEngine: (men: string) => `Cần ít nhất ${men} lính cho một máy.`, buildings: 'Công trình', noBuildings: 'Chưa xây gì.', buildingHint: 'Rê chuột vào một công trình để xem tác dụng.', aboutBuilding: (name: string, note: string) => `${name}: ${note}`, addBuilding: 'Dựng công trình', buildNote: (province: string) => `${province}, mỗi lượt dựng được một cái`, build: (name: string) => `Dựng ${name}`,
+    perEngine: (men: string) => `Cần ít nhất ${men} lính cho một máy.`, buildings: 'Công trình', noBuildings: 'Chưa xây gì.', buildingHint: 'Rê chuột vào một công trình để xem tác dụng.', aboutBuilding: (name: string, note: string) => `${name}: ${note}`, addBuilding: 'Dựng công trình', buildNote: (province: string, money: string) => `${province}, mỗi lượt dựng được một cái. Kho có ${money} tiền.`, build: (name: string) => `Dựng ${name}`,
     garrison: (men: string) => `${men} người dân giữ đất`, noCorps: 'Không có quân đoàn nào.',
   },
   country: {
@@ -400,18 +480,18 @@ export const TEXT = {
     war: 'Tuyên chiến', justWar: 'Cuộc chiến hợp lý', unjustWar: 'Cuộc chiến vô lý', offer: 'Liên minh', offerNote: (chance: string) => `Nhận lời ${chance}`,
     leave: 'Hủy liên minh', leaveNote: 'Mất lòng cả đồng minh lẫn các nước khác',
     ceasefire: 'Ngưng chiến', ceasefireNote: (chance: string) => `Nhận lời ${chance}, trả lại đất đã chiếm`,
-    demand: 'Đòi bồi thường', demandNote: 'Đòi đất và quân', demandAt: (share: string) => `Cần tiến độ ${share}`, reasons: 'Họ nghĩ gì về liên minh', note: 'Mức thân thiện với bạn', summary: (provinces: number, label: string) => `${provinces} tỉnh, ${label.toLocaleLowerCase('vi')}`,
+    demand: 'Đòi bồi thường', demandNote: 'Đòi đất, quân và tiền', demandAt: (share: string) => `Cần tiến độ ${share}`, reasons: 'Họ nghĩ gì về liên minh', note: 'Mức thân thiện với bạn', summary: (provinces: number, label: string) => `${provinces} tỉnh, ${label.toLocaleLowerCase('vi')}`,
   },
   wars: {
     name: 'Chiến sự', none: 'Bạn không có chiến tranh với ai.', since: (turn: number) => `Từ lượt ${turn}`, ours: 'Tiến độ của bạn', theirs: 'Tiến độ của họ',
-    enough: 'Đủ để đòi bồi thường', note: (share: string) => `Đạt ${share} thì đòi được đất và quân`,
+    enough: 'Đủ để đòi bồi thường', note: (share: string) => `Đạt ${share} thì đòi được đất, quân và tiền`,
   },
   offers: {
     name: 'Lời xin ngưng chiến', title: (country: string) => `${country} xin ngưng chiến`, text: 'Nhận thì hai bên trả lại đất đã chiếm của nhau.', accept: 'Nhận', refuse: 'Từ chối', silence: 'Không trả lời là từ chối.',
   },
   peace: {
     name: 'Đòi bồi thường', title: (country: string) => `Đòi ${country}`, how: 'Bấm tỉnh trên bản đồ hoặc trong danh sách để thêm, bớt. Tỉnh tô xanh là còn thêm được.',
-    occupied: 'đang chiếm', men: 'Số quân đòi thêm', menNote: (least: string) => `0, hoặc từ ${least} trở lên`, price: 'Giá', points: 'Điểm đang có', left: 'Còn lại',
+    occupied: 'đang chiếm', men: 'Số quân đòi thêm', menNote: (least: string) => `0, hoặc từ ${least} trở lên`, money: 'Số tiền đòi thêm', moneyNote: (most: string) => `Họ có ${most} tiền`, price: 'Giá', points: 'Điểm đang có', left: 'Còn lại',
     returned: 'Đất đang chiếm mà không đòi sẽ phải trả lại.', sign: 'Ký hòa bình',
   },
 };

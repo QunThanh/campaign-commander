@@ -23,7 +23,7 @@ const setup: Rules['setup'] = {
     const { start, levyClass } = w.bundle.balance;
     const corps: Corps[] = [];
     const add = (faction: number, number: number, at: number, units: Unit[], order: Corps['order']) =>
-      corps.push({ id: corps.length + 1, faction, number, at, cameFrom: null, units, order, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: menOf({ units }), lost: 0 });
+      corps.push({ id: corps.length + 1, faction, number, at, cameFrom: null, units, order, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: menOf({ units }), lost: 0, homes: { [at]: menOf({ units }) } });
 
     let lords = 0;
     s.factions.forEach((faction, i) => {

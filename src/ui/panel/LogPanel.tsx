@@ -7,7 +7,7 @@ import { Head, Panel } from './parts.tsx';
 
 const EVENT_ICONS: Record<TurnEvent['type'], IconName> = {
   marched: 'walking-boot', clash: 'crossed-swords', assault: 'crossed-swords', bombarded: 'catapult', captured: 'flying-flag', occupied: 'flying-flag', liberated: 'flying-flag',
-  chieftainJoined: 'rally-the-troops', merged: 'backup', attrition: 'flame', retreated: 'walking-boot', destroyed: 'cancel', wallRepaired: 'round-shield', orderCancelled: 'cancel',
+  chieftainJoined: 'rally-the-troops', merged: 'backup', attrition: 'flame', deserted: 'walking-boot', retreated: 'walking-boot', destroyed: 'cancel', wallRepaired: 'round-shield', orderCancelled: 'cancel',
   warDeclared: 'sword-clash', allianceEnded: 'cancel', effortEnded: 'shaking-hands', allied: 'shaking-hands', ceasefireOffered: 'dove', ceasefire: 'dove', peace: 'peace-dove', eliminated: 'cancel', gameOver: 'crown',
 };
 

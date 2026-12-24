@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { orderProblem, type Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
+import { canCapture } from '../../core/march.ts';
 import type { Corps } from '../../core/state.ts';
 import type { SendAction } from '../../core/targets.ts';
 import { Icon, SiegeIcon } from '../art.tsx';
 import { groupOrder, isTogether, mergeCommands } from '../group.ts';
 import type { Selection } from '../selection.ts';
-import { kindName, PROBLEM_WORDS, targetHint, TEXT } from '../words.ts';
+import { kindName, numberWords, PROBLEM_WORDS, targetHint, TEXT } from '../words.ts';
 import { Act } from './parts.tsx';
 
 interface Props {
@@ -17,6 +18,7 @@ interface Props {
   isLocked: boolean;
   onAction: (action: Selection['action']) => void;
   onCommands: (commands: readonly Command[]) => void;
+  onDisband: () => void;
 }
 
 const SEND: SendAction[] = ['attack', 'bombard', 'move'];
@@ -29,7 +31,7 @@ const Order = ({ name, icon, isPressed, isOff, why, onClick }: OrderProps) => (
   <button type="button" aria-pressed={isPressed} disabled={isOff} title={isOff ? why : undefined} onClick={onClick}><span className="medal">{icon}</span>{name}</button>
 );
 
-export function OrderBar({ game, corps, action, isLocked, onAction, onCommands }: Props) {
+export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, onDisband }: Props) {
   const isGroup = corps.length > 1;
   const isApart = !isTogether(corps);
   const isEngaged = corps.every(({ engaged }) => engaged);
@@ -37,6 +39,9 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands }
   const withEngines = corps.filter(({ engines }) => engines > 0).length;
   /** Corps with engines only fire at walls, all others only attack. */
   const canUse: Record<SendAction, boolean> = { attack: withEngines < corps.length, move: true, bombard: withEngines > 0 };
+  /** Nobody who could attack has enough men for it. */
+  const isTooSmall = canUse.attack && !corps.some((one) => one.engines === 0 && canCapture(game.world, one));
+  const fewMen = TEXT.orders.fewMen(numberWords(game.bundle.balance.combat.captureMen));
   const merging = mergeCommands(corps);
   const siege = kindName(game.bundle, 'siege');
   const isDefending = corps.every(({ order }) => order?.type === 'defend');
@@ -47,7 +52,7 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands }
   return (
     <section className="row" aria-label={TEXT.orders.name}>
       <div className="orders">
-        {SEND.filter((id) => canUse[id]).map((id) => <Order key={id} name={TEXT.orders[id]} icon={ORDER_ICONS[id]} isPressed={action === id} isOff={isOff} onClick={() => choose(id)} />)}
+        {SEND.filter((id) => canUse[id]).map((id) => <Order key={id} name={TEXT.orders[id]} icon={ORDER_ICONS[id]} isPressed={action === id} isOff={isOff || (id === 'attack' && isTooSmall)} why={id === 'attack' && isTooSmall ? fewMen : undefined} onClick={() => choose(id)} />)}
         <Order name={TEXT.orders.defend} icon={ORDER_ICONS.defend} isOff={isOff || isDefending} why={isDefending ? TEXT.orders.defending : undefined} onClick={() => onCommands(groupOrder(corps, { type: 'defend' }))} />
         <Order name={TEXT.orders.merge} icon={ORDER_ICONS.merge} isPressed={action === 'merge'} isOff={isOff || (isGroup && !merging)} why={isApart ? TEXT.orders.apart : undefined} onClick={onMerge} />
         <Order name={TEXT.orders.split} icon={<Icon name="split-arrows" />} isOff={isOff || isApart} why={isApart ? TEXT.orders.apart : undefined} onClick={() => onCommands(corps.map(({ id }) => ({ type: 'split', corps: id })))} />
@@ -57,8 +62,10 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands }
         />
       </div>
       {isEngaged && <p className="muted">{PROBLEM_WORDS.engaged}</p>}
+      {isTooSmall && !isEngaged && <p className="muted">{fewMen}</p>}
       {withEngines > 0 && <p className="muted">{TEXT.orders.engines(siege)}</p>}
       {merging && withEngines > 0 && withEngines < corps.length && <p className="muted">{TEXT.orders.mergeEngines(siege)}</p>}
+      {!isGroup && <Act name={TEXT.orders.disband} note={TEXT.orders.disbandNote} icon="three-friends" isOff={isOff} onClick={onDisband} />}
     </section>
   );
 }

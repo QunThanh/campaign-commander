@@ -189,8 +189,8 @@ describe('the computer', () => {
     expect(at(0)).toEqual(new Set(['bombard']));
   });
 
-  test('raises engines when an enemy hides behind walls', () => {
-    const game = testGame({ links: 'me-b b-c', factions: { me: 'me', lord: 'b c' }, buildings: { me: ['wall'] }, wars: ['me-lord'], thinking: true });
+  test('raises engines when an enemy hides behind walls and it has a forge', () => {
+    const game = testGame({ links: 'me-b b-c', factions: { me: 'me', lord: 'b c' }, buildings: { me: ['wall'], b: ['forge'] }, wars: ['me-lord'], thinking: true });
     game.corps('lord', 'b', 1000);
     const { corps, people } = game.s;
     game.s.people = [...people];

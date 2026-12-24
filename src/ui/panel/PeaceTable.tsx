@@ -58,6 +58,10 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
           <span>{TEXT.peace.men}<small>{TEXT.peace.menNote(numberWords(minMen))}</small></span>
           <input type="number" min={0} step={100} value={draft.men} disabled={isLocked} onChange={(event) => onDraft({ ...draft, men: Number(event.target.value) || 0 })} />
         </label>
+        <label className="men">
+          <span>{TEXT.peace.money}<small>{TEXT.peace.moneyNote(numberWords(loser.money))}</small></span>
+          <input type="number" min={0} max={loser.money} step={100} value={draft.money} disabled={isLocked} onChange={(event) => onDraft({ ...draft, money: Number(event.target.value) || 0 })} />
+        </label>
       </div>
     </Panel>
   );

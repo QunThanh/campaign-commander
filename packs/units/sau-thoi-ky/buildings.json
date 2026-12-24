@@ -1,17 +1,17 @@
 {
   "buildings": [
-    {"id":"thanh","name":"Thành lũy","note":"+35% phòng thủ khi còn đủ máu, sửa được","showAt":"mid"},
+    {"id":"thanh","name":"Thành","note":"+20% thuế, dân tăng thêm 0,25% mỗi lượt","showAt":"mid"},
+    {"id":"tuong","name":"Tường","note":"+35% phòng thủ khi còn đủ máu, che quân bên trong, sửa được","showAt":"near"},
     {"id":"hao","name":"Hào","note":"+15% phòng thủ, biên giới thành hào","showAt":"near"},
-    {"id":"trai","name":"Trại lính","note":"Tuyển ra quân chính quy thay vì quân dân","showAt":"near"},
-    {"id":"ngua","name":"Chuồng ngựa","note":"+20% sức công của kỵ binh, tuyển được nhiều kỵ binh hơn","showAt":"near"},
-    {"id":"ren","name":"Lò rèn","note":"Lên thời kỳ mới","showAt":"near"},
-    {"id":"kho","name":"Kho lương","note":"Quân bị vây, cô lập chỉ hao một nửa","showAt":"near"},
-    {"id":"ruong","name":"Ruộng lúa","note":"Tăng lương thực","showAt":"near"},
-    {"id":"cho","name":"Chợ","note":"Tăng thuế","showAt":"near"},
-    {"id":"ben","name":"Bến thuyền","note":"Đóng thuyền","showAt":"near"},
+    {"id":"trai","name":"Trại lính","note":"Tuyển ra quân chính quy, giá tuyển và lương rẻ hơn 25%","showAt":"near"},
+    {"id":"ngua","name":"Chuồng ngựa","note":"Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây","showAt":"near"},
+    {"id":"ren","name":"Lò rèn","note":"Cho tuyển máy công thành","showAt":"near"},
+    {"id":"ruong","name":"Ruộng lúa","note":"Dân tăng thêm 0,5% mỗi lượt","showAt":"near"},
+    {"id":"cho","name":"Chợ","note":"+30% thuế","showAt":"near"},
     {"id":"thap","name":"Tháp canh","note":"+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh","showAt":"near"},
     {"id":"bay","name":"Sân bay","note":"Đóng phi đội, từ thời thuốc súng","showAt":"near"},
     {"id":"phao","name":"Pháo phòng không","note":"Bắn máy bay, khí cầu địch vào tỉnh","showAt":"near"},
     {"id":"y","name":"Quân y","note":"Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%","showAt":"near"}
-  ]
+  ],
+  "retired": ["kho","ben"]
 }

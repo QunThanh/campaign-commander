@@ -13,7 +13,7 @@ describe('strength of the classes, per 1,000 men', () => {
     w = (await realWorlds())[SU_CHEP]!;
     s = { ...startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 3 }), corps: [] };
   });
-  const one = (unitClass: string, lag = 0): Corps => ({ id: 1, faction: 0, number: 1, at: 4, cameFrom: null, units: [{ class: unitClass, lag, men: 1000 }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: 0, lost: 0 });
+  const one = (unitClass: string, lag = 0): Corps => ({ id: 1, faction: 0, number: 1, at: 4, cameFrom: null, units: [{ class: unitClass, lag, men: 1000 }], order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: 0, lost: 0, homes: { 4: 1000 } });
 
   test.each([['chinh-quy', 1100, 1300], ['quan-dan', 700, 900], ['co-dong', 1250, 800], ['cong-pha', 0, 0]])('%s', (unitClass, attack, defence) => {
     const [from] = w.graph.neighbours[5]!.filter((p) => !s.buildings[p]?.includes('ngua'));
@@ -26,8 +26,8 @@ describe('strength of the classes, per 1,000 men', () => {
   });
 
   test('walls 35%, moat 15%, watchtower 5%', () => {
-    const worth = (...buildings: string[]) => { s.buildings[5] = buildings; s.wall[5] = buildings.includes('thanh') ? 100 : 0; return Number(w.rules.combat.fortification(w, s, 5).toFixed(6)); };
-    expect([worth(), worth('thanh'), worth('hao'), worth('thap'), worth('thanh', 'hao', 'thap')]).toEqual([1, 1.35, 1.15, 1.05, 1.55]);
+    const worth = (...buildings: string[]) => { s.buildings[5] = buildings; s.wall[5] = buildings.includes('tuong') ? 100 : 0; return Number(w.rules.combat.fortification(w, s, 5).toFixed(6)); };
+    expect([worth(), worth('tuong'), worth('hao'), worth('thap'), worth('thanh', 'tuong', 'hao', 'thap')]).toEqual([1, 1.35, 1.15, 1.05, 1.55]);
   });
 });
 

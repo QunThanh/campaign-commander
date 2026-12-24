@@ -2,13 +2,18 @@ import type { Graph } from './graph.ts';
 import type { Bundle, Difficulty, PackIssue } from './packs/types.ts';
 import type { Corps, CorpsKind, GameState, TurnEvent, Unit, War } from './state.ts';
 
-export const RULE_FILES = ['combat', 'movement', 'supply', 'vision', 'recruit', 'peace', 'relations', 'setup', 'ai'] as const;
+export const RULE_FILES = ['combat', 'movement', 'supply', 'vision', 'recruit', 'economy', 'peace', 'relations', 'setup', 'ai'] as const;
 /** "rules/<folder>/combat" -> the default export of that file */
 export type RuleModules = Record<string, unknown>;
 
 /** Everything a turn needs that never changes during a game. */
 export interface World { bundle: Bundle; graph: Graph; rules: Rules }
 export interface Strain { cutOff: boolean; surrounded: boolean; loss: number }
+
+/** Money of one turn. `buildings` is what they add to the taxes. */
+export interface Income { tax: number; buildings: number; trade: number }
+/** In whole money, as it reaches the treasury. */
+export const totalOf = ({ tax, buildings, trade }: Income): number => Math.round(tax + buildings + trade);
 
 export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak';
 
@@ -47,6 +52,8 @@ export interface Rules {
     available(w: World, s: GameState, province: number): number;
     /** The class of the infantry a province gives. */
     infantry(w: World, s: GameState, province: number): string;
+    /** The building a province must have to give this kind of corps. */
+    needs(w: World, kind: CorpsKind): string | null;
     /** Whether a corps can be raised here now, if there are people for it. */
     isOpen(w: World, s: GameState, province: number): boolean;
     /** What a new corps of that many men would be made of, or nothing when they are too few for its kind. */
@@ -57,11 +64,26 @@ export interface Rules {
     recovery(w: World, s: GameState, corps: Corps): number;
     recoversTo(w: World, corps: Corps): number;
   };
+  economy: {
+    /** What every faction earns this turn, in one pass over the map. `closed` are provinces that were attacked. */
+    incomes(w: World, s: GameState, closed?: ReadonlySet<number>): Income[];
+    /** What a province gives to an owner who holds it. */
+    provinceIncome(w: World, s: GameState, province: number): { tax: number; buildings: number };
+    /** What a corps, or men who are not one yet, cost this turn where they stand. */
+    wage(w: World, s: GameState, corps: Pick<Corps, 'faction' | 'at' | 'units'>): number;
+    /** The price of a new corps, in whole money. */
+    raiseCost(w: World, s: GameState, province: number, kind: CorpsKind, men: number): number;
+    /** New people of a province this turn. */
+    growth(w: World, s: GameState, province: number): number;
+    /** Share of the men who leave when that share of the wages is missing. */
+    desertion(w: World, missing: number): number;
+  };
   peace: {
     provincePoints(w: World, s: GameState, province: number, isCapital: boolean): number;
     score(w: World, s: GameState, war: War, attacker: number): { progress: number; points: number };
     landPrice(w: World, war: War, loser: number, province: number): number;
     menPerPoint(w: World): number;
+    moneyPerPoint(w: World): number;
     ceasefireChance(w: World, s: GameState, proposer: number, other: number): number;
   };
   relations: {
@@ -80,6 +102,10 @@ export interface Rules {
     diplomacy(w: World, s: GameState): TurnEvent[];
     /** Raises new corps for the countries of the computer. */
     recruit(w: World, s: GameState): void;
+    /** Lets those of the given factions that the computer plays spend money on buildings. */
+    build(w: World, s: GameState, factions: number[]): void;
+    /** The most money a country of the computer puts aside, for what it earns in a turn. */
+    savings(w: World, s: GameState, faction: number, income: number): number;
   };
 }
 
@@ -89,11 +115,12 @@ export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & strin
   movement: ['speed', 'canPass', 'stepCost'],
   supply: ['strain'],
   vision: ['sees'],
-  recruit: ['available', 'infantry', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
-  peace: ['provincePoints', 'score', 'landPrice', 'menPerPoint', 'ceasefireChance'],
+  recruit: ['available', 'infantry', 'needs', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
+  economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion'],
+  peace: ['provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'ceasefireChance'],
   relations: ['allianceChance'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],
-  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit'],
+  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'savings'],
 };
 
 /** Picks each rule file from the nearest pack that has it. `dirs` is the pack itself, then the packs it extends. */

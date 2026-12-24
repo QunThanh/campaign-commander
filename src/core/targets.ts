@@ -1,6 +1,6 @@
 import { bombardTargets } from './bombard.ts';
 import { friendly } from './diplomacy.ts';
-import { attackable, heldByFriend, planOf, reachable } from './march.ts';
+import { attackable, canCapture, heldByFriend, planOf, reachable } from './march.ts';
 import { canDeclareWar } from './peace.ts';
 import type { World } from './rules.ts';
 import { holderOf, menOf, type Corps, type GameState } from './state.ts';
@@ -12,7 +12,7 @@ export type SendAction = 'attack' | 'move' | 'bombard';
 export function targetsOf(w: World, s: GameState, corps: Corps, action: SendAction): number[] {
   if (corps.engaged) return [];
   if (action === 'bombard') return bombardTargets(w, s, corps);
-  if (action === 'attack' && corps.engines > 0) return [];
+  if (action === 'attack' && (corps.engines > 0 || !canCapture(w, corps))) return [];
   const places = reachable(w, s, corps);
   if (action === 'move') return places.filter((province) => province !== corps.at && heldByFriend(s, corps.faction, province));
   return places.filter((province) => !heldByFriend(s, corps.faction, province)

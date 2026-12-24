@@ -27,6 +27,7 @@ test('loads a complete campaign without issues', async () => {
   expect(bundle?.map.provinces.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd']);
   expect(bundle?.rasters.map((r) => r.data.length)).toEqual([900, 200, 200]);
   expect(bundle?.units.buildings).toHaveLength(2);
+  expect(bundle?.units.retired).toEqual([]);
 });
 
 test('a child pack overrides single keys of its parent', async () => {
@@ -97,6 +98,20 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['unknown building role', 'balance.json', 'buildings.wall', (f) => editJson(f, BALANCE, (b) => (b.buildings.wall = 'luy'))],
   ['unknown buildable', 'balance.json', 'buildable[0]', (f) => editJson(f, BALANCE, (b) => (b.buildable[0] = 'luy'))],
   ['unknown buildable on occupied land', 'balance.json', 'buildableOccupied[0]', (f) => editJson(f, BALANCE, (b) => (b.buildableOccupied[0] = 'luy'))],
+  ['buildable without a price', 'balance.json', 'construction', (f) => editJson(f, BALANCE, (b) => delete b.construction.trai)],
+  ['price of an unknown building', 'balance.json', 'construction.luy', (f) => editJson(f, BALANCE, (b) => (b.construction.luy = b.construction.trai))],
+  ['a building that needs an unknown one', 'balance.json', 'construction.trai.needs', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.needs = 'luy'))],
+  ['buildings that need each other', 'balance.json', 'construction.trai.needs', (f) => editJson(f, BALANCE, (b) => { b.construction.trai.needs = 'thanh'; b.construction.thanh.needs = 'trai'; })],
+  ['a negative price', 'balance.json', 'construction.trai.price', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.price = -1))],
+  ['a wall without what it needs', 'campaign.json', 'buildings.a[0]', (f) => editJson(f, BALANCE, (b) => (b.construction.thanh.needs = 'trai'))],
+  ['a retired building that is still there', 'buildings.json', 'retired[1]', (f) => editJson(f, 'units/it/buildings.json', (u) => (u.retired = ['kho', 'trai']))],
+  ['a class without a wage', 'balance.json', 'economy.wages', (f) => editJson(f, BALANCE, (b) => (b.economy.wages = {}))],
+  ['the price of an unknown class', 'balance.json', 'economy.prices.voi', (f) => editJson(f, BALANCE, (b) => (b.economy.prices.voi = 1))],
+  ['a price that is not a whole number', 'balance.json', 'construction.trai.price', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.price = 499.5))],
+  ['start money that is not a whole number', 'balance.json', 'economy.startMoney', (f) => editJson(f, BALANCE, (b) => (b.economy.startMoney = 0.5))],
+  ['a peace that asks for money for nothing', 'balance.json', 'economy.moneyPerPoint', (f) => editJson(f, BALANCE, (b) => (b.economy.moneyPerPoint = 0))],
+  ['a peace that asks for men for nothing', 'balance.json', 'peace.menPerPoint', (f) => editJson(f, BALANCE, (b) => (b.peace.menPerPoint = 0))],
+  ['no start money', 'balance.json', 'economy.startMoney', (f) => editJson(f, BALANCE, (b) => delete b.economy.startMoney)],
   ['duplicate px', 'map.json', 'provinces[1].px', (f) => editJson(f, MAP, (m) => (m.provinces[1].px = 1))],
   ['duplicate province', 'map.json', 'provinces[1].id', (f) => editJson(f, MAP, (m) => (m.provinces[1].id = 'a'))],
   ['link to unknown province', 'map.json', 'links[0].b', (f) => editJson(f, MAP, (m) => (m.links[0].b = 'z'))],

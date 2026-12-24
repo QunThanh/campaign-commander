@@ -130,7 +130,7 @@ describe('what events change', () => {
       const game = testGame({ links: 'a-b b-c', factions: { me: 'a', enemy: 'c b' } });
       declareWar(game.w, game.s, 0, 1);
       const before = opinion(game, 0, 1);
-      signPeace(game.w, game.s, game.s.wars[0]!, 0, { provinces: provinces.map(game.p), men: 0 });
+      signPeace(game.w, game.s, game.s.wars[0]!, 0, { provinces: provinces.map(game.p), men: 0, money: 0 });
       expect(opinion(game, 0, 1) - before).toBe(change);
     }
   });

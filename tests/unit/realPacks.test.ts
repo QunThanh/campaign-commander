@@ -86,8 +86,8 @@ describe('packs imported from the mockup', () => {
 
   test('starting buildings follow the mockup', () => {
     const { buildings } = bundle(LUOC_DO).campaign;
-    expect(buildings['hoa-lu']).toEqual(['thanh', 'hao', 'trai', 'ren', 'kho', 'ruong', 'ben']);
-    expect(buildings['do-dong']).toEqual(['thanh', 'trai', 'ruong', 'cho', 'hao']);
+    expect(buildings['hoa-lu']).toEqual(['thanh', 'tuong', 'hao', 'trai', 'ren', 'ruong']);
+    expect(buildings['do-dong']).toEqual(['thanh', 'tuong', 'trai', 'ruong', 'cho', 'hao']);
     expect(buildings['chu-dien']).toEqual(['ruong']);
     expect(buildings['co-loa']).toBeUndefined();
   });
@@ -95,11 +95,19 @@ describe('packs imported from the mockup', () => {
   test('every unit and building has an image', async () => {
     const { units, symbolsDirs } = bundle(LUOC_DO);
     const unitImages = units.classes.flatMap((c) => Object.keys(c.eras).map((era) => `${c.id}-${era}.svg`));
-    expect([units.eras.length, units.classes.length, unitImages.length, units.buildings.length]).toEqual([6, 5, 24, 13]);
+    expect([units.eras.length, units.classes.length, unitImages.length, units.buildings.length]).toEqual([6, 5, 24, 12]);
     expect((await source.list(`${symbolsDirs[0]}/units`)).sort()).toEqual(unitImages.sort());
     expect((await source.list(`${symbolsDirs[0]}/buildings`)).sort()).toEqual(units.buildings.map((b) => `${b.id}.svg`).sort());
     expect(units.classes.find((c) => c.id === 'co-dong')?.eras).not.toHaveProperty('do-da');
     expect(units.buildings.filter((b) => b.showAt === 'mid').map((b) => b.id)).toEqual(['thanh']);
+  });
+
+  test('the values are the same in packs/', async () => {
+    const live = fsSource(path.resolve('packs'));
+    const { bundle: shipped } = await loadBundle(live, await loadCatalog(live), SU_CHEP);
+    expect(shipped?.balance).toEqual(bundle(SU_CHEP).balance);
+    expect(shipped?.units).toEqual(bundle(SU_CHEP).units);
+    expect(shipped?.campaign.buildings).toEqual(bundle(SU_CHEP).campaign.buildings);
   });
 
   test('balance values', () => {
@@ -110,13 +118,23 @@ describe('packs imported from the mockup', () => {
       defence: { 'chinh-quy': 1.3, 'quan-dan': 0.9, 'co-dong': 0.8, 'cong-pha': 0 },
       combat: { menPerEngine: 500, bombardDamage: 5, bombardMax: 45, stableBonus: 0.2, moatBonus: 0.15 },
       peace: { truceTurns: 35 },
+      economy: {
+        startMoney: 1500, taxPerThousand: 10, tradePerFriend: 0.05, tradeMax: 0.2, growth: 0.005, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+        wages: { 'quan-dan': 25, 'chinh-quy': 35, 'co-dong': 60 }, prices: { 'quan-dan': 150, 'chinh-quy': 150, 'co-dong': 300 },
+      },
       difficulty: { easy: { power: 0.9 }, normal: { power: 1 }, hard: { power: 1.15 }, extreme: { power: 1.25 } },
       jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
-      buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap', medic: 'y' },
-      raise: { share: 0.5, foreignShare: 0.5 }, recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 }, cultureMix: 0.2,
+      buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y' },
+      raise: { share: 0.5, foreignShare: 0.5, cavalryShare: 0.6 }, recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 }, cultureMix: 0.2,
       ranks: [{ wins: 2, bonus: 0.03 }, { wins: 5, bonus: 0.06 }, { wins: 10, bonus: 0.09 }, { wins: 15, bonus: 0.12 }],
-      buildable: ['hao', 'thap', 'y'], buildableOccupied: ['hao', 'thap'],
+      buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y'], buildableOccupied: ['hao', 'thap'],
     });
+    const { construction } = balance;
+    expect(Object.fromEntries(Object.entries(construction).map(([id, { price }]) => [id, price]))).toEqual({
+      thanh: 2000, tuong: 1000, cho: 1200, ruong: 800, trai: 800, ngua: 1000, ren: 1200, hao: 500, thap: 300, y: 600,
+    });
+    expect(Object.entries(construction).flatMap(([id, { needs }]) => (needs === null ? [] : [[id, needs]]))).toEqual([['tuong', 'thanh']]);
+    expect([construction.thanh, construction.cho, construction.ruong].map((one) => [one?.tax, one?.growth])).toEqual([[0.2, 0.0025], [0.3, 0], [0, 0.005]]);
     // A corps with engines cannot attack, so nobody starts with any.
     expect(balance.start.mixes.flat().map((part) => part.class)).not.toContain(balance.siegeClass);
     for (const mix of balance.start.mixes) expect(mix.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1, 9);

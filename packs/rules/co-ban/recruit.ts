@@ -5,7 +5,7 @@ import { corpsAt, holderOf, menOf, type GameState, type Unit } from '../../../sr
 /** Keeps inexact sums of shares from costing a man. */
 const ALMOST = 1e-6;
 
-const has = (w: World, s: GameState, province: number, role: 'barracks' | 'stable' | 'medic'): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings[role]) ?? false;
+const has = (w: World, s: GameState, province: number, role: 'barracks' | 'medic'): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings[role]) ?? false;
 
 const isBesieged = (w: World, s: GameState, province: number): boolean => {
   const holder = holderOf(s, province) - 1;
@@ -27,19 +27,23 @@ function willing(w: World, s: GameState, province: number): number {
 
 const recruit: Rules['recruit'] = {
   available(w, s, province) {
-    const all = w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0;
     const people = s.people[province] ?? 0;
-    const quota = Math.floor(all * w.bundle.balance.raise.share * willing(w, s, province) + ALMOST);
-    // Those who are missing have been called up already.
-    return Math.max(0, Math.min(people, quota - (all - people)));
+    const peak = Math.max(people, s.peak[province] ?? 0);
+    const quota = Math.floor(peak * w.bundle.balance.raise.share * willing(w, s, province) + ALMOST);
+    // Those who are missing have been called up already, so many small calls give no more than a large one.
+    return Math.max(0, Math.min(people, quota - (peak - people)));
   },
   infantry: (w, s, province) => (has(w, s, province, 'barracks') ? w.bundle.balance.regularClass : w.bundle.balance.levyClass),
+  needs(w, kind) {
+    const { stable, forge } = w.bundle.balance.buildings;
+    return { infantry: null, cavalry: stable, siege: forge }[kind];
+  },
   isOpen: (w, s, province) => isHome(s, province) && !isBesieged(w, s, province),
 
   units(w, s, province, kind, men) {
     const { raise, combat, cavalryClass } = w.bundle.balance;
     if (men < (kind === 'siege' ? combat.menPerEngine : 1)) return [];
-    const riders = kind === 'cavalry' ? Math.max(1, Math.round(men * (has(w, s, province, 'stable') ? raise.stableShare : raise.cavalryShare))) : 0;
+    const riders = kind === 'cavalry' ? Math.max(1, Math.round(men * raise.cavalryShare)) : 0;
     const units: Unit[] = [
       { class: recruit.infantry(w, s, province), lag: 0, men: men - riders },
       { class: cavalryClass, lag: 0, men: riders },

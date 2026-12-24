@@ -32,14 +32,14 @@ export interface MapPack {
 }
 
 /** What a building does. The balance file says which building of the units pack plays each part. */
-export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'granary', 'tower', 'medic'] as const;
+export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'forge', 'tower', 'medic'] as const;
 export const COMBAT_NUMBERS = [
   'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'capitalMilitia', 'luck', 'jointMinMen',
-  'minMen', 'breakUpMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'menPerEngine', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
+  'minMen', 'breakUpMen', 'captureMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'menPerEngine', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
   'closeWinBonus',
 ] as const;
 export const SUPPLY_NUMBERS = [
-  'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax', 'granaryFactor',
+  'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax',
 ] as const;
 export const PEACE_NUMBERS = [
   'capitalBase', 'provinceBase', 'perBuilding', 'maxBuildings', 'menPerPoint', 'capitalProgress', 'demandAt', 'normalPriceUpTo', 'truceTurns',
@@ -48,10 +48,14 @@ export const PEACE_NUMBERS = [
 export const DIFFICULTY_NUMBERS = ['garrison', 'chieftainMen', 'power'] as const;
 export const CHIEFTAIN_NUMBERS = ['minProvinces', 'maxProvinces', 'share'] as const;
 export const START_NUMBERS = ['capitalMen', 'otherMen', 'playerCorps', 'largeCorps', 'smallCorps', 'largeFrom'] as const;
-/** Shares of the people who can be called up, how fast they grow back, and shares of cavalry. */
-export const RAISE_NUMBERS = ['share', 'foreignShare', 'regrowth', 'cavalryShare', 'stableShare', 'baseCorps', 'provincesPerCorps'] as const;
+/** Shares of the people who can be called up, of cavalry, and how many corps a country may have. */
+export const RAISE_NUMBERS = ['share', 'foreignShare', 'cavalryShare', 'baseCorps', 'provincesPerCorps'] as const;
 /** Shares of the men lost in battle who come back each turn, and of the full strength they come back to. */
 export const RECOVERY_NUMBERS = ['perTurn', 'medicPerTurn', 'limit'] as const;
+/** Money at the start, taxes, trade, the growth of the people, and what a camp makes cheaper. Shares, except for amounts of money. */
+export const ECONOMY_NUMBERS = [
+  'startMoney', 'taxPerThousand', 'tradePerFriend', 'tradeMax', 'growth', 'desertion', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint',
+] as const;
 /** Points of friendliness, from -100 to 100, and lengths in turns. */
 export const RELATION_NUMBERS = [
   'start', 'friend', 'ally', 'hatred', 'driftTurns', 'effortTurns', 'maxEfforts', 'improve', 'provoke', 'warTarget', 'warFriends', 'warHaters', 'unjustWar',
@@ -71,6 +75,8 @@ export interface MixPart { class: string; lag: number; share: number }
 export interface Rank { name: string; wins: number; bonus: number }
 /** The map has signs for this many. */
 export const MAX_RANKS = 4;
+/** What one building costs and does for the province it stands in. Shares are of the tax, or of the people on the first day. */
+export interface Construction { price: number; needs: string | null; tax: number; growth: number }
 export interface Balance {
   marchSpeed: Record<string, number>;
   jointAttackBonus: number[];
@@ -95,7 +101,11 @@ export interface Balance {
   cultureMix: number;
   /** Lowest first; empty when experience plays no part. */
   ranks: Rank[];
-  /** What the player may build on own land, and on land it has occupied in a war. */
+  /** By building id. Whatever can be built is listed here, and may need another building first. */
+  construction: Record<string, Construction>;
+  /** `wages` for one turn and `prices` are for 1,000 men, by class. */
+  economy: Numbers<typeof ECONOMY_NUMBERS> & { wages: Record<string, number>; prices: Record<string, number> };
+  /** What a country may build on own land, and on land it has occupied in a war. */
   buildable: string[];
   buildableOccupied: string[];
   maxAllies: number;
@@ -103,10 +113,21 @@ export interface Balance {
   alliance: Numbers<typeof ALLIANCE_NUMBERS>;
 }
 
+/** A building together with everything it needs, what is needed first. */
+export function withNeeds(balance: Pick<Balance, 'construction'>, building: string): string[] {
+  const chain = [building];
+  for (const id of chain) {
+    const needs = balance.construction[id]?.needs;
+    if (needs && !chain.includes(needs)) chain.push(needs);
+  }
+  return chain.reverse();
+}
+
 export interface Era { id: string; name: string }
 export interface UnitClass { id: string; name: string; eras: Record<string, string> }
 export interface Building { id: string; name: string; note: string; showAt: 'mid' | 'near' }
-export interface UnitsPack { eras: Era[]; classes: UnitClass[]; buildings: Building[] }
+/** `retired` are ids of buildings that are gone but may still stand in older saved games. */
+export interface UnitsPack { eras: Era[]; classes: UnitClass[]; buildings: Building[]; retired: string[] }
 
 /** How large a corps is: strokes (I, II, III) or crosses (X, XX), from a number of men. */
 export interface SizeMark { from: number; mark: string }

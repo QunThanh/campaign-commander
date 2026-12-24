@@ -11,7 +11,7 @@ const THREE = ['farm', 'moat', 'stable'];
 function example(): TestGame & { war: War; take: (...ids: string[]) => void; score: () => { progress: number; points: number } } {
   const game = testGame({
     links: LAND.map((id) => `home-${id}`).join(' '), factions: { me: 'home', enemy: LAND.join(' ') },
-    buildings: { ...Object.fromEntries(LAND.map((id) => [id, THREE])), cap: [...THREE, 'granary'] },
+    buildings: { ...Object.fromEntries(LAND.map((id) => [id, THREE])), cap: [...THREE, 'medic'] },
   });
   const { w, s, p, corps } = game;
   corps('me', 'home', 30_000);
@@ -45,7 +45,7 @@ describe('the example of HUONG_DI.md', () => {
     const { w, s, p, war, take } = example();
     take('cap', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6');
     war.stakes[1].killed = 5000;
-    const demand = (count: number): Demand => ({ provinces: LAND.slice(0, count + 1).map(p), men: 0 });
+    const demand = (count: number): Demand => ({ provinces: LAND.slice(0, count + 1).map(p), men: 0, money: 0 });
     expect(priceOf(w, s, war, 0, demand(6))).toBeCloseTo(44 * Math.sqrt(59 / 50), 9);
     expect(demandProblem(w, s, war, 0, demand(6))).toBeNull();
     expect(demandProblem(w, s, war, 0, demand(7))).toBe('points');
@@ -134,7 +134,7 @@ describe('demands', () => {
   test('each reason to refuse', () => {
     const { w, s, p, corps } = game();
     const war = s.wars[0]!;
-    const problem = (provinces: string[], men = 0) => demandProblem(w, s, war, 0, { provinces: provinces.map(p), men });
+    const problem = (provinces: string[], men = 0, money = 0) => demandProblem(w, s, war, 0, { provinces: provinces.map(p), men, money });
     expect(problem(['a'])).toBe('progress');
     for (const id of ['a', 'b', 'c', 'd']) s.occupier[p(id)] = 1;
     war.stakes[1].killed = 4000;
@@ -145,11 +145,25 @@ describe('demands', () => {
     expect(problem(['y'])).toBe('notAdjacent');
     expect([problem(['x']), problem(['home']), problem(['a', 'a'])]).toEqual(['notTheirs', 'notTheirs', 'notTheirs']);
     expect([problem([], 5000), problem([], -1), problem([], 0.5), problem([], 100), problem([], 1000)]).toEqual(['men', 'men', 'men', 'men', null]);
+    s.factions[1]!.money = 900;
+    expect([901, -1, 0.5, NaN].map((money) => problem([], 0, money))).toEqual(['money', 'badMoney', 'badMoney', 'badMoney']);
+    expect([1, 900].map((money) => problem([], 0, money))).toEqual([null, null]);
+    s.factions[1]!.money = 1_000_000;
+    expect(problem([], 0, 1_000_000)).toBe('points');
     corps('enemy', 'd', 40_000);
     expect(problem(['a'], 40_000)).toBe('points');
     s.occupier[p('b')] = 3;
     expect(problem(['a', 'b'])).toBe('notTheirs');
   });
+});
+
+test('300 money cost one point, on top of land and men', () => {
+  const { w, s, p, corps } = testGame({ links: 'home-a a-b', factions: { me: 'home', enemy: 'a b' } });
+  corps('enemy', 'b', 4000);
+  declareWar(w, s, 0, 1);
+  const price = (provinces: number[], men: number, money: number) => priceOf(w, s, s.wars[0]!, 0, { provinces, men, money });
+  expect(price([], 0, 600)).toBe(2);
+  expect(price([p('a')], 1000, 150)).toBe(price([p('a')], 0, 0) + 1.5);
 });
 
 describe('signing peace', () => {
@@ -162,14 +176,14 @@ describe('signing peace', () => {
     declareWar(game.w, game.s, 0, 1);
     for (const id of ['a', 'b', 'cap']) game.s.occupier[game.p(id)] = 1;
   });
-  const sign = (provinces: string[], men = 0) => signPeace(game.w, game.s, game.s.wars[0]!, 0, { provinces: provinces.map(game.p), men });
+  const sign = (provinces: string[], men = 0, money = 0) => signPeace(game.w, game.s, game.s.wars[0]!, 0, { provinces: provinces.map(game.p), men, money });
 
   test('demanded land changes owner, the rest goes back, and a truce begins', () => {
     const { w, s, p } = game;
     const events = sign(['a']);
     expect(['a', 'b', 'cap', 'c'].map((id) => [s.owner[p(id)], s.occupier[p(id)]])).toEqual([[1, 0], [2, 0], [2, 0], [2, 0]]);
     expect(s.wars).toEqual([]);
-    expect(events).toEqual([{ type: 'peace', winner: 0, loser: 1, provinces: [p('a')], men: 0 }]);
+    expect(events).toEqual([{ type: 'peace', winner: 0, loser: 1, provinces: [p('a')], men: 0, money: 0 }]);
     declareWar(w, s, 1, 0);
     expect([s.wars, truceBetween(s, 0, 1)]).toEqual([[], true]);
     s.turn += 10;
@@ -222,6 +236,15 @@ describe('signing peace', () => {
     expect(events[0]).toMatchObject({ men: 2000 });
   });
 
+  test('money that was demanded changes hands, even from a country that loses all its land', () => {
+    const { s } = game;
+    Object.assign(s.factions[0]!, { money: 100 });
+    Object.assign(s.factions[1]!, { money: 700 });
+    const events = sign(['a', 'b', 'cap', 'c'], 0, 600);
+    expect(s.factions.slice(0, 2).map(({ money, alive }) => [money, alive])).toEqual([[700, true], [100, false]]);
+    expect(events[0]).toMatchObject({ type: 'peace', money: 600 });
+  });
+
   test('a lost capital moves to the province with most points', () => {
     const { s, p, f } = game;
     sign(['a', 'b', 'cap']);
@@ -254,9 +277,9 @@ test('eliminate removes alliances', () => {
 });
 
 describe('ceasefires', () => {
-  /** Two countries with 10 points of land each. */
+  /** Two countries with 10 points of land each and no money. */
   const game = (mine: number, theirs: number) => {
-    const made = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' } });
+    const made = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, money: { me: 0, enemy: 0 } });
     made.corps('me', 'a', mine * 1000);
     made.corps('enemy', 'b', theirs * 1000);
     declareWar(made.w, made.s, 0, 1);
@@ -266,6 +289,14 @@ describe('ceasefires', () => {
   test.each([[5, 5, 0.5], [10, 0, 0.8], [0, 10, 0.2], [190, 0, 0.95], [0, 190, 0.05]])('strength %i against %i', (mine, theirs, chance) => {
     const { w, s } = game(mine, theirs);
     expect(w.rules.peace.ceasefireChance(w, s, 0, 1)).toBeCloseTo(chance, 9);
+  });
+
+  test('money counts as strength, 300 like a thousand men', () => {
+    const { w, s } = game(5, 5);
+    s.factions[0]!.money = 1500;
+    // 10 for land, 5 for men, 5 for money.
+    expect(w.rules.peace.ceasefireChance(w, s, 0, 1)).toBeCloseTo(20 ** 2 / (20 ** 2 + 15 ** 2), 9);
+    expect(w.rules.peace.ceasefireChance(w, s, 1, 0)).toBeCloseTo(15 ** 2 / (20 ** 2 + 15 ** 2), 9);
   });
 
   test('accepted: all land goes back and a truce begins; refused: ask again after 3 turns', () => {
@@ -316,7 +347,7 @@ test('two wars at once: land another enemy holds is neither demanded nor returne
   declareWar(w, s, 1, 2);
   s.occupier[p('x')] = 2;
   s.occupier[p('y')] = 1;
-  signPeace(w, s, warBetween(s, 0, 2)!, 0, { provinces: [p('y')], men: 0 });
+  signPeace(w, s, warBetween(s, 0, 2)!, 0, { provinces: [p('y')], men: 0, money: 0 });
   expect([s.owner[p('x')], s.occupier[p('x')], s.owner[p('y')]]).toEqual([3, 2, 1]);
   expect(w.rules.peace.score(w, s, warBetween(s, 1, 2)!, 1)).toMatchObject({ progress: 1 });
 });
@@ -327,10 +358,10 @@ test('corps left without men by a demand are gone at once, and it is said', () =
   declareWar(w, s, 0, 1);
   for (const id of ['b', 'c']) s.occupier[p(id)] = f('me') + 1;
   const all = structuredClone(s);
-  const events = signPeace(w, s, s.wars[0]!, 0, { provinces: [], men: 7440 });
+  const events = signPeace(w, s, s.wars[0]!, 0, { provinces: [], men: 7440, money: 0 });
   expect(s.corps.filter((c) => c.faction === 1).map((c) => [c.id, menOf(c)])).toEqual([[big.id, 350], [small.id, 210]]);
   expect(events.filter((e) => e.type === 'destroyed')).toEqual([]);
-  const last = signPeace(w, all, all.wars[0]!, 0, { provinces: [], men: 8000 });
+  const last = signPeace(w, all, all.wars[0]!, 0, { provinces: [], men: 8000, money: 0 });
   expect(all.corps.every((c) => c.units.length > 0)).toBe(true);
   expect(last.filter((e) => e.type === 'destroyed')).toEqual([big, small].map(({ id }, i) => ({ type: 'destroyed', corps: id, faction: 1, province: p(i === 0 ? 'b' : 'c') })));
 });
@@ -343,7 +374,7 @@ test('a war keeps the capital it began with; a new capital does not give another
   s.occupier[p('x')] = f('c') + 1;
   const warWithC = s.wars[1]!;
   const before = w.rules.peace.score(w, s, warWithC, f('c'));
-  signPeace(w, s, s.wars[0]!, f('b'), { provinces: [p('cap')], men: 0 });
+  signPeace(w, s, s.wars[0]!, f('b'), { provinces: [p('cap')], men: 0, money: 0 });
   expect(w.rules.peace.score(w, s, warWithC, f('c'))).toEqual(before);
   // y is worth less than x, but nobody holds it.
   expect(s.factions[0]?.capital).toBe(p('y'));

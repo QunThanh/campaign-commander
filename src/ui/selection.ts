@@ -21,6 +21,8 @@ export interface Selection {
   action: SendAction | 'merge' | null;
   /** Asking whether to declare war, and which province to attack afterwards. */
   confirmWar: { on: number; attack: number | null } | null;
+  /** Asking whether to send the men of the selected corps home. */
+  isDisbanding: boolean;
   /** Demands for peace the player is putting together. */
   draft: Draft | null;
 }
@@ -33,6 +35,7 @@ export type SelectionEvent =
   | { type: 'toggled'; corps: number; state: GameState }
   | { type: 'action'; action: Selection['action'] }
   | { type: 'askWar'; on: number; attack: number | null }
+  | { type: 'askDisband' }
   | { type: 'openFaction'; faction: number }
   | { type: 'closeFaction' }
   | { type: 'list'; list: ListName }
@@ -42,7 +45,7 @@ export type SelectionEvent =
   | { type: 'escape' }
   | { type: 'stateChanged'; state: GameState };
 
-export const NOTHING_SELECTED: Selection = { province: null, corps: [], faction: null, list: null, page: null, action: null, confirmWar: null, draft: null };
+export const NOTHING_SELECTED: Selection = { province: null, corps: [], faction: null, list: null, page: null, action: null, confirmWar: null, isDisbanding: false, draft: null };
 
 /** Only the player's own corps can be selected together. One alone shows where it stands. */
 function army(state: GameState, ids: readonly number[]): Selection {
@@ -61,6 +64,7 @@ export const shownList = ({ list, faction, draft }: Selection): ListName | null 
 
 function stepBack(selection: Selection): Selection {
   if (selection.confirmWar) return { ...selection, confirmWar: null };
+  if (selection.isDisbanding) return { ...selection, isDisbanding: false };
   if (selection.draft) return { ...selection, draft: null };
   if (selection.action) return { ...selection, action: null };
   if (selection.faction !== null) return { ...selection, faction: null };
@@ -70,7 +74,7 @@ function stepBack(selection: Selection): Selection {
 
 /** Drops everything that no longer exists, and corps that are no longer the player's to look into. Returns the same object when nothing changed. */
 function keepValid(selection: Selection, state: GameState): Selection {
-  const { faction, list, page, action, confirmWar, draft } = selection;
+  const { faction, list, page, action, confirmWar, isDisbanding, draft } = selection;
   const isGroup = selection.corps.length > 1;
   const corps = state.corps.filter(({ id, faction: owner }) => selection.corps.includes(id) && (isGroup ? owner === state.player : friendly(state, owner, state.player)));
   const isUnchanged = corps.length === selection.corps.length;
@@ -85,10 +89,11 @@ function keepValid(selection: Selection, state: GameState): Selection {
     page: page && selection.province !== null && holderOf(state, selection.province) === state.player + 1 ? page : null,
     action: corps.some(({ engaged }) => !engaged) ? action : null,
     confirmWar: canAsk ? confirmWar : null,
+    isDisbanding: isDisbanding && corps.some(({ faction: owner, engaged }) => owner === state.player && !engaged),
     draft: draft && warBetween(state, state.player, draft.from) ? draft : null,
   };
   const isSame = next.province === selection.province && next.corps === selection.corps && next.faction === faction && next.page === page && next.action === action && next.confirmWar === confirmWar
-    && next.draft === draft;
+    && next.isDisbanding === isDisbanding && next.draft === draft;
   return isSame ? selection : next;
 }
 
@@ -97,14 +102,15 @@ export function select(selection: Selection, event: SelectionEvent): Selection {
     case 'picked': return { ...NOTHING_SELECTED, province: event.province, corps: event.corps === null ? [] : [event.corps] };
     case 'boxed': return army(event.state, event.corps);
     case 'toggled': return toggle(selection, event.corps, event.state);
-    case 'action': return { ...selection, action: event.action, confirmWar: null };
+    case 'action': return { ...selection, action: event.action, confirmWar: null, isDisbanding: false };
     case 'askWar': return { ...selection, confirmWar: { on: event.on, attack: event.attack } };
-    case 'openFaction': return { ...selection, faction: event.faction, action: null, confirmWar: null, draft: null };
+    case 'askDisband': return selection.corps.length === 1 ? { ...selection, action: null, confirmWar: null, isDisbanding: true } : selection;
+    case 'openFaction': return { ...selection, faction: event.faction, action: null, confirmWar: null, isDisbanding: false, draft: null };
     case 'closeFaction': return { ...selection, faction: null, confirmWar: null };
     case 'list': return shownList(selection) === event.list ? NOTHING_SELECTED : { ...NOTHING_SELECTED, list: event.list };
     case 'page': return { ...selection, page: event.page };
-    case 'draft': return { ...selection, draft: event.draft, action: null, confirmWar: null };
-    case 'done': return { ...selection, page: null, action: null, confirmWar: null, draft: null };
+    case 'draft': return { ...selection, draft: event.draft, action: null, confirmWar: null, isDisbanding: false };
+    case 'done': return { ...selection, page: null, action: null, confirmWar: null, isDisbanding: false, draft: null };
     case 'escape': return stepBack(selection);
     case 'stateChanged': return keepValid(selection, event.state);
   }

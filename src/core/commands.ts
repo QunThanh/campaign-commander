@@ -1,12 +1,13 @@
 import { bombardProblem, type BombardProblem } from './bombard.ts';
 import { alliesOf, allied, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
-import { attackable, heldByFriend, routeOf } from './march.ts';
+import { rememberPeak } from './economy.ts';
+import { attackable, canCapture, heldByFriend, routeOf } from './march.ts';
 import { acceptCeasefire, canDeclareWar, declareWar, demandProblem, proposeCeasefire, refuseCeasefire, settle, signPeace, type Demand, type DemandProblem } from './peace.ts';
 import { random } from './random.ts';
 import { hasMaxCorps, isHome, raiseCorps, type RaiseProblem } from './recruit.ts';
 import { ally, breakAlliance, opinionOf, startEffort, type EffortProblem } from './relations.ts';
 import type { World } from './rules.ts';
-import { addCorps, holderOf, menOf, newCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
+import { addCorps, holderOf, homecoming, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
 import { judge } from './turn.ts';
 
 /** Everything the player can do between two turns. Provinces and factions are indexes. */
@@ -14,6 +15,7 @@ export type Command =
   | { type: 'order'; corps: number; order: Order }
   | { type: 'clearOrder'; corps: number }
   | { type: 'split'; corps: number }
+  | { type: 'disband'; corps: number }
   | { type: 'raise'; province: number; kind: CorpsKind; men: number }
   | { type: 'declareWar'; on: number }
   | { type: 'offerAlliance'; to: number }
@@ -28,7 +30,7 @@ export type Command =
 
 /** Why a command was refused, for the interface to put into words. */
 export type Problem =
-  | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'hasEngines' | 'tooFew' | 'notYours'
+  | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
   | RaiseProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'alreadyAllied' | 'notAllied' | 'maxAllies'
   | EffortProblem | 'notActing' | 'tooCold' | 'tooSoon' | 'noOffer' | 'notBuildable' | 'alreadyBuilt' | 'oncePerTurn' | 'notDamaged';
 
@@ -48,6 +50,7 @@ export function orderProblem(w: World, s: GameState, corps: Corps, order: Order)
   const ours = heldByFriend(s, corps.faction, order.to);
   if (order.type === 'attack') {
     if (corps.engines > 0) return 'hasEngines';
+    if (!canCapture(w, corps)) return 'tooFewToAttack';
     if (ours) return 'friendly';
     if (!attackable(s, corps.faction, order.to)) return 'needsWar';
   }
@@ -93,11 +96,20 @@ function split(w: World, s: GameState, corps: Corps): Result {
   corps.units = corps.units.map((unit, i) => ({ ...unit, men: unit.men - (half[i]?.men ?? 0) })).filter((unit) => unit.men > 0);
   releaseMergers(s, corps);
   corps.order = null;
-  const made = newCorps(s, corps.faction, corps.at, half.filter((unit) => unit.men > 0));
+  const made = newCorps(s, corps.faction, corps.at, half.filter((unit) => unit.men > 0), 0, { ...corps.homes });
   // The corps that was there keeps the larger half of everything.
   const [engines, full, lost] = [corps.engines, corps.full, corps.lost].map((all) => Math.floor(all / 2)) as [number, number, number];
   Object.assign(corps, { engines: corps.engines - engines, full: corps.full - full, lost: corps.lost - lost });
   addCorps(s, { ...made, engines, full, lost, cameFrom: corps.cameFrom, resting: corps.resting, cutOffTurns: corps.cutOffTurns, wins: corps.wins });
+  return [];
+}
+
+/** The men go back to the people of the provinces they came from, whoever holds those now. Engines are lost. */
+function disband(s: GameState, corps: Corps): Result {
+  releaseMergers(s, corps);
+  for (const [province, men] of homecoming(corps)) s.people[province] = (s.people[province] ?? 0) + men;
+  rememberPeak(s);
+  removeCorps(s, corps);
   return [];
 }
 
@@ -166,32 +178,39 @@ function demandPeace(w: World, s: GameState, from: number, demand: Demand): Resu
 /** Whether the player controls a province, as its owner or as an occupier. */
 export const isHeld = (s: GameState, province: number): boolean => holderOf(s, province) === s.player + 1;
 
-/** What the player may build in a province, whether or not it stands there already. */
-export function buildableAt({ bundle: { balance } }: World, s: GameState, province: number): string[] {
-  if (!isHeld(s, province)) return [];
-  return isHome(s, s.player, province) ? balance.buildable : balance.buildableOccupied;
+/** What a country may build in a province, whether or not it stands there already. */
+export function buildableAt({ bundle: { balance } }: World, s: GameState, faction: number, province: number): string[] {
+  if (holderOf(s, province) !== faction + 1) return [];
+  return isHome(s, faction, province) ? balance.buildable : balance.buildableOccupied;
 }
 
-/** Why the player cannot build something in a province, or null. */
-export function buildProblem(w: World, s: GameState, province: number, building: string): Problem | null {
+/** Why a country cannot build something in a province, or null. */
+export function buildProblem(w: World, s: GameState, faction: number, province: number, building: string): Problem | null {
   const present = s.buildings[province];
-  if (!present || !isHeld(s, province)) return 'notYours';
-  if (!buildableAt(w, s, province).includes(building)) return 'notBuildable';
+  const country = s.factions[faction];
+  if (!present || !country || holderOf(s, province) !== faction + 1) return 'notYours';
+  const plan = w.bundle.balance.construction[building];
+  if (!plan || !buildableAt(w, s, faction, province).includes(building)) return 'notBuildable';
   if (present.includes(building)) return 'alreadyBuilt';
-  return s.builtTurn === s.turn ? 'oncePerTurn' : null;
+  if (plan.needs !== null && !present.includes(plan.needs)) return 'needsBuilding';
+  if (country.builtTurn === s.turn) return 'oncePerTurn';
+  return plan.price > country.money ? 'noMoney' : null;
 }
 
-function build(w: World, s: GameState, province: number, building: string): Result {
-  const problem = buildProblem(w, s, province, building);
-  if (problem) return problem;
-  const { buildings, combat } = w.bundle.balance;
+/** Builds and pays when nothing stands in the way. The computer builds with it as well. */
+export function construct(w: World, s: GameState, faction: number, province: number, building: string): Problem | null {
+  const problem = buildProblem(w, s, faction, province, building);
+  const country = s.factions[faction];
+  if (problem || !country) return problem;
+  const { buildings, combat, construction } = w.bundle.balance;
   s.buildings[province]?.push(building);
-  s.builtTurn = s.turn;
-  if (building !== buildings.wall) return [];
+  country.builtTurn = s.turn;
+  country.money -= construction[building]?.price ?? 0;
+  if (building !== buildings.wall) return null;
   // A new wall starts low and grows like a repair.
   s.wall[province] = combat.wallRepair;
   s.repairing[province] = true;
-  return [];
+  return null;
 }
 
 function toggleRepair(w: World, s: GameState, province: number): Result {
@@ -207,6 +226,7 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'order': return withCorps(s, command.corps, (corps) => giveOrder(w, s, corps, command.order));
     case 'clearOrder': return withCorps(s, command.corps, (corps) => { releaseMergers(s, corps); corps.order = null; return []; });
     case 'split': return withCorps(s, command.corps, (corps) => split(w, s, corps));
+    case 'disband': return withCorps(s, command.corps, (corps) => disband(s, corps));
     case 'raise': return raiseCorps(w, s, s.player, command.province, command.kind, command.men) ?? [];
     case 'declareWar': return warProblem(s, command.on) ?? declareWar(w, s, s.player, command.on);
     case 'offerAlliance': return offerAlliance(w, s, command.to);
@@ -216,7 +236,7 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'proposeCeasefire': return ceasefireProblem(s, command.to) ?? proposeCeasefire(w, s, s.player, command.to);
     case 'answerCeasefire': return answerCeasefire(w, s, command.from, command.accept);
     case 'demandPeace': return demandPeace(w, s, command.from, command.demand);
-    case 'build': return build(w, s, command.province, command.building);
+    case 'build': return construct(w, s, s.player, command.province, command.building) ?? [];
     case 'toggleRepair': return toggleRepair(w, s, command.province);
   }
 }

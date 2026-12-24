@@ -4,14 +4,14 @@ export const tinyBalance = {
   jointAttackBonus: [0, 0, 0.05],
   attack: { linh: 1 },
   defence: { linh: 1.1 },
-  buildings: { wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', granary: 'trai', tower: 'trai', medic: 'trai' },
+  buildings: { wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai' },
   siegeClass: 'linh', regularClass: 'linh', levyClass: 'linh', cavalryClass: 'linh',
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.1, wallBonus: 0.35, moatBonus: 0.2, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
-    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, wallRepair: 25, closeWinBonus: 1,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, captureMen: 21, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, wallRepair: 25, closeWinBonus: 1,
   },
   supply: {
-    cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2, granaryFactor: 0.5,
+    cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2,
   },
   peace: {
     capitalBase: 10, provinceBase: 2, perBuilding: 1, maxBuildings: 4, menPerPoint: 1000, capitalProgress: 0.5, demandAt: 0.8, normalPriceUpTo: 50,
@@ -23,10 +23,15 @@ export const tinyBalance = {
   },
   chieftains: { minProvinces: 2, maxProvinces: 4, share: 0.6 },
   start: { capitalMen: 5000, otherMen: 3000, playerCorps: 3, largeCorps: 2, smallCorps: 1, largeFrom: 3, mixes: [[{ class: 'linh', lag: 0, share: 1 }]] },
-  raise: { share: 0.5, foreignShare: 0.5, regrowth: 0.005, cavalryShare: 0.2, stableShare: 0.6, baseCorps: 3, provincesPerCorps: 3 },
+  raise: { share: 0.5, foreignShare: 0.5, cavalryShare: 0.6, baseCorps: 3, provincesPerCorps: 3 },
   recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 },
   cultureMix: 0.2,
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
+  construction: { thanh: { price: 1000, needs: null, tax: 0.2, growth: 0.0025 }, trai: { price: 800, needs: null, tax: 0, growth: 0 } },
+  economy: {
+    startMoney: 1500, taxPerThousand: 10, tradePerFriend: 0.05, tradeMax: 0.2, growth: 0.005, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+    wages: { linh: 35 }, prices: { linh: 150 },
+  },
   buildable: ['trai'], buildableOccupied: ['trai'], maxAllies: 2,
   relations: {
     start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,

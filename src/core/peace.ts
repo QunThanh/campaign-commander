@@ -3,10 +3,10 @@ import { attackable } from './march.ts';
 import { random } from './random.ts';
 import { changeOpinion, judgeWar, pairOf, stopEfforts } from './relations.ts';
 import type { World } from './rules.ts';
-import { addCorps, holderOf, menOf, moveCorps, newCorps, removeCorps, type Corps, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
+import { addCorps, holderOf, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
 
-export interface Demand { provinces: number[]; men: number }
-export type DemandProblem = 'progress' | 'points' | 'notAdjacent' | 'notTheirs' | 'men';
+export interface Demand { provinces: number[]; men: number; money: number }
+export type DemandProblem = 'progress' | 'points' | 'notAdjacent' | 'notTheirs' | 'men' | 'money' | 'badMoney';
 
 /** Rounding errors in prices must not cost anybody a province. */
 const TOLERANCE = 1e-9;
@@ -101,9 +101,9 @@ function endWar(w: World, s: GameState, a: number, b: number): void {
 const loserOf = (war: War, winner: number): number => (war.sides[0] === winner ? war.sides[1] : war.sides[0]);
 
 export function priceOf(w: World, _s: GameState, war: War, winner: number, demand: Demand): number {
-  const { landPrice, menPerPoint } = w.rules.peace;
+  const { landPrice, menPerPoint, moneyPerPoint } = w.rules.peace;
   const loser = loserOf(war, winner);
-  return demand.provinces.reduce((sum, province) => sum + landPrice(w, war, loser, province), 0) + demand.men / menPerPoint(w);
+  return demand.provinces.reduce((sum, province) => sum + landPrice(w, war, loser, province), 0) + demand.men / menPerPoint(w) + demand.money / moneyPerPoint(w);
 }
 
 /** The provinces of a demand that touch the winner's land, directly or through other demanded ones. */
@@ -126,14 +126,16 @@ export function demandProblem(w: World, s: GameState, war: War, winner: number, 
   const theirs = (province: number) => s.owner[province] === loser + 1 && [0, winner + 1].includes(s.occupier[province] ?? 0);
   if (new Set(demand.provinces).size !== demand.provinces.length || !demand.provinces.every(theirs)) return 'notTheirs';
   if (connectedOf(w, s, winner, demand.provinces).length !== demand.provinces.length) return 'notAdjacent';
-  const { men } = demand;
+  const { men, money } = demand;
   const possible = men === 0 || (Number.isInteger(men) && men >= w.bundle.balance.combat.minMen && men <= totalMen(corpsOf(s, loser)));
   if (!possible) return 'men';
+  if (!Number.isInteger(money) || money < 0) return 'badMoney';
+  if (money > (s.factions[loser]?.money ?? 0)) return 'money';
   return priceOf(w, s, war, winner, demand) > points + TOLERANCE ? 'points' : null;
 }
 
-/** Takes exactly `men` from all corps of a faction, in proportion to their size. */
-function takeMen(s: GameState, faction: number, men: number): Unit[] {
+/** Takes exactly `men` from all corps of a faction, in proportion to their size, and tells where they come from. */
+function takeMen(s: GameState, faction: number, men: number): Pick<Corps, 'units' | 'homes'> {
   const before = new Map(corpsOf(s, faction).map((corps) => [corps.id, menOf(corps)]));
   const units = corpsOf(s, faction).flatMap((corps) => corps.units);
   const total = units.reduce((sum, unit) => sum + unit.men, 0);
@@ -152,12 +154,15 @@ function takeMen(s: GameState, faction: number, men: number): Unit[] {
     if (same) same.men += share;
     if (!same && share > 0) taken.push({ ...unit, men: share });
   }
+  const groups: Pick<Corps, 'units' | 'homes'>[] = [];
   for (const corps of corpsOf(s, faction)) {
     corps.units = corps.units.filter((unit) => unit.men > 0);
     // Those who changed sides do not come back.
-    corps.full -= (before.get(corps.id) ?? 0) - menOf(corps);
+    const gone = (before.get(corps.id) ?? 0) - menOf(corps);
+    corps.full -= gone;
+    groups.push({ homes: corps.homes, units: [{ class: '', lag: 0, men: gone }] });
   }
-  return taken;
+  return { units: taken, homes: joinedHomes(...groups) };
 }
 
 function moveCapital(w: World, s: GameState, faction: number): void {
@@ -179,7 +184,12 @@ function musterPlace(s: GameState, faction: number): number | undefined {
 /** Ends a war on the winner's terms. The caller has checked them with demandProblem(). */
 export function signPeace(w: World, s: GameState, war: War, winner: number, demand: Demand): TurnEvent[] {
   const loser = loserOf(war, winner);
-  const units = takeMen(s, loser, demand.men);
+  const { units, homes } = takeMen(s, loser, demand.men);
+  const [payer, taker] = [s.factions[loser], s.factions[winner]];
+  if (payer && taker) {
+    payer.money -= demand.money;
+    taker.money += demand.money;
+  }
   endWar(w, s, winner, loser);
   if (demand.provinces.length > 0) changeOpinion(w, s, winner, loser, w.bundle.balance.relations.landTaken);
   for (const province of demand.provinces) {
@@ -187,7 +197,7 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
     s.occupier[province] = 0;
     s.repairing[province] = false;
   }
-  const events: TurnEvent[] = [{ type: 'peace', winner, loser, provinces: demand.provinces, men: demand.men }];
+  const events: TurnEvent[] = [{ type: 'peace', winner, loser, provinces: demand.provinces, men: demand.men, money: demand.money }];
   moveCapital(w, s, loser);
   if (provincesOf(s, loser).length === 0) {
     eliminate(s, loser);
@@ -200,7 +210,7 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
   }
   settle(w, s);
   const place = musterPlace(s, winner);
-  if (units.length > 0 && place !== undefined) addCorps(s, newCorps(s, winner, place, units));
+  if (units.length > 0 && place !== undefined) addCorps(s, newCorps(s, winner, place, units, 0, homes));
   return events;
 }
 

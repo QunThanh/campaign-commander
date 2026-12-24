@@ -99,7 +99,7 @@ test('the question about a war is over once there is one', () => {
 
 test('demands for peace are dropped before anything else, and with the war itself', () => {
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, wars: ['me-other'] });
-  const draft = { from: 1, provinces: [1], men: 0 };
+  const draft = { from: 1, provinces: [1], men: 0, money: 0 };
   const drafting = select(some({ faction: 1 }), { type: 'draft', draft });
   expect(drafting).toEqual(some({ faction: 1, draft }));
   expect(select(drafting, { type: 'escape' })).toEqual(some({ faction: 1 }));
@@ -150,4 +150,20 @@ describe('several corps', () => {
     s.corps = s.corps.filter(({ id }) => id !== one);
     expect(select(both, { type: 'stateChanged', state: s })).toEqual(some({ province: 1, corps: [two] }));
   });
+});
+
+test('disbanding is asked about one own corps, and forgotten with it', () => {
+  const g = game();
+  const mine = g.corps('me', 'a', 1000);
+  const open = some({ province: 0, corps: [mine.id], action: 'move' });
+  const asked = select(open, { type: 'askDisband' });
+  expect(asked).toEqual(some({ province: 0, corps: [mine.id], isDisbanding: true }));
+  expect(select(asked, { type: 'stateChanged', state: g.s })).toBe(asked);
+  expect(select(asked, { type: 'escape' })).toEqual(some({ province: 0, corps: [mine.id] }));
+  expect(select(asked, { type: 'done' }).isDisbanding).toBe(false);
+  expect(select(asked, { type: 'action', action: 'move' }).isDisbanding).toBe(false);
+  expect(select(asked, { type: 'openFaction', faction: 1 }).isDisbanding).toBe(false);
+  g.s.corps = [];
+  expect(select(asked, { type: 'stateChanged', state: g.s })).toEqual(some({ province: 0 }));
+  expect(select(some({ corps: [1, 2] }), { type: 'askDisband' })).toEqual(some({ corps: [1, 2] }));
 });

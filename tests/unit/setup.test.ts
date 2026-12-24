@@ -16,6 +16,12 @@ beforeAll(async () => { worlds = await realWorlds(); });
 const structuredCloneWorld = (w: World): World => ({ ...w, bundle: { ...w.bundle, campaign: structuredClone(w.bundle.campaign) } });
 
 describe('lords', () => {
+  test('all begin with the same money, chieftains without any', () => {
+    const s = start(world(SU_CHEP));
+    for (const faction of s.factions) expect(faction.money).toBe(faction.kind === 'major' ? 1500 : 0);
+    for (const corps of s.corps) expect(corps.homes).toEqual({ [corps.at]: menOf(corps) });
+  });
+
   test.each([['do-canh-thac', 'dct'], ['kieu-thuan', 'kt']])('corps match the mockup when playing %s', (player, key) => {
     const w = world(SU_CHEP);
     const s = start(w, player);
@@ -71,7 +77,7 @@ test.each([['easy', 200, 1000], ['normal', 600, 1500], ['hard', 1500, 2500], ['e
     expect(own.map((c) => [c.at, c.units, c.order])).toEqual([[faction.capital, [{ class: 'quan-dan', lag: 0, men }], { type: 'defend' }]]);
     expect(faction.name).toBe(`Hào trưởng ${w.bundle.map.provinces[faction.capital]?.name}`);
     expect(w.bundle.campaign.chieftains?.colors).toContain(faction.color);
-    expect(s.buildings[faction.capital]).toEqual(expect.arrayContaining(['thanh', 'trai']));
+    expect(s.buildings[faction.capital]).toEqual(['thanh', 'tuong', 'trai']);
     expect(s.wall[faction.capital]).toBe(100);
   }
 });
@@ -116,6 +122,9 @@ test('maps without room for chieftains start without them', () => {
   expect(chieftainsOf(start(full, 'x'))).toEqual([]);
   expect(chieftainsOf(start(scattered, 'x'))).toEqual([]);
   expect(chieftainsOf(start(roomy, 'x'))).toHaveLength(1);
+  const seated = start(roomy, 'x');
+  const { capital } = chieftainsOf(seated)[0]!.faction;
+  expect([seated.buildings[capital], seated.wall[capital]]).toEqual([['city', 'wall', 'barracks'], 100]);
   roomy.bundle.campaign.chieftains = null;
   expect(chieftainsOf(start(roomy, 'x'))).toEqual([]);
 });

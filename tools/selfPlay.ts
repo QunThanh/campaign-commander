@@ -1,5 +1,5 @@
 // The computer plays every side, a simple one in place of the player, and prints the numbers used for balancing.
-// Usage: npm run selfplay [-- <games per difficulty>]
+// Usage: npm run selfplay [-- <games per difficulty> [<campaign id>]]
 import path from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { fsSource } from '../electron/packFiles.ts';
@@ -17,22 +17,25 @@ import { canDeclareWar } from '../src/core/peace.ts';
 import { isHated } from '../src/core/relations.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
-import { holderOf, menOf, type Corps, type GameState, type TurnEvent } from '../src/core/state.ts';
+import { holderOf, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent } from '../src/core/state.ts';
 import { runTurn } from '../src/core/turn.ts';
 import { bestDemand } from '../packs/rules/co-ban/ai.ts';
+import { affordable, bestBuilding, purses, type Purse } from '../packs/rules/co-ban/lib/budget.ts';
 import { strengthOf } from '../packs/rules/co-ban/peace.ts';
 import { loadRuleModules } from './lib/ruleModules.ts';
 
 const GAMES = Number(process.argv[2] ?? 30);
+const CAMPAIGN = process.argv[3];
 const MAX_TURNS = 400;
 /** A game in which no province changed its owner for this long is not going anywhere. */
 const STUCK_AFTER = 60;
 const packs = path.resolve(import.meta.dirname, '../packs');
 
-async function firstWorld(): Promise<World> {
+/** The campaign that was asked for, or the first one. */
+async function loadWorld(): Promise<World> {
   const source = fsSource(packs);
   const catalog = await loadCatalog(source);
-  const id = [...catalog.packs.campaigns.keys()][0] ?? '';
+  const id = CAMPAIGN ?? [...catalog.packs.campaigns.keys()][0] ?? '';
   const { bundle, issues } = await loadBundle(source, catalog, id);
   const { rules, issues: ruleIssues } = resolveRules(bundle?.rulesDirs ?? [], await loadRuleModules(packs));
   if (!bundle || !rules) throw new Error([...issues, ...ruleIssues].map((issue) => `${issue.file} ${issue.path}: ${issue.message}`).join('\n'));
@@ -46,7 +49,9 @@ const ENOUGH = 1.15;
 const FIT_FOR_BATTLE = 2500;
 /** A corps with this share of its men may start another war. */
 const RESTED = 0.7;
-/** People a province must have before it raises a corps, and the men it gives to a corps with engines. */
+/** Wages take no more than this share of its income after it has raised a corps. */
+const WAGE_SHARE = 0.9;
+/** Men it must be able to raise in a province before it does, and the men it gives to a corps with engines. */
 const WORTH_A_CORPS = 2500;
 const SIEGE_MEN = 2500;
 
@@ -123,11 +128,27 @@ class Player {
     }
   }
 
+  purse(): Purse {
+    return purses(this.w, this.s)[this.s.player] ?? { income: 0, wages: 0, money: 0 };
+  }
+
+  /** The men a province can give now and the country can feed later. */
+  recruits(province: number, purse: Purse, kind: CorpsKind = 'infantry'): number {
+    return this.isHome(province) ? affordable(this.w, this.s, purse, province, kind, WAGE_SHARE) : 0;
+  }
+
+  /** Builds what the computer would build in its place. */
+  build(): void {
+    const plan = bestBuilding(this.w, this.s, this.s.player, this.purse());
+    if (plan) this.send({ type: 'build', ...plan });
+  }
+
   /** With as many corps as the land allows and people still waiting, the two smallest corps become one. */
   makeRoom(): void {
     const { w, s } = this;
-    const waiting = s.owner.some((_, province) => this.isHome(province) && w.rules.recruit.available(w, s, province) >= WORTH_A_CORPS);
-    if (!waiting || !hasMaxCorps(w, s, s.player)) return;
+    if (!hasMaxCorps(w, s, s.player)) return;
+    const purse = this.purse();
+    if (!s.owner.some((_, province) => this.recruits(province, purse) >= WORTH_A_CORPS)) return;
     const free = s.corps.filter((corps) => corps.faction === s.player && !corps.engaged && corps.engines === 0 && corps.order?.type !== 'merge');
     const [small, mate] = free.sort((a, b) => menOf(a) - menOf(b) || a.id - b.id);
     if (!small || !mate) return;
@@ -149,12 +170,14 @@ class Player {
     return to !== undefined && this.send({ type: 'order', corps: corps.id, order: { type: 'bombard', to } });
   }
 
-  /** Provinces give a corps when they have enough people for one, those with the most first. The first one takes engines along. */
+  /** Provinces give a corps when they have enough people for one, those with the most first. One with a forge gives engines when there are none. */
   recruit(): void {
     const places = this.s.owner.map((_, province) => ({ province, men: this.isHome(province) ? this.w.rules.recruit.available(this.w, this.s, province) : 0 }));
-    places.sort((a, b) => b.men - a.men || a.province - b.province).forEach(({ province, men }) => {
-      if (men < WORTH_A_CORPS || hasMaxCorps(this.w, this.s, this.s.player)) return;
-      const needsEngines = !this.hasEngines();
+    places.sort((a, b) => b.men - a.men || a.province - b.province).forEach(({ province, men: people }) => {
+      if (people < WORTH_A_CORPS || hasMaxCorps(this.w, this.s, this.s.player)) return;
+      const needsEngines = !this.hasEngines() && this.s.buildings[province]?.includes(this.w.bundle.balance.buildings.forge);
+      const men = this.recruits(province, this.purse(), needsEngines ? 'siege' : 'infantry');
+      if (men < WORTH_A_CORPS) return;
       this.send({ type: 'raise', province, kind: needsEngines ? 'siege' : 'infantry', men: needsEngines ? Math.min(men, SIEGE_MEN) : men });
     });
   }
@@ -228,7 +251,11 @@ class Player {
     this.giveUp();
     this.pickEnemy();
     this.provoke();
+    // At war corps come first, like for the computer.
+    const isAtWar = enemiesOf(this.s, this.s.player).length > 0;
+    if (!isAtWar) this.build();
     this.recruit();
+    if (isAtWar) this.build();
     this.command();
     this.merge();
     this.makeRoom();
@@ -248,12 +275,25 @@ function broken(w: World, s: GameState): string | null {
     if (!(corps.at >= 0 && corps.at < provinces)) return `${name} is nowhere`;
     if (!s.factions[corps.faction]?.alive) return `${name} belongs to a dead faction`;
   }
-  const numbers = [...s.wall, ...s.garrison, ...s.people];
-  return numbers.every((n) => Number.isFinite(n) && n >= 0) ? null : 'impossible wall or garrison';
+  const numbers = [...s.wall, ...s.garrison, ...s.people, ...s.factions.map(({ money }) => money)];
+  return numbers.every((n) => Number.isFinite(n) && n >= 0) ? null : 'impossible wall, garrison, people or money';
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] } }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: { player: number; computer: number } }
+
+/** What a lord has at one of the turns that are looked at. */
+interface Books { turn: number; isPlayer: boolean; saved: number; men: number; income: number; wageShare: number }
+const BOOK_TURNS = [50, 100, 150];
+
+function booksOf(w: World, s: GameState): Books[] {
+  const men = s.factions.map(() => 0);
+  for (const corps of s.corps) men[corps.faction] = (men[corps.faction] ?? 0) + menOf(corps);
+  return purses(w, s).flatMap(({ income, wages, money }, i) =>
+    (s.factions[i]?.alive && s.factions[i]?.kind === 'major' && income > 0
+      ? [{ turn: s.turn, isPlayer: i === s.player, saved: money / income, men: men[i] ?? 0, income, wageShare: wages / income }]
+      : []));
+}
 
 /** One line about a position, to see why a game got stuck. */
 function describe(w: World, s: GameState): string {
@@ -275,6 +315,8 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   let attacked = 0;
   /** Corps by rank, counted every turn. */
   const ranks = { player: [] as number[], computer: [] as number[] };
+  const books: Books[] = [];
+  const deserted = { player: 0, computer: 0 };
   while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
     const { turn } = game.s;
     const sizes = game.s.factions.map((_, i) => game.s.owner.filter((owner) => owner === i + 1).length);
@@ -282,7 +324,9 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     const owners = game.s.owner.join();
     game.play();
     if (game.s.owner.join() !== owners) lastChange = turn;
+    if (BOOK_TURNS.includes(game.s.turn)) books.push(...booksOf(w, game.s));
     for (const event of game.events) {
+      if (event.type === 'deserted') deserted[event.faction === game.s.player ? 'player' : 'computer'] += event.men;
       if (event.type === 'warDeclared') wars.set(event.by === game.s.player ? event.on : event.by, { size: sizes[event.by === game.s.player ? event.on : event.by] ?? 0, turn });
       if (event.type === 'warDeclared' && event.on === game.s.player) attacked++;
       if (event.type !== 'peace' || event.winner !== game.s.player) continue;
@@ -298,7 +342,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -310,7 +354,7 @@ const THREADS_EACH = 2;
 const STUCK_SHOWN = 3;
 
 async function playGames({ difficulty, first, step }: Job): Promise<Result[]> {
-  const world = await firstWorld();
+  const world = await loadWorld();
   const players = world.bundle.campaign.factions.map((faction) => faction.id);
   const results: Result[] = [];
   for (let i = first; i < GAMES; i += step) results.push({ ...playGame(world, players[i % players.length] ?? '', difficulty, i + 1), game: i + 1 });
@@ -346,6 +390,21 @@ function printRanks(names: string[], difficulty: Difficulty, results: Result[]):
   console.log(`| ${NAMES[difficulty]} | ${shares('player')} | ${shares('computer')} |`);
 }
 
+const median = (list: number[]): number => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? NaN;
+
+/** Medians over all lords that are left at a turn: how many turns of income they have saved, their men, income and wages. */
+function printBooks(difficulty: Difficulty, results: Result[]): void {
+  const cells = (isPlayer: boolean) => BOOK_TURNS.map((turn) => {
+    const books = results.flatMap((result) => result.books).filter((one) => one.turn === turn && one.isPlayer === isPlayer);
+    if (books.length === 0) return '-';
+    const middle = (pick: (one: Books) => number) => median(books.map(pick));
+    return `${middle((one) => one.saved).toFixed(1)} lượt, ${middle((one) => one.men)} quân, thu ${middle((one) => one.income)}, lương ${Math.round(middle((one) => one.wageShare) * 100)}%`;
+  });
+  const lost = (side: 'player' | 'computer') => mean(results.map((result) => result.deserted[side]));
+  console.log(`| ${NAMES[difficulty]}, người chơi | ${cells(true).join(' | ')} | ${lost('player')} |`);
+  console.log(`| ${NAMES[difficulty]}, máy | ${cells(false).join(' | ')} | ${lost('computer')} |`);
+}
+
 async function printTable(): Promise<void> {
   const started = performance.now();
   const threads = Array.from({ length: THREADS_EACH }, (_, first) => first);
@@ -355,9 +414,11 @@ async function printTable(): Promise<void> {
   console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván |');
   console.log('|---|---|---|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printRow(difficulty, results);
-  const names = ['Chưa có', ...(await firstWorld()).bundle.balance.ranks.map(({ name }) => name)];
+  const names = ['Chưa có', ...(await loadWorld()).bundle.balance.ranks.map(({ name }) => name)];
   console.log(`\n| Quân đoàn theo cấp (${names.join(' / ')}) | Người chơi | Máy |\n|---|---|---|`);
   for (const { difficulty, results } of all) printRanks(names, difficulty, results);
+  console.log(`\n| Kho, quân, thu, lương (trung vị) | ${BOOK_TURNS.map((turn) => `Lượt ${turn}`).join(' | ')} | Đào ngũ mỗi ván |\n|---|---|---|---|---|`);
+  for (const { difficulty, results } of all) printBooks(difficulty, results);
   for (const { difficulty, results } of all) {
     for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
   }

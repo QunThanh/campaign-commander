@@ -1,10 +1,10 @@
 import { friendly, hostile, principalOf, recordKilled } from './diplomacy.ts';
 import { creditWin } from './experience.ts';
-import { attackable, enemyAt, heldByFriend, routeOf } from './march.ts';
+import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.ts';
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
-import { addUnit, corpsAt, freeNumber, holderOf, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
+import { addUnit, corpsAt, freeNumber, holderOf, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 /** Notes for one turn, shared by its steps. */
 export interface Turn {
@@ -33,6 +33,21 @@ export function hurt(corps: Corps, share: number): number {
   const before = menOf(corps);
   corps.units = corps.units.map((unit) => ({ ...unit, men: Math.round(unit.men * share) })).filter((unit) => unit.men > 0);
   return before - menOf(corps);
+}
+
+/** Takes one man, for shares so small that they round to nobody. */
+function loseOne(corps: Corps): number {
+  const unit = [...corps.units].sort((a, b) => b.men - a.men)[0];
+  if (!unit) return 0;
+  corps.units = corps.units.map((one) => (one === unit ? { ...one, men: one.men - 1 } : one)).filter(({ men }) => men > 0);
+  return 1;
+}
+
+/** Takes a share of the men, one at least, who will not recover like the wounded. Returns how many. */
+export function loseForGood(corps: Corps, share: number): number {
+  const lost = hurt(corps, 1 - share) || loseOne(corps);
+  corps.full = Math.max(menOf(corps), corps.full - lost);
+  return lost;
 }
 
 const luck = ({ w, s }: Turn): number => {
@@ -175,6 +190,7 @@ function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): 
     dropOrder(t, corps);
     if (corps.engines === 0 && menOf(corps) < w.bundle.balance.combat.minMen) {
       if (host) {
+        host.homes = joinedHomes(host, corps);
         for (const unit of corps.units) addUnit(host, unit, corps.wins);
         host.full += menOf(corps);
       }
@@ -230,7 +246,7 @@ interface Assault { province: number; side: Corps[]; attacker: number; defenders
 function planAssault(t: Turn, province: number, candidates: Corps[]): Assault | null {
   const { w, s } = t;
   const { combat } = w.rules;
-  const side = strongestSide(t, candidates.filter((corps) => attackable(s, corps.faction, province)), province);
+  const side = strongestSide(t, candidates.filter((corps) => canCapture(w, corps) && attackable(s, corps.faction, province)), province);
   if (side.length === 0) return null;
   const chance = luck(t);
   return {
@@ -244,8 +260,8 @@ function assaultAt(t: Turn, plan: Assault): void {
   const { w, s, events } = t;
   const { combat } = w.rules;
   const { province, defence } = plan;
-  // Corps that a stronger attack has just driven out of their own province no longer take part.
-  const side = plan.side.filter((corps) => t.arrived.has(corps.id) && attackable(s, corps.faction, province));
+  // Corps that a stronger attack has just driven out of their own province, or left with too few men, no longer take part.
+  const side = plan.side.filter((corps) => t.arrived.has(corps.id) && canCapture(w, corps) && attackable(s, corps.faction, province));
   if (side.length === 0) return;
   const isWhole = side.length === plan.side.length;
   const attacker = isWhole ? plan.attacker : leaderOf(s, side);

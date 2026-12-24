@@ -91,3 +91,12 @@ test('asking for the odds leaves the state alone', () => {
   oddsOf(g.w, g.s, corps, g.p('open'));
   expect(g.s).toEqual(before);
 });
+
+test('20 men or fewer cannot attack, but can still move', () => {
+  const g = board();
+  const [few, enough] = [g.corps('me', 'home', 20), g.corps('me', 'home', 21)];
+  expect(orderProblem(g.w, g.s, few, { type: 'attack', to: g.p('open') })).toBe('tooFewToAttack');
+  expect(orderProblem(g.w, g.s, enough, { type: 'attack', to: g.p('open') })).toBeNull();
+  expect(names(g, few, 'attack')).toEqual([]);
+  expect(names(g, few, 'move')).toEqual(['friend']);
+});

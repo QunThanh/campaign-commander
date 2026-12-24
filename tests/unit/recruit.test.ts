@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { applyCommand } from '../../src/core/commands.ts';
 import { signPeace } from '../../src/core/peace.ts';
-import { menOf, type Corps, type CorpsKind, type GameState } from '../../src/core/state.ts';
+import { payable, raiseCorps } from '../../src/core/recruit.ts';
+import { homecoming, menOf, type Corps, type CorpsKind, type GameState } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
@@ -38,12 +39,26 @@ describe('what a province can give', () => {
     expect(available(game, 'a', turns(game, 1))).toBe(150);
   });
 
-  test('people grow back by 0.5% of the first number and never beyond it', () => {
+  test('is counted from the most people there have ever been', () => {
+    const game = country({ people: { a: 30_000 }, buildings: { a: ['farm', 'city'] } });
+    Object.assign(game.s, { people: [40_000, 0, 0, 0, 0], peak: [40_000, 0, 0, 0, 0] });
+    expect(available(game, 'a')).toBe(20_000);
+    game.s = raise(game, 'a', 20_000).state;
+    expect(available(game, 'a')).toBe(0);
+    expect(available(game, 'a', turns(game, 1))).toBe(375);
+  });
+
+  test('is the same in many small steps as in a large one', () => {
     const game = country();
-    game.s.people = [29_900, 0, 4990, 10_000, 10_000];
-    const s = turns(game, 1);
-    expect(s.people).toEqual([30_000, 100, 5000, 10_000, 10_000]);
-    expect(turns(game, 400).people).toEqual([30_000, 20_000, 5000, 10_000, 10_000]);
+    game.w.bundle.balance.raise.baseCorps = 100;
+    Object.assign(game.s, { people: [40_000, 0, 0, 0, 0], peak: [40_000, 0, 0, 0, 0] });
+    expect(raise(game, 'a', 20_000).problem).toBeNull();
+    for (let i = 0; i < 20; i++) {
+      const { state, problem } = raise(game, 'a', 1000);
+      expect(problem).toBeNull();
+      game.s = state;
+    }
+    expect(raise(game, 'a', 1000).problem).toBe('tooFewPeople');
   });
 
   test('nobody joins a corps by himself', () => {
@@ -61,7 +76,7 @@ describe('raising a corps', () => {
     const { state, problem } = raise(game, 'a', 3500);
     expect(problem).toBeNull();
     expect(state.corps.map(menOf)).toEqual([1000, 3500]);
-    expect(state.corps[1]).toMatchObject({ faction: 0, number: 2, at: 0, units: [{ class: 'foot', lag: 0, men: 3500 }], full: 3500, lost: 0, engines: 0 });
+    expect(state.corps[1]).toMatchObject({ faction: 0, number: 2, at: 0, homes: { 0: 3500 }, units: [{ class: 'foot', lag: 0, men: 3500 }], full: 3500, lost: 0, engines: 0 });
     expect(state.people[0]).toBe(26_500);
     expect(raise(game, 'c', 1).state.corps[1]?.units).toEqual([{ class: 'levy', lag: 0, men: 1 }]);
   });
@@ -75,19 +90,58 @@ describe('raising a corps', () => {
     expect(['a b', 'a b c', 'a b c d e f'].map(most)).toEqual([[3, 'tooManyCorps'], [4, 'tooManyCorps'], [5, 'tooManyCorps']]);
   });
 
-  test('cavalry: 20%, or 60% with a stable; siege: infantry with an engine for every 500 men', () => {
-    const units = (id: string, men: number, kind: CorpsKind) => raise(country(), id, men, kind).state.corps[0]?.units.map((unit) => [unit.class, unit.men]);
-    expect(units('a', 1000, 'cavalry')).toEqual([['foot', 800], ['horse', 200]]);
+  /** b has a stable, c a forge. */
+  const workshops = () => country({ buildings: { a: ['barracks'], b: ['barracks', 'stable'], c: ['forge'] } });
+
+  test('cavalry: 60% riders; siege: infantry with an engine for every 500 men', () => {
+    const units = (id: string, men: number, kind: CorpsKind) => raise(workshops(), id, men, kind).state.corps[0]?.units.map((unit) => [unit.class, unit.men]);
     expect(units('b', 1000, 'cavalry')).toEqual([['foot', 400], ['horse', 600]]);
-    expect(units('c', 1, 'cavalry')).toEqual([['horse', 1]]);
-    expect(units('a', 1500, 'siege')).toEqual([['foot', 1500]]);
-    expect([500, 999, 2000].map((men) => raise(country(), 'c', men, 'siege').state.corps[0]?.engines)).toEqual([1, 1, 4]);
+    expect(units('b', 1, 'cavalry')).toEqual([['horse', 1]]);
+    expect(units('c', 1500, 'siege')).toEqual([['levy', 1500]]);
+    expect([500, 999, 2000].map((men) => raise(workshops(), 'c', men, 'siege').state.corps[0]?.engines)).toEqual([1, 1, 4]);
+  });
+
+  test('cavalry needs a stable and engines a forge in the province itself, infantry nothing', () => {
+    const problems = (kind: CorpsKind) => ['a', 'b', 'c'].map((id) => raise(workshops(), id, 500, kind).problem);
+    expect(problems('cavalry')).toEqual(['needsBuilding', null, 'needsBuilding']);
+    expect(problems('siege')).toEqual(['needsBuilding', 'needsBuilding', null]);
+    expect(problems('infantry')).toEqual([null, null, null]);
+  });
+
+  test('is paid for at once', () => {
+    const game = (money: number) => country({ buildings: {}, money: { me: money } });
+    expect(raise(game(149), 'a', 1000).problem).toBe('noMoney');
+    const { state, problem } = raise(game(150), 'a', 1000);
+    expect([problem, state.factions[0]?.money]).toEqual([null, 0]);
+  });
+
+  test('costs chieftains nothing', () => {
+    const { w, s } = testGame({ links: 'a-b', factions: { me: 'a', chief: 'b' }, chieftains: ['chief'] });
+    expect(raiseCorps(w, s, 1, 1, 'infantry', 3000)).toBeNull();
+    expect([payable(w, s, 1, 'infantry'), s.factions[1]?.money]).toEqual([2000, 0]);
+  });
+
+  test('as many as can be paid for always works, and one more never does', () => {
+    const most = (money: number, id = 'b', kind: CorpsKind = 'infantry') => {
+      const game = country({ buildings: { b: ['stable'], c: ['forge'] }, people: { a: 30_000, b: 10_000, c: 10_000 }, money: { me: money } });
+      const men = payable(game.w, game.s, game.p(id), kind);
+      if (men > 0) expect(raise(game, id, men, kind).problem).toBeNull();
+      expect(raise(game, id, men + 1, kind).problem).not.toBeNull();
+      return men;
+    };
+    expect([300, 10_000, 0].map((money) => most(money))).toEqual([2000, 5000, 0]);
+    expect(most(240, 'b', 'cavalry')).toBe(1000);
+    // 390 for 1,000 men and two engines; less than one engine with its crew is nothing.
+    expect([390, 100].map((money) => most(money, 'c', 'siege'))).toEqual([1000, 0]);
+    for (const money of [1, 7, 333, 1234]) for (const kind of ['cavalry', 'infantry'] as const) most(money, 'b', kind);
   });
 
   test('is refused with a reason', () => {
     const game = country();
     const before = structuredClone(game.s);
     for (const men of [0, -5, 1.5, Number.NaN, 15_001]) expect(raise(game, 'a', men).problem).toBe('tooFewPeople');
+    game.s.buildings[0]?.push('forge');
+    before.buildings[0]?.push('forge');
     expect(raise(game, 'a', 499, 'siege').problem).toBe('tooFewPeople');
     expect(raise(game, 'x', 500).problem).toBe('notYours');
     expect(applyCommand(game.w, game.s, { type: 'raise', province: -1, kind: 'infantry', men: 1 }).problem).toBe('notYours');
@@ -110,6 +164,8 @@ describe('raising a corps', () => {
       links: 'a-b b-c c-d d-e e-f', factions: { me: 'a', lord: 'b c', chief: 'd e' }, chieftains: ['chief'], buildings: { d: ['barracks'], b: ['barracks'] }, thinking: true,
       people: { b: 30_000, c: 20_000, d: 30_000, e: 20_000 },
     });
+    // Wages of nearly nothing: only the number of corps is a limit.
+    game.w.bundle.balance.economy.wages = { foot: 0.001, levy: 0.001, horse: 0.001, siege: 0 };
     game.corps('lord', 'b', 1000);
     game.corps('chief', 'd', 1000);
     const count = (s: GameState, id: string) => s.corps.filter((one) => one.faction === game.f(id)).length;
@@ -121,15 +177,19 @@ describe('raising a corps', () => {
     expect(count(turns(game, 15), 'chief')).toBe(1);
   });
 
-  test('lords of the computer keep three corps and one more for every three provinces, as large as the people allow', () => {
-    const corpsOf = (land: string) => {
+  test('lords of the computer keep three corps and one more for every three provinces, as large as people and money allow', () => {
+    const corpsOf = (land: string, wage = 0.001) => {
       const game = testGame({ links: 'me-b b-c c-d d-e e-f f-g', factions: { me: 'me', lord: land }, people: { b: 60_000, c: 60_000, d: 60_000, e: 60_000, f: 60_000, g: 60_000 }, thinking: true });
+      // Wages of nearly nothing: only the people and the number of corps are a limit.
+      game.w.bundle.balance.economy.wages = { ...game.w.bundle.balance.economy.wages, levy: wage };
       return turns(game, 1).corps.map(menOf);
     };
     expect(corpsOf('b c')).toHaveLength(2);
     expect(corpsOf('b c d')).toHaveLength(3);
     expect(corpsOf('b c d e f g')).toHaveLength(5);
     expect(Math.max(...corpsOf('b c'))).toBe(30_000);
+    // 1,200 income, 55% of it for wages of 25 for a thousand men.
+    expect(corpsOf('b c', 25)).toEqual([26_400]);
   });
 });
 
@@ -142,7 +202,9 @@ describe('recovery', () => {
     const game = country();
     game.corps('me', 'a', 2000, beaten);
     expect([1, 2, 3, 4, 5].map((count) => menOf(turns(game, count).corps[0]!))).toEqual([2600, 3200, 3800, 4000, 4000]);
-    expect(turns(game, 5).people).toEqual(game.s.people);
+    // The wounded cost no people: they grow as if there were no corps.
+    const { corps: _corps, ...rest } = game.s;
+    expect(turns(game, 5).people).toEqual(turns({ ...game, s: { ...rest, corps: [] } }, 5).people);
   });
 
   test('is twice as fast where the wounded are cared for', () => {
@@ -191,8 +253,10 @@ describe('recovery', () => {
   test('does not bring back those who were handed over in a peace', () => {
     const game = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, wars: ['me-enemy'] });
     game.corps('enemy', 'b', 4000, { full: 5000, lost: 1000 });
-    signPeace(game.w, game.s, game.s.wars[0]!, 0, { provinces: [], men: 1000 });
+    signPeace(game.w, game.s, game.s.wars[0]!, 0, { provinces: [], men: 1000, money: 0 });
     expect(game.s.corps.map((one) => [one.faction, menOf(one), one.full, one.lost])).toEqual([[1, 3000, 4000, 1000], [0, 1000, 1000, 0]]);
+    // They still come from where they were called up.
+    expect(Object.fromEntries(homecoming(game.s.corps[1]!))).toEqual({ 1: 1000 });
   });
 
   test('starts anew after a merge, and is shared by the halves of a split corps', () => {
@@ -210,8 +274,9 @@ test('nobody appears from nowhere: men in corps and people at home add up', () =
   const total = (s: GameState) => s.corps.reduce((sum, corps) => sum + menOf(corps), 0) + s.people.reduce((sum, people) => sum + people, 0);
   const { state } = raise(game, 'a', 1000);
   expect(total(state)).toBe(total(game.s));
-  // Grown back: 150.
-  expect(total(runTurn(game.w, state).state) - total(state)).toBe(150);
+  const grown = state.people.reduce((sum, _, province) => sum + game.w.rules.economy.growth(game.w, state, province), 0);
+  expect(grown).toBeGreaterThan(0);
+  expect(total(runTurn(game.w, state).state) - total(state)).toBe(grown);
 });
 
 test('a province without people gives nobody and nothing turns negative', () => {

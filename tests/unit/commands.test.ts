@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { applyCommand, buildableAt, type Command } from '../../src/core/commands.ts';
+import { applyCommand, buildableAt, buildProblem, construct, type Command } from '../../src/core/commands.ts';
 import { declareWar } from '../../src/core/peace.ts';
-import { menOf } from '../../src/core/state.ts';
+import { homecoming, menOf } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type TestGame } from '../helpers/world.ts';
 
@@ -124,7 +124,7 @@ describe('diplomacy', () => {
   test('demanding peace uses the rules of peace and can win the game', () => {
     const game = testGame({ links: 'a-b', factions: { me: 'a', enemy: 'b' } });
     const { w, s, p, f } = game;
-    const demand: Command = { type: 'demandPeace', from: f('enemy'), demand: { provinces: [p('b')], men: 0 } };
+    const demand: Command = { type: 'demandPeace', from: f('enemy'), demand: { provinces: [p('b')], men: 0, money: 0 } };
     expect(problemOf(game, demand)).toBe('notAtWar');
     declareWar(w, s, 0, 1);
     expect(problemOf(game, demand)).toBe('progress');
@@ -159,7 +159,7 @@ describe('building', () => {
     w.bundle.balance.buildable = ['tower', 'moat', 'barracks'];
     w.bundle.balance.buildableOccupied = ['tower', 'moat'];
     const build = (id: string, building: string): Command => ({ type: 'build', province: p(id), building });
-    expect(['home', 'taken', 'lost', 'bare'].map((id) => buildableAt(w, s, p(id)))).toEqual([['tower', 'moat', 'barracks'], ['tower', 'moat'], [], []]);
+    expect(['home', 'taken', 'lost', 'bare'].map((id) => buildableAt(w, s, 0, p(id)))).toEqual([['tower', 'moat', 'barracks'], ['tower', 'moat'], [], []]);
     expect(problemOf(game, build('taken', 'barracks'))).toBe('notBuildable');
     expect([problemOf(game, build('lost', 'moat')), problemOf(game, build('bare', 'moat'))]).toEqual(['notYours', 'notYours']);
     const built = done(game, build('taken', 'moat')).state;
@@ -171,6 +171,39 @@ describe('building', () => {
     game.s = done(game, toggle('taken')).state;
     expect(runTurn(w, game.s).state.wall[p('taken')]).toBe(65);
     expect([problemOf(game, toggle('lost')), problemOf(game, toggle('bare'))]).toEqual(['notYours', 'notYours']);
+  });
+
+  /** Everything can be built; the country has as much money as given. */
+  const site = (money: number) => {
+    const game = testGame({ links: 'a-b b-x x-y', factions: { me: 'a b', other: 'x y' }, buildings: { a: ['city'] }, money: { me: money, other: money }, wars: ['me-other'] });
+    game.w.bundle.balance.buildable = Object.keys(game.w.bundle.balance.construction);
+    return game;
+  };
+
+  test('a building costs money, and some need another one first', () => {
+    const build = (game: TestGame, id: string, building: string): Command => ({ type: 'build', province: game.p(id), building });
+    const poor = site(999);
+    expect([problemOf(poor, build(poor, 'b', 'wall')), problemOf(poor, build(poor, 'a', 'wall'))]).toEqual(['needsBuilding', 'noMoney']);
+    const game = site(1000);
+    const { state } = done(game, build(game, 'a', 'wall'));
+    expect([state.factions[0]?.money, state.factions[1]?.money, state.wall[0], state.buildings[0]]).toEqual([0, 1000, 25, ['city', 'wall']]);
+  });
+
+  test('occupied land costs the full price', () => {
+    const game = site(1000);
+    game.s.occupier[game.p('x')] = 1;
+    expect(done(game, { type: 'build', province: game.p('x'), building: 'tower' }).state.factions[0]?.money).toBe(700);
+  });
+
+  test('every country builds one thing a turn', () => {
+    const { w, s, p } = site(5000);
+    expect(construct(w, s, 1, p('x'), 'market')).toBeNull();
+    expect(construct(w, s, 0, p('a'), 'market')).toBeNull();
+    expect([buildProblem(w, s, 0, p('b'), 'market'), buildProblem(w, s, 1, p('y'), 'market')]).toEqual(['oncePerTurn', 'oncePerTurn']);
+    expect(s.factions.map(({ money }) => money)).toEqual([3800, 3800]);
+    s.turn++;
+    expect(buildProblem(w, s, 0, p('b'), 'market')).toBeNull();
+    expect(buildProblem(w, s, 0, p('y'), 'market')).toBe('notYours');
   });
 
   test('repairing a damaged wall can be switched on and off', () => {
@@ -195,4 +228,76 @@ test('a corps can be split down to single men, as long as the country can have a
   const full = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
   for (let i = 0; i < 3; i++) full.corps('me', 'a', 1000);
   expect(applyCommand(full.w, full.s, { type: 'split', corps: 1 })).toEqual({ state: full.s, events: [], problem: 'tooManyCorps' });
+});
+
+describe('disbanding', () => {
+  test('men go back to where they were called up', () => {
+    const game = testGame({ links: 'a-b b-c', factions: { me: 'a b c' } });
+    const corps = game.corps('me', 'c', 3000, { full: 6000, lost: 3000, homes: { 0: 4000, 1: 2000 } });
+    const { state, problem } = applyCommand(game.w, game.s, { type: 'disband', corps: corps.id });
+    expect([problem, state.corps, state.people]).toEqual([null, [], [12_000, 11_000, 10_000]]);
+    expect(state.peak).toEqual([12_000, 11_000, 10_000]);
+  });
+
+  test('whole men only, the first province first when the parts are equal', () => {
+    const { corps } = testGame({ links: 'a-b b-c', factions: { me: 'a b c' } });
+    const home = (men: number, homes: Record<number, number>) => [...homecoming(corps('me', 'a', men, { homes }))];
+    expect(home(100, { 0: 5, 1: 5, 2: 5 })).toEqual([[0, 34], [1, 33], [2, 33]]);
+    expect(home(1, { 1: 1, 2: 3 })).toEqual([[2, 1]]);
+    expect(home(7, { 2: 0.3 })).toEqual([[2, 7]]);
+  });
+
+  test('works anywhere, whoever holds their home now, but not in a fight', () => {
+    const game = board();
+    const { p, corps } = game;
+    game.s.occupier[p('second')] = 2;
+    const abroad = corps('me', 'enemy', 500, { homes: { [p('lord')]: 500 } });
+    const occupied = corps('me', 'second', 500, { homes: { [p('enemy')]: 500 } });
+    const fighting = corps('me', 'home', 500, { order: { type: 'attack', to: p('enemy') }, engaged: true });
+    const foreign = corps('enemy', 'enemy', 500);
+    expect(done(game, { type: 'disband', corps: abroad.id }).state.people[p('lord')]).toBe(10_500);
+    expect(done(game, { type: 'disband', corps: occupied.id }).state.people[p('enemy')]).toBe(10_500);
+    expect([fighting, foreign].map(({ id }) => problemOf(game, { type: 'disband', corps: id }))).toEqual(['engaged', 'noCorps']);
+  });
+
+  test('lets go of the corps that were about to join it', () => {
+    const game = board();
+    const target = game.corps('me', 'home', 500);
+    const waiting = game.corps('me', 'home', 500, { order: { type: 'merge', into: target.id } });
+    const { state } = done(game, { type: 'disband', corps: target.id });
+    expect(state.corps).toMatchObject([{ id: waiting.id, order: null }]);
+  });
+});
+
+describe('where men come from', () => {
+  const homesOf = (game: TestGame) => game.s.corps.map((one) => Object.fromEntries(homecoming(one)));
+
+  test('a new corps comes from its province, and both halves of a split one from the same', () => {
+    const game = testGame({ links: 'a-b b-c', factions: { me: 'a b', other: 'c' } });
+    game.s = done(game, { type: 'raise', province: 1, kind: 'infantry', men: 1001 }).state;
+    expect(homesOf(game)).toEqual([{ 1: 1001 }]);
+    game.s.corps[0]!.homes = { 0: 1, 1: 3 };
+    game.s = done(game, { type: 'split', corps: game.s.corps[0]!.id }).state;
+    expect(homesOf(game)).toEqual([{ 0: 125, 1: 376 }, { 0: 125, 1: 375 }]);
+  });
+
+  test('a merged corps comes from both places, by the men each has now', () => {
+    const game = testGame({ links: 'a-b b-c', factions: { me: 'a b', other: 'c' } });
+    const target = game.corps('me', 'a', 3000, { full: 9000, lost: 6000, homes: { 1: 9000 } });
+    game.corps('me', 'a', 1000, { homes: { 0: 1000 }, order: { type: 'merge', into: target.id } });
+    game.s = runTurn(game.w, game.s).state;
+    expect(homesOf(game)).toEqual([{ 0: 1000, 1: 3000 }]);
+  });
+
+  test('men who change sides keep their home', () => {
+    const game = testGame({ links: 'a-b b-c', factions: { me: 'a', chief: 'b c' }, chieftains: ['chief'], wars: ['me-chief'] });
+    game.w.bundle.balance.combat.luck = 0;
+    game.corps('me', 'a', 9000, { order: { type: 'attack', to: game.p('b') } });
+    game.corps('chief', 'c', 200);
+    game.corps('chief', 'c', 2000);
+    game.s = runTurn(game.w, game.s).state;
+    // The few joined the corps that attacked, the many stayed together.
+    expect(homesOf(game)[0]).toMatchObject({ [game.p('c')]: 200 });
+    expect(game.s.corps[1]).toMatchObject({ faction: 0, homes: { [game.p('c')]: 2000 } });
+  });
 });

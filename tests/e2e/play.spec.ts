@@ -92,7 +92,7 @@ test('clicking a province shows its details; Escape clears it', async () => {
   await clickProvince(page, 'hoa-lu');
   for (const text of ['Hoa Lư', 'Ninh Bình', 'Đinh Bộ Lĩnh']) await expect(panel(page).getByText(text, { exact: true }).first()).toBeVisible();
   const names = await provincePanel(page).locator('.icons .medal').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
-  expect(names).toEqual(['Thành lũy', 'Hào', 'Trại lính', 'Lò rèn', 'Kho lương', 'Ruộng lúa', 'Bến thuyền']);
+  expect(names).toEqual(['Thành', 'Tường', 'Hào', 'Trại lính', 'Lò rèn', 'Ruộng lúa']);
   await provincePanel(page).getByRole('button', { name: 'Lò rèn' }).hover();
   await expect(provincePanel(page).getByText(/^Lò rèn: ./)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -108,11 +108,12 @@ test('a seat whose centre is in the sea can be picked', async () => {
   await app.close();
 });
 
+/** Beside the panel of the province, which would take the click. */
 const drag = async (page: Page, button: 'left' | 'right') => {
-  await page.mouse.move(400, 300);
+  await page.mouse.move(700, 300);
   await page.mouse.down({ button });
-  await page.mouse.move(450, 280, { steps: 7 });
-  await page.mouse.move(500, 300, { steps: 7 });
+  await page.mouse.move(750, 280, { steps: 7 });
+  await page.mouse.move(800, 300, { steps: 7 });
   await page.mouse.up({ button });
 };
 
@@ -126,7 +127,7 @@ test('dragging with the right button, or with Space, moves the map by the same d
   expect(after.y - before.y).toBeCloseTo(0, 0);
   // Space must not press the button that was used last.
   await page.getByRole('button', { name: 'Hết lượt', exact: true }).focus();
-  await page.mouse.move(400, 300);
+  await page.mouse.move(700, 300);
   await page.keyboard.down('Space');
   await drag(page, 'left');
   await page.keyboard.up('Space');
@@ -234,16 +235,85 @@ test('a corps of as many men as the player wants is raised, also where one stand
   await men.fill('901');
   await expect(panel(page).getByText('901 Lính giáo').first()).toBeVisible();
   const before = (await stateOf(page)).corps.length;
+  const price = 136;
+  await expect(button(page, 'Bộ binh')).toContainText(String(price));
+  await expect(button(page, 'Bộ binh')).toContainText(/Thêm \d+ lương mỗi lượt/);
   await button(page, 'Bộ binh').click();
   await expect(panel(page).getByRole('button', { name: /^Quân đoàn \d+, 901 quân$/ })).toBeVisible();
   expect((await stateOf(page)).corps).toHaveLength(before + 1);
+  expect((await stateOf(page)).factions[0]!.money).toBe(1500 - price);
   // What is left is offered next.
   await button(page, 'Tuyển quân').click();
   await expect(men).toHaveValue('4099');
+  await expect(panel(page).getByText('Cần có Trại trước.').first()).toBeVisible();
+  await changeState(page, (s) => { s.buildings[1] = ['trai']; });
   await men.fill('499');
   await expect(panel(page).getByText('Cần ít nhất 500 lính cho một máy.')).toBeVisible();
   await changeState(page, (s) => { s.people[1] = 5000; });
   await expect(men).toBeDisabled();
+  await app.close();
+});
+
+test('a corps of 20 men cannot be sent to attack, and the bar says why', async () => {
+  const { app, page } = await open();
+  await changeState(page, (s) => {
+    const mine = s.corps.find((one) => one.faction === s.player)!;
+    mine.engines = 0;
+    mine.units = [{ ...mine.units[0]!, men: 20 }];
+  });
+  const { number } = (await stateOf(page)).corps.find((one) => one.faction === 0)!;
+  await openList(page, 'Quân của bạn');
+  await panel(page).getByRole('region', { name: 'Quân của bạn' }).getByRole('button', { name: new RegExp(`^Quân đoàn ${number},`) }).click();
+  await expect(button(page, 'Tiến công')).toBeDisabled();
+  await expect(panel(page).getByText('Phải có ít nhất 21 lính mới đánh chiếm được tỉnh.')).toBeVisible();
+  await changeState(page, (s) => { s.corps.find((one) => one.faction === s.player)!.units[0]!.men = 21; });
+  await expect(button(page, 'Tiến công')).toBeEnabled();
+  await app.close();
+});
+
+test('a market costs money and brings some; a wall says what it needs', async () => {
+  const { app, page } = await openCampaign();
+  // A province without a citadel or a market.
+  const id = await page.evaluate(() => {
+    const { state, bundle } = (globalThis as unknown as { __e2e: E2EHook }).__e2e.game;
+    const found = state.owner.findIndex((owner, i) => owner === state.player + 1 && !state.buildings[i]?.some((one) => one === 'thanh' || one === 'cho'));
+    return bundle.map.provinces[found]?.id ?? '';
+  });
+  const money = panel(page).getByRole('img', { name: /^Tiền: / });
+  const taxes = async () => /Công trình ([^ ]+)\./.exec((await money.getAttribute('aria-label')) ?? '')?.[1];
+  await expect(money).toContainText('1.500');
+  const before = await taxes();
+  await clickProvince(page, id);
+  await button(page, 'Dựng công trình').click();
+  await expect(button(page, 'Dựng Tường')).toBeDisabled();
+  await expect(button(page, 'Dựng Tường')).toContainText('Cần có Thành trước.');
+  await expect(button(page, 'Dựng Chợ')).toContainText('1.200');
+  await expect(button(page, 'Dựng Chợ')).toContainText(/\+\d+ tiền mỗi lượt, \d+ lượt hoàn vốn/);
+  await button(page, 'Dựng Chợ').click();
+  await expect(money).toContainText('300');
+  expect(await taxes()).not.toBe(before);
+  await app.close();
+});
+
+test('disbanding a corps asks first, and sends the men home', async () => {
+  const { app, page } = await open();
+  const start = await stateOf(page);
+  const corps = start.corps.find(({ faction }) => faction === 0)!;
+  const men = corps.units.reduce((sum, unit) => sum + unit.men, 0);
+  await openList(page, 'Quân của bạn');
+  await panel(page).getByRole('region', { name: 'Quân của bạn' }).getByRole('button', { name: new RegExp(`^Quân đoàn ${corps.number},`) }).click();
+  await expect(panel(page).getByText('Lương mỗi lượt')).toBeVisible();
+  await button(page, 'Giải tán').click();
+  const question = panel(page).getByRole('alertdialog', { name: 'Giải tán' });
+  await expect(question).toContainText(`${men.toLocaleString('vi-VN')} người về`);
+  await question.getByRole('button', { name: 'Thôi' }).click();
+  await expect(question).toHaveCount(0);
+  await button(page, 'Giải tán').click();
+  await question.getByRole('button', { name: 'Giải tán' }).click();
+  await expect(question).toHaveCount(0);
+  const { corps: left, people } = await stateOf(page);
+  expect(left.some(({ id }) => id === corps.id)).toBe(false);
+  expect(people[corps.at]).toBe(start.people[corps.at]! + men);
   await app.close();
 });
 
@@ -281,7 +351,7 @@ test('the last enemy falls, and the game says so and stops', async () => {
   await button(page, 'Hết lượt').click();
   await openList(page, 'Nhật ký');
   await expect(panel(page).getByText('Bạn tạm chiếm Tỉnh D của Phe Xanh.')).toBeVisible();
-  await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.dispatch({ type: 'demandPeace', from: 1, demand: { provinces: [3], men: 0 } }));
+  await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.dispatch({ type: 'demandPeace', from: 1, demand: { provinces: [3], men: 0, money: 0 } }));
   await expect(panel(page).getByText('Bạn đã thống nhất đất nước ở lượt 2.')).toBeVisible();
   await expect(button(page, 'Hết lượt')).toBeDisabled();
   await pickProvince(page, 'a');
@@ -290,6 +360,24 @@ test('the last enemy falls, and the game says so and stops', async () => {
   await expect(button(page, 'Dựng Trại')).toBeDisabled();
   await button(page, 'Về menu').click();
   await expect(page.getByRole('list', { name: 'Chiến dịch' })).toBeVisible();
+  await app.close();
+});
+
+test('large numbers of a late game fit beside the button that ends the turn, in the smallest window', async () => {
+  const { app, page } = await openCampaign();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
+  await expect.poll(() => page.evaluate(() => innerHeight)).toBe(600);
+  await changeState(page, (s) => {
+    const me = s.factions[s.player]!;
+    me.name = 'Nguyễn Thủ Tiệp';
+    me.money = 123_456;
+    s.owner.forEach((owner, i) => { if (owner === s.player + 1) s.people[i] = 400_000; });
+    s.corps.filter(({ faction }) => faction === s.player).forEach((corps) => { corps.units[0]!.men = 160_000; });
+  });
+  await expect(panel(page).getByRole('img', { name: /^Tiền: 123\.456/ })).toBeVisible();
+  const stats = (await page.locator('.stats').boundingBox())!;
+  const right = (await page.locator('.top-right').boundingBox())!;
+  expect(stats.x + stats.width).toBeLessThan(right.x);
   await app.close();
 });
 

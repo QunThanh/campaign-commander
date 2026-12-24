@@ -27,6 +27,14 @@ export const changeOpinion = (w: World, s: GameState, a: number, b: number, by: 
 export const isHated = (w: World, s: GameState, a: number, b: number): boolean => warBetween(s, a, b) !== undefined || opinionOf(w, s, a, b) <= w.bundle.balance.relations.hatred;
 export const isFriend = (w: World, s: GameState, a: number, b: number): boolean => !warBetween(s, a, b) && opinionOf(w, s, a, b) >= w.bundle.balance.relations.friend;
 
+/** Every pair of countries that are friends. Pairs still as on the first day are only looked at when that makes them friends. */
+export function friendlyPairs(w: World, s: GameState): [number, number][] {
+  const { start, friend } = w.bundle.balance.relations;
+  const all = () => s.factions.flatMap((_, a) => s.factions.slice(a + 1).map((__, i): [number, number] => [a, a + 1 + i]));
+  const pairs = start >= friend ? all() : Object.keys(s.opinions).map(pairOf);
+  return pairs.filter(([a, b]) => isFriend(w, s, a, b));
+}
+
 /** Countries whose land touches the land of a faction. */
 export function borderingFactions(w: World, s: GameState, faction: number): number[] {
   const found = new Set<number>();

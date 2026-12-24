@@ -14,7 +14,7 @@ const winning = () => {
   g.s.wars[0]!.stakes[1].killed = 3000;
   return g;
 };
-const draft = (...provinces: number[]): Draft => ({ from: 1, provinces, men: 0 });
+const draft = (...provinces: number[]): Draft => ({ from: 1, provinces, men: 0, money: 0 });
 
 test('only provinces that can be added without a problem are offered', () => {
   const { w, s, p } = winning();
@@ -40,6 +40,13 @@ test('too few or too many men are a problem', () => {
   const { w, s } = winning();
   const problem = (men: number) => viewDraft(w, s, { ...draft(), men })?.problem;
   expect([problem(299), problem(300), problem(3001), problem(0.5)]).toEqual(['men', null, 'men', 'men']);
+});
+
+test('more money than they have is a problem', () => {
+  const { w, s } = winning();
+  s.factions[1]!.money = 500;
+  const view = (money: number) => viewDraft(w, s, { ...draft(), money });
+  expect([view(500)?.problem, view(501)?.problem, view(300)?.price]).toEqual([null, 'money', 1]);
 });
 
 test('nothing can be asked for before the war has gone far enough, or once it is over', () => {

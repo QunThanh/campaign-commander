@@ -47,15 +47,24 @@ test('peace is signed for land picked on the map', async () => {
   await expect(table).toHaveCount(0);
   await button(page, 'Đòi bồi thường').click();
   await table.getByRole('checkbox', { name: 'Tỉnh C' }).click();
-  await table.getByRole('spinbutton').fill('100');
+  await table.getByRole('spinbutton', { name: /quân/ }).fill('100');
   await expect(table.getByText('Số quân đòi quá ít hoặc nhiều hơn số họ có.')).toBeVisible();
   await expect(button(page, 'Ký hòa bình')).toBeDisabled();
-  await table.getByRole('spinbutton').fill('0');
+  await table.getByRole('spinbutton', { name: /quân/ }).fill('0');
+  // The other country has 1,500, and what is left of the points buys less.
+  const money = table.getByRole('spinbutton', { name: /tiền/ });
+  await expect(table.getByText('Họ có 1.500 tiền')).toBeVisible();
+  await money.fill('1501');
+  await expect(table.getByText('Số tiền đòi nhiều hơn số họ có.')).toBeVisible();
+  await money.fill('-5');
+  await expect(table.getByText('Số tiền đòi phải là số nguyên, từ 0 trở lên.')).toBeVisible();
+  await money.fill('300');
   await button(page, 'Ký hòa bình').click();
   await expect(table).toHaveCount(0);
   await openList(page, 'Nhật ký');
-  await expect(side(page).getByText('Bạn thắng Phe Xanh và ký hòa bình, nhận Tỉnh C.')).toBeVisible();
+  await expect(side(page).getByText('Bạn thắng Phe Xanh và ký hòa bình, nhận Tỉnh C và 300 tiền.')).toBeVisible();
   const state = await stateOf(page);
+  expect(state.factions.map(({ money: left }) => left)).toEqual([1800, 1200]);
   expect([state.owner, state.occupier, state.wars, state.truces]).toEqual([[1, 1, 1, 2], [0, 0, 0, 0], [], [{ sides: [0, 1], until: 11 }]]);
   await setOverlayVisible(page, false);
   await expect.poll(async () => { const { x, y } = await screenOf(page, 'c'); return isClose((await colorsAt(page, [{ x: x + 60, y: y + 60 }]))[0], '#cc2200'); }).toBe(true);

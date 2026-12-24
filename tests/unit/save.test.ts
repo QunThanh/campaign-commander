@@ -4,7 +4,7 @@ import { buildGraph } from '../../src/core/graph.ts';
 import type { World } from '../../src/core/rules.ts';
 import { fromSave, toSave } from '../../src/core/save.ts';
 import { startGame } from '../../src/core/setup.ts';
-import { menOf, type GameState } from '../../src/core/state.ts';
+import { homecoming, menOf, type GameState } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { LUOC_DO, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 
@@ -17,7 +17,7 @@ beforeAll(async () => {
   [w, other] = [worlds[SU_CHEP]!, worlds[LUOC_DO]!];
   busy = startGame(w, { player: 'dinh-bo-linh', difficulty: 'hard', seed: 5 });
   busy = applyCommand(w, busy, { type: 'declareWar', on: 4 }).state;
-  for (let turn = 0; turn < 12; turn++) busy = runTurn(w, attackSomething(busy)).state;
+  for (let turn = 0; turn < 8; turn++) busy = runTurn(w, attackSomething(busy)).state;
   busy.alliances.push({ sides: [0, 7], until: 30 });
   busy.opinions['0-3'] = -45;
   busy.efforts.push({ from: 0, to: 3, kind: 'provoke', until: 40 });
@@ -26,11 +26,13 @@ beforeAll(async () => {
   busy.ceasefireOffers.push(4);
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
+  Object.assign(busy.factions[2]!, { money: 4321, builtTurn: 6 });
+  busy.corps[0]!.homes = { 3: 200, 5: 0.5 };
   Object.assign(busy.corps[0]!, { engines: 2, full: 9000, lost: 700 });
   busy.repairing[3] = true;
   busy.occupier[3] = 5;
   const [first, second] = busy.corps.filter((corps) => corps.faction === 0);
-  if (first && second) first.order = { type: 'merge', into: second.id };
+  if (first && second) Object.assign(first, { order: { type: 'merge', into: second.id }, engaged: false });
 });
 
 const attackSomething = (s: GameState): GameState => {
@@ -78,6 +80,47 @@ test('a game saved before cultures were mixed and losses recovered still opens',
   expect(state?.cultures).toEqual(w.bundle.map.provinces.map(({ id }) => ({ [w.bundle.campaign.provinceCultures[id] as string]: 1 })));
   expect(state).not.toHaveProperty('recruits');
   expect(state?.corps.every((corps) => corps.full === menOf(corps) && corps.lost === 0)).toBe(true);
+});
+
+test('in a game saved before there was money, walls stand apart and buildings that are gone are left out', () => {
+  const place = (file: any) => file.provinces['hoa-lu'];
+  const setup = (money: number | undefined) => edited((file) => {
+    for (const faction of file.factions) { delete faction.money; if (money !== undefined) faction.money = money; }
+    Object.assign(place(file), { buildings: ['thanh', 'kho'], wall: 40 });
+  });
+  const seat = w.bundle.map.provinces.findIndex(({ id }) => id === 'hoa-lu');
+  const read = (text: string) => { const { state, problem } = fromSave(w.bundle, text); return [problem, state?.buildings[seat], state?.wall[seat]]; };
+  expect(read(setup(undefined))).toEqual([null, ['thanh', 'tuong'], 40]);
+  expect(read(setup(100))).toEqual([null, ['thanh'], 40]);
+});
+
+test('in a game saved before there was money, lords get what they would start with', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => file.factions.forEach((faction: any) => delete faction.money)));
+  expect(problem).toBeNull();
+  expect(state?.factions.some(({ kind }) => kind === 'chieftain')).toBe(true);
+  for (const faction of state?.factions ?? []) expect(faction.money).toBe(faction.kind === 'major' ? 1500 : 0);
+});
+
+test('in a game saved before men had a home they come from the capital, and only the player has built', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => {
+    file.builtTurn = 7;
+    for (const faction of file.factions) { delete faction.money; delete faction.builtTurn; }
+    for (const corps of file.corps) delete corps.homes;
+  }));
+  expect(problem).toBeNull();
+  expect(state?.factions.map(({ builtTurn }) => builtTurn)).toEqual(state?.factions.map((_, i) => (i === state.player ? 7 : 0)));
+  for (const corps of state?.corps ?? []) expect([...homecoming(corps)]).toEqual([[state?.factions[corps.faction]?.capital, menOf(corps)]]);
+});
+
+test('a game that did not remember the most people opens with those of the first day, or of today when there are more', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => {
+    for (const row of Object.values<any>(file.provinces)) delete row.peak;
+    Object.assign(file.provinces['hoa-lu'], { people: 99_000 });
+    Object.assign(file.provinces['chu-dien'], { people: 10 });
+  }));
+  expect(problem).toBeNull();
+  const at = (id: string) => state?.peak[w.bundle.map.provinces.findIndex((province) => province.id === id)];
+  expect([at('hoa-lu'), at('chu-dien')]).toEqual([99_000, 20_000]);
 });
 
 test('siege men of an older game become engines and the infantry that works them', () => {
@@ -135,7 +178,7 @@ describe('files that cannot be opened', () => {
       (file) => (file.corps[1].id = file.corps[0].id), (file) => (file.nextCorpsId = 1), (file) => (file.corps[0].order = { type: 'fly' }),
       (file) => (file.corps[0].at = 5), (file) => (file.corps[0].order = { type: 'defend' }, file.corps[0].engaged = true),
       (file) => (file.player = 'khong-co'), (file) => (file.difficulty = 'x'), (file) => (file.factions[1].id = file.factions[0].id), (file) => (file.turn = 0),
-      (file) => (file.wars[0].stakes = []), (file) => (file.wars[0].sides[1] = file.wars[0].sides[0]), (file) => (file.outcome = 'x'),
+      (file) => ((Object.values(file.provinces)[0] as any).peak = 1), (file) => (file.corps[0].homes = {}), (file) => (file.corps[0].homes = { 'hoa-lu': 0 }), (file) => (file.corps[0].homes = { 'hoa-lu': 1e308 }), (file) => (file.corps[0].homes = { 'hoa-lu': -1, 'chu-dien': 5 }), (file) => (file.factions[0].money = -1), (file) => (file.factions[1].money = 1.5), (file) => delete file.factions[1].money, (file) => (file.wars[0].stakes = []), (file) => (file.wars[0].sides[1] = file.wars[0].sides[0]), (file) => (file.outcome = 'x'),
       (file) => (file.opinions[0].value = 101), (file) => (file.efforts[0].kind = 'x'), (file) => (file.efforts[0].to = file.efforts[0].from),
       (file) => ((Object.values(file.provinces)[0] as any).owner = 'khong-co'), (file) => ((Object.values(file.provinces)[0] as any).wall = 'x'),
     ];
@@ -144,7 +187,7 @@ describe('files that cannot be opened', () => {
 
   test('things the packs no longer have, or have since', () => {
     const changed: ((file: any) => void)[] = [
-      (file) => (file.corps[0].at = 'khong-co'), (file) => (file.corps[0].order = { type: 'attack', to: 'khong-co' }), (file) => (file.corps[0].units[0].class = 'khong-co'),
+      (file) => (file.corps[0].at = 'khong-co'), (file) => (file.corps[0].homes = { 'khong-co': 5 }), (file) => (file.corps[0].order = { type: 'attack', to: 'khong-co' }), (file) => (file.corps[0].units[0].class = 'khong-co'),
       (file) => (file.factions[0].culture = 'khong-co'), (file) => (file.provinces['khong-co'] = Object.values(file.provinces)[0]),
       (file) => delete file.provinces[Object.keys(file.provinces)[0]!], (file) => ((Object.values(file.provinces)[0] as any).buildings = ['khong-co']),
     ];

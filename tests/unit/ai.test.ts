@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { applyCommand, orderProblem } from '../../src/core/commands.ts';
 import { warBetween } from '../../src/core/diplomacy.ts';
-import { declareWar } from '../../src/core/peace.ts';
+import { declareWar, demandProblem } from '../../src/core/peace.ts';
 import type { World } from '../../src/core/rules.ts';
 import { startGame } from '../../src/core/setup.ts';
 import type { GameState, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
+import { bestDemand } from '../../packs/rules/co-ban/ai.ts';
 import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 import { testGame, type Setup } from '../helpers/world.ts';
 
@@ -140,6 +141,17 @@ describe('allies', () => {
     expect(events.find((e) => e.type === 'assault')).toMatchObject({ province: p('target'), attacker: 0, joint: 0.05 });
   });
 
+  test('do not join with too few men to take land', () => {
+    for (const [men, least, type] of [[20, 21, 'defend'], [21, 21, 'attack'], [20, 0, 'attack']] as const) {
+      const { w, s, p, corps } = board();
+      w.bundle.balance.combat.captureMen = least;
+      const mine = corps('me', 'me', 5000);
+      corps('ally', 'friend', men);
+      const { state } = applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: p('target') } });
+      expect(state.corps[1]?.order?.type).toBe(type);
+    }
+  });
+
   test('stay out of a hopeless attack, and of one that is still on its way', () => {
     const { w, s, p, corps } = play({ links: 'far-me me-target friend-target', factions: { me: 'me far', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'] });
     const mine = corps('me', 'far', 9000);
@@ -156,14 +168,30 @@ describe('diplomacy of the computer', () => {
   test('from 80% it demands the capital first, then the best provinces, until its points run out', () => {
     const { w, s, p, f } = play({
       links: 'x-cap cap-good cap-poor good-deep x-poor y', factions: { me: 'cap good poor deep', enemy: 'x', other: 'y' },
-      buildings: { good: ['farm', 'moat', 'stable', 'granary'], deep: ['farm'], cap: ['wall'] },
+      buildings: { good: ['farm', 'moat', 'stable', 'medic'], deep: ['farm'], cap: ['wall'] },
     });
     declareWar(w, s, 0, 1);
     for (const id of ['cap', 'good', 'deep']) s.occupier[p(id)] = f('enemy') + 1;
     // 20 points: 11 for the capital, 6 for the good province, 3 for the one behind it. Nothing is left for the poor one.
     const events = w.rules.ai.diplomacy(w, s);
-    expect(events).toEqual([{ type: 'peace', winner: 1, loser: 0, provinces: [p('cap'), p('good'), p('deep')], men: 0 }]);
+    expect(events).toEqual([{ type: 'peace', winner: 1, loser: 0, provinces: [p('cap'), p('good'), p('deep')], men: 0, money: 0 }]);
     expect(s.factions[0]).toMatchObject({ alive: true, capital: p('poor') });
+  });
+
+  test('what is left of its points becomes money, as far as the loser has any', () => {
+    const demand = (money: number) => {
+      const { w, s, p, f, corps } = play({ links: 'x-cap cap-far', factions: { me: 'cap far', enemy: 'x' }, money: { me: money } });
+      corps('me', 'far', 6000);
+      declareWar(w, s, 0, 1);
+      s.occupier[p('cap')] = f('enemy') + 1;
+      s.wars[0]!.stakes[0].killed = 6000;
+      const made = bestDemand(w, s, s.wars[0]!, f('enemy'));
+      expect(demandProblem(w, s, s.wars[0]!, f('enemy'), made)).toBeNull();
+      expect(made.provinces).toEqual([p('cap'), p('far')]);
+      return made.money;
+    };
+    // 16 points, 12 of them for the land.
+    expect([demand(10_000), demand(500), demand(0)]).toEqual([1200, 500, 0]);
   });
 
   test('below 80% the war goes on', () => {
@@ -176,7 +204,7 @@ describe('diplomacy of the computer', () => {
 
   test('half as strong as the player, it may ask for a ceasefire', () => {
     const asks = (men: number) => {
-      const { w, s, corps } = play({ links: 'a-b', factions: { me: 'a', enemy: 'b' } });
+      const { w, s, corps } = play({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, money: { me: 0, enemy: 0 } });
       corps('me', 'a', men);
       declareWar(w, s, 0, 1);
       return overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).map((e) => e.type));

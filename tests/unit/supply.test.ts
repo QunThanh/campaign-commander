@@ -61,13 +61,11 @@ test('land of our own, occupied or allied next door keeps a corps from being sur
   }
 });
 
-test('cut off and surrounded together cost at most 20%, half with a granary', () => {
-  const { w, s, p, corps } = testGame({ links: 'home-x x-far far-a far-b far-c', factions: { me: 'home far', enemy: 'x a b c' }, wars: ['me-enemy'] });
+test('cut off and surrounded together cost at most 20%', () => {
+  const { w, s, corps } = testGame({ links: 'home-x x-far far-a far-b far-c', factions: { me: 'home far', enemy: 'x a b c' }, wars: ['me-enemy'] });
   const mine = corps('me', 'far', 1000, { cutOffTurns: 9 });
   for (const id of ['x', 'a', 'b', 'c']) corps('enemy', id, 500);
   expect(w.rules.supply.strain(w, s, mine)).toEqual({ cutOff: true, surrounded: true, loss: 0.2 });
-  s.buildings[p('far')] = ['granary'];
-  expect(w.rules.supply.strain(w, s, mine)?.loss).toBeCloseTo(0.1, 9);
 });
 
 test('countries that take no part in a war are left alone', () => {

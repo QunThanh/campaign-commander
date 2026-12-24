@@ -27,8 +27,22 @@ export interface Corps {
   /** Men it had when it was raised or last merged, less those who starved, and how many of them are missing after battles. */
   full: number;
   lost: number;
+  /** Province -> weight of the men who were called up there. Not a number of men: losses and recovery leave it alone. */
+  homes: Record<number, number>;
 }
-export interface Faction { id: string; name: string; color: string; kind: 'major' | 'chieftain'; capital: number; alive: boolean; culture: string }
+export interface Faction {
+  id: string;
+  name: string;
+  color: string;
+  kind: 'major' | 'chieftain';
+  capital: number;
+  alive: boolean;
+  culture: string;
+  /** Whole and never below 0. Chieftains have none and need none. */
+  money: number;
+  /** The turn it last built something, 0 for never. */
+  builtTurn: number;
+}
 
 /** Values of one country, fixed when the war began. `killed` is the men it lost in this war. */
 export interface Stake { land: Record<number, number>; capital: number; landPoints: number; men: number; killed: number }
@@ -55,6 +69,8 @@ export interface GameState {
   garrison: number[];
   /** By province: people living there now, and what share of them belongs to which culture; no shares in a campaign without cultures. */
   people: number[];
+  /** The most people each province has ever had. */
+  peak: number[];
   cultures: Record<string, number>[];
   corps: Corps[];
   nextCorpsId: number;
@@ -70,7 +86,6 @@ export interface GameState {
   ceasefireOffers: number[];
   /** Faction -> turn it turned down an alliance with the player. */
   allianceAsked: Record<number, number>;
-  builtTurn: number;
   outcome: 'won' | 'lost' | null;
 }
 
@@ -87,6 +102,8 @@ export type TurnEvent =
   | { type: 'chieftainJoined'; faction: number; by: number; provinces: number[]; men: number }
   | { type: 'merged'; corps: number; into: number; faction: number; province: number }
   | { type: 'attrition'; corps: number; faction: number; province: number; lost: number; cutOff: boolean; surrounded: boolean }
+  /** Men who left because they were not paid. */
+  | { type: 'deserted'; faction: number; men: number }
   /** A corps with too few men left took its engines away from the enemy. */
   | { type: 'retreated'; corps: number; faction: number; from: number; to: number }
   | { type: 'destroyed'; corps: number; faction: number; province: number }
@@ -99,7 +116,7 @@ export type TurnEvent =
   | { type: 'allied'; by: number; with: number; accepted: boolean }
   | { type: 'ceasefireOffered'; by: number; to: number; refused: boolean }
   | { type: 'ceasefire'; sides: [number, number] }
-  | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number }
+  | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number }
   | { type: 'eliminated'; faction: number }
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
 
@@ -189,7 +206,29 @@ export function addUnit(corps: Corps, unit: Unit, wins: number): void {
   if (!same) corps.units.push({ ...unit });
 }
 
-/** A corps without orders, with the next id and number. It still has to be added with addCorps(). */
-export function newCorps(s: GameState, faction: number, at: number, units: Unit[], engines = 0): Corps {
-  return { id: s.nextCorpsId++, faction, number: freeNumber(s, faction), at, cameFrom: null, units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines, full: menOf({ units }), lost: 0 };
+/** How many men of a corps would go back to which province; the numbers add up to menOf(corps). */
+export function homecoming(corps: Pick<Corps, 'units' | 'homes'>): Map<number, number> {
+  const men = menOf(corps);
+  const homes = Object.entries(corps.homes).map(([province, weight]) => ({ province: Number(province), weight })).filter(({ weight }) => weight > 0).sort((a, b) => a.province - b.province);
+  const all = homes.reduce((sum, { weight }) => sum + weight, 0);
+  const parts = homes.map(({ province, weight }) => {
+    const exact = (men * weight) / all;
+    return { province, whole: Math.floor(exact), rest: exact - Math.floor(exact) };
+  });
+  const left = men - parts.reduce((sum, { whole }) => sum + whole, 0);
+  // Those closest to one more man get the men who are left over.
+  const lucky = new Set([...parts].sort((a, b) => b.rest - a.rest || a.province - b.province).slice(0, left).map(({ province }) => province));
+  return new Map(parts.map(({ province, whole }) => [province, whole + (lucky.has(province) ? 1 : 0)] as const).filter(([, count]) => count > 0));
+}
+
+/** The homes of men who come together, each group counting by the men it has now. */
+export function joinedHomes(...groups: Pick<Corps, 'units' | 'homes'>[]): Record<number, number> {
+  const homes: Record<number, number> = {};
+  for (const group of groups) for (const [province, men] of homecoming(group)) homes[province] = (homes[province] ?? 0) + men;
+  return homes;
+}
+
+/** A corps without orders, with the next id and number. It still has to be added with addCorps(). Its men come from where it stands, unless told otherwise. */
+export function newCorps(s: GameState, faction: number, at: number, units: Unit[], engines = 0, homes: Corps['homes'] = { [at]: menOf({ units }) }): Corps {
+  return { id: s.nextCorpsId++, faction, number: freeNumber(s, faction), at, cameFrom: null, units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines, full: menOf({ units }), lost: 0, homes };
 }

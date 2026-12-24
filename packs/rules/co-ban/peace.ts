@@ -9,6 +9,9 @@ export function strengthOf(w: World, s: GameState, faction: number): number {
   return land + men / peace.menPerPoint(w);
 }
 
+/** What counts when a ceasefire is considered: who has money can go on fighting. */
+export const meansOf = (w: World, s: GameState, faction: number): number => strengthOf(w, s, faction) + (s.factions[faction]?.money ?? 0) / peace.moneyPerPoint(w);
+
 const peace: Rules['peace'] = {
   provincePoints(w, s, province, isCapital) {
     const { capitalBase, provinceBase, perBuilding, maxBuildings } = w.bundle.balance.peace;
@@ -46,10 +49,11 @@ const peace: Rules['peace'] = {
   },
 
   menPerPoint: (w) => w.bundle.balance.peace.menPerPoint,
+  moneyPerPoint: (w) => w.bundle.balance.economy.moneyPerPoint,
 
   ceasefireChance(w, s, proposer, other) {
     const { ceasefireMin, ceasefireMax } = w.bundle.balance.peace;
-    const [asks, answers] = [strengthOf(w, s, proposer) ** 2, strengthOf(w, s, other) ** 2];
+    const [asks, answers] = [meansOf(w, s, proposer) ** 2, meansOf(w, s, other) ** 2];
     const chance = asks + answers > 0 ? asks / (asks + answers) : 0.5;
     return Math.min(ceasefireMax, Math.max(ceasefireMin, chance));
   },

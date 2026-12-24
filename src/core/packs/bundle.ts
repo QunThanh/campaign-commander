@@ -2,10 +2,10 @@ import { Checker, type Json, type Place } from './checker.ts';
 import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import {
-  ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS,
+  ALLIANCE_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, withNeeds,
 } from './types.ts';
 import type {
-  Balance, Bundle, Campaign, Catalog, Chieftains, Faction, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+  Balance, Bundle, Campaign, Catalog, Chieftains, Construction, Faction, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
 } from './types.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -245,11 +245,32 @@ function readRanks(value: unknown, check: Checker): Rank[] {
   return ranks;
 }
 
+/** Money is counted in whole coins, and a save that holds anything else is not opened. */
+const MAX_PRICE = 1_000_000_000;
+
+function readConstruction(value: unknown, check: Checker): Record<string, Construction> {
+  const construction = check.dictionary(value, 'construction', (item, path) => {
+    const json = check.record(item, path);
+    const needs = json.needs === undefined || json.needs === null ? null : check.text(json.needs, `${path}.needs`);
+    return { price: check.integer(json.price, `${path}.price`, 0, MAX_PRICE), needs, tax: check.amount(json.tax, `${path}.tax`), growth: check.amount(json.growth, `${path}.growth`) };
+  });
+  const listed = new Set(Object.keys(construction));
+  for (const [id, { needs }] of Object.entries(construction)) {
+    if (needs === null) continue;
+    check.known(needs, listed, `construction.${id}.needs`, 'công trình');
+    // Whatever is needed, directly or not, must not need this building in turn.
+    if (withNeeds({ construction }, needs).includes(id)) check.error(`construction.${id}.needs`, `Điều kiện vòng tròn: "${id}" cần chính nó mới xây được.`);
+  }
+  return construction;
+}
+
 function readBalance({ json, check }: Document): Balance {
   const power = (field: 'attack' | 'defence') => check.dictionary(json[field], field, (v, path) => check.amount(v, path));
   const roles = check.record(json.buildings, 'buildings');
   const difficulty = check.record(json.difficulty, 'difficulty');
   const start = check.record(json.start, 'start');
+  const economy = check.record(json.economy, 'economy');
+  const perClass = (field: 'wages' | 'prices') => check.dictionary(economy[field], `economy.${field}`, (v, path) => check.amount(v, path));
   const balance: Balance = {
     marchSpeed: check.dictionary(json.marchSpeed, 'marchSpeed', (v, path) => check.positive(v, path)), attack: power('attack'), defence: power('defence'),
     jointAttackBonus: check.list(json.jointAttackBonus, 'jointAttackBonus', (v, path) => check.number(v, path)),
@@ -271,6 +292,8 @@ function readBalance({ json, check }: Document): Balance {
     recovery: readNumbers(check, json.recovery, 'recovery', RECOVERY_NUMBERS),
     cultureMix: check.amount(json.cultureMix, 'cultureMix'),
     ranks: readRanks(json.ranks, check),
+    construction: readConstruction(json.construction, check),
+    economy: { ...readNumbers(check, json.economy, 'economy', ECONOMY_NUMBERS), wages: perClass('wages'), prices: perClass('prices') },
     buildable: check.list(json.buildable, 'buildable', (v, path) => check.text(v, path)),
     buildableOccupied: check.list(json.buildableOccupied, 'buildableOccupied', (v, path) => check.text(v, path)),
     maxAllies: check.amount(json.maxAllies, 'maxAllies'),
@@ -278,6 +301,10 @@ function readBalance({ json, check }: Document): Balance {
     alliance: readNumbers(check, json.alliance, 'alliance', ALLIANCE_NUMBERS, true),
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
+  if (!Number.isInteger(balance.economy.startMoney)) check.error('economy.startMoney', 'Cần số nguyên.');
+  // Prices are divided by these. A missing one has been reported already.
+  if (economy.moneyPerPoint === 0) check.error('economy.moneyPerPoint', 'Cần số lớn hơn 0.');
+  if (check.record(json.peace, 'peace').menPerPoint === 0) check.error('peace.menPerPoint', 'Cần số lớn hơn 0.');
   if (Object.keys(check.record(json.relations, 'relations')).length > 0 && balance.relations.driftTurns < 1) check.error('relations.driftTurns', 'Cần ít nhất 1 lượt.');
   if (minProvinces > maxProvinces) check.error('chieftains', 'minProvinces không được lớn hơn maxProvinces.');
   if (Array.isArray(start.mixes) && !balance.start.mixes.some((mix) => mix.length > 0)) check.error('start.mixes', 'Cần ít nhất một đội hình đầu ván.');
@@ -288,15 +315,19 @@ function readBalance({ json, check }: Document): Balance {
 function checkBalanceCodes({ value: balance, check }: Checked<Balance>, units: UnitsPack): void {
   const classes = new Set(units.classes.map((unit) => unit.id));
   const buildings = new Set(units.buildings.map((building) => building.id));
-  for (const field of ['marchSpeed', 'attack', 'defence'] as const) {
-    for (const id of Object.keys(balance[field])) check.known(id, classes, `${field}.${id}`, 'binh chủng');
-    const missing = [...classes].filter((id) => !Object.hasOwn(balance[field], id));
+  const perClass = { marchSpeed: balance.marchSpeed, attack: balance.attack, defence: balance.defence, 'economy.wages': balance.economy.wages, 'economy.prices': balance.economy.prices };
+  for (const [field, numbers] of Object.entries(perClass)) {
+    for (const id of Object.keys(numbers)) check.known(id, classes, `${field}.${id}`, 'binh chủng');
+    const missing = [...classes].filter((id) => !Object.hasOwn(numbers, id));
     if (missing.length > 0) check.error(field, `Thiếu số cho binh chủng: ${missing.join(', ')}.`);
   }
   for (const field of ['siegeClass', 'regularClass', 'levyClass', 'cavalryClass'] as const) check.known(balance[field], classes, field, 'binh chủng');
   balance.start.mixes.forEach((mix, i) => mix.forEach((part, j) => check.known(part.class, classes, `start.mixes[${i}][${j}].class`, 'binh chủng')));
   for (const role of BUILDING_ROLES) check.known(balance.buildings[role], buildings, `buildings.${role}`, 'công trình');
   for (const field of ['buildable', 'buildableOccupied'] as const) balance[field].forEach((id, i) => check.known(id, buildings, `${field}[${i}]`, 'công trình'));
+  for (const id of Object.keys(balance.construction)) check.known(id, buildings, `construction.${id}`, 'công trình');
+  const unpriced = [...new Set([...balance.buildable, ...balance.buildableOccupied])].filter((id) => !Object.hasOwn(balance.construction, id));
+  if (unpriced.length > 0) check.error('construction', `Thiếu giá của công trình: ${unpriced.join(', ')}.`);
 }
 
 function readUnits(units: Document, buildings: Document): UnitsPack {
@@ -317,10 +348,14 @@ function readUnits(units: Document, buildings: Document): UnitsPack {
         showAt: buildings.check.oneOf(building.showAt, `${path}.showAt`, ['mid', 'near']),
       };
     }),
+    retired: buildings.json.retired === undefined ? [] : buildings.check.list(buildings.json.retired, 'retired', (item, path) => buildings.check.id(item, path)),
   };
   check.unique(pack.eras, (e) => e.id, (i) => `eras[${i}].id`);
   check.unique(pack.classes, (c) => c.id, (i) => `classes[${i}].id`);
   buildings.check.unique(pack.buildings, (b) => b.id, (i) => `buildings[${i}].id`);
+  pack.retired.forEach((id, i) => {
+    if (pack.buildings.some((building) => building.id === id)) buildings.check.error(`retired[${i}]`, `Công trình "${id}" vẫn còn trong danh sách buildings.`);
+  });
   const eras = new Set(pack.eras.map((era) => era.id));
   pack.classes.forEach((unit, i) => Object.keys(unit.eras).forEach((era) => check.known(era, eras, `classes[${i}].eras.${era}`, 'thời kỳ')));
   return pack;
@@ -404,8 +439,8 @@ function readCampaign({ json, check }: Document): Campaign {
   return campaign;
 }
 
-/** References from the campaign into the map and units packs. */
-function checkReferences(campaign: Campaign, map: MapPack | null, units: UnitsPack | null, check: Checker): void {
+/** References from the campaign into the map, units and rules packs. */
+function checkReferences(campaign: Campaign, map: MapPack | null, units: UnitsPack | null, balance: Balance | null, check: Checker): void {
   if (map) {
     const provinces = new Set(map.provinces.map((p) => p.id));
     campaign.factions.forEach((faction, i) => check.known(faction.capital, provinces, `factions[${i}].capital`, 'tỉnh'));
@@ -422,6 +457,13 @@ function checkReferences(campaign: Campaign, map: MapPack | null, units: UnitsPa
     const buildings = new Set(units.buildings.map((b) => b.id));
     for (const [id, list] of Object.entries(campaign.buildings)) list.forEach((building, i) => check.known(building, buildings, `buildings.${id}[${i}]`, 'công trình'));
     check.known(campaign.era, new Set(units.eras.map((era) => era.id)), 'era', 'thời kỳ');
+  }
+  if (!balance) return;
+  for (const [id, list] of Object.entries(campaign.buildings)) {
+    list.forEach((building, i) => {
+      const needs = balance.construction[building]?.needs;
+      if (needs && !list.includes(needs)) check.error(`buildings.${id}[${i}]`, `Công trình "${building}" cần có "${needs}" trong cùng tỉnh.`);
+    });
   }
 }
 
@@ -537,7 +579,7 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
   if (units) await checkImages(loader, symbolsChain, units, campaign.era);
   const flags = await readFlags(loader, campaignChain, campaign.factions);
   if (balance && units) checkBalanceCodes(balance, units);
-  checkReferences(campaign, map, units, campaignDocument.check);
+  checkReferences(campaign, map, units, balance?.value ?? null, campaignDocument.check);
 
   if (issues.some((issue) => issue.level === 'error')) return fail();
   const dirs = (chain: PackEntry[]) => chain.map((pack) => pack.dir);

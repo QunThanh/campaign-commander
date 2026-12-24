@@ -83,6 +83,6 @@ json('campaigns/thu-tai/campaign.json', {
   map: 'thu-tai', rules: 'co-ban', units: 'sau-thoi-ky', symbols: 'ban-do-tac-chien', era: 'the-ky-10', defaultFaction: nations[0].id, factions: nations,
   population: Object.fromEntries(provinceIds.map((id) => [id, 10_000])),
   owners: Object.fromEntries(provinceIds.map((id, i) => [id, nations[nationOf(i)].id])),
-  buildings: Object.fromEntries(provinceIds.map((id, i) => [id, i % 5 === 0 ? ['thanh', 'trai', 'ruong'] : ['ruong']])), regionColors: {},
+  buildings: Object.fromEntries(provinceIds.map((id, i) => [id, i % 5 === 0 ? ['thanh', 'tuong', 'trai', 'ruong'] : ['ruong']])), regionColors: {},
 });
 console.log(`packs-stress/: ${COUNT} tỉnh, ${nations.length} phe`);

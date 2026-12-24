@@ -1,9 +1,10 @@
+import { booksOf, type Books } from '../../core/economy.ts';
 import type { Game } from '../../core/game.ts';
 import { mostCorps } from '../../core/recruit.ts';
 import { menOf } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
-import { numberWords, provinceName, TEXT } from '../words.ts';
+import { moneyWords, numberWords, provinceName, TEXT } from '../words.ts';
 import { FlagOf } from './parts.tsx';
 
 interface Props { game: Game; isEnding: boolean; onEndTurn: () => void; onFaction: (faction: number) => void; onMenu: () => void }
@@ -11,6 +12,21 @@ interface Props { game: Game; isEnding: boolean; onEndTurn: () => void; onFactio
 const Stat = ({ icon, name, value }: { icon: IconName; name: string; value: string }) => (
   <span className="stat" tabIndex={0} role="img" aria-label={`${name}: ${value}`} data-tip={name}><Icon name={icon} />{value}</span>
 );
+
+/** The treasury; pointing at it shows where the money comes from and goes. */
+function Treasury({ books }: { books: Books }) {
+  const { value, lines, warning } = moneyWords(books);
+  const label = [`${TEXT.game.money}: ${value}`, ...lines.map((line) => line.join(' ')), ...(warning ? [warning] : [])].join('. ');
+  return (
+    <span className={warning ? 'stat money short' : 'stat money'} tabIndex={0} role="img" aria-label={label}>
+      <Icon name="two-coins" />{value}
+      <span className="purse">
+        {lines.map(([name, change]) => <span key={name}><span>{name}</span><b>{change}</b></span>)}
+        {warning && <em>{warning}</em>}
+      </span>
+    </span>
+  );
+}
 
 export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) {
   const { world, state, bundle } = game;
@@ -20,11 +36,12 @@ export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) 
   return (
     <>
       <header className="top-left">
-        <button type="button" className="home" onClick={() => onFaction(state.player)}>
+        <button type="button" className="home" aria-label={player?.name} onClick={() => onFaction(state.player)}>
           <FlagOf game={game} faction={state.player} />
           <span><strong>{player?.name}</strong><small>{provinceName(bundle, player?.capital ?? -1)}</small></span>
         </button>
         <div className="stats">
+          <Treasury books={booksOf(world, state, state.player)} />
           <Stat icon="treasure-map" name={TEXT.game.provinces} value={numberWords(provinces)} />
           <Stat icon="three-friends" name={TEXT.game.people} value={numberWords(people)} />
           <Stat icon="crossed-swords" name={TEXT.game.men} value={numberWords(own.reduce((sum, corps) => sum + menOf(corps), 0))} />

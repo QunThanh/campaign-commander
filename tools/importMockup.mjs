@@ -116,13 +116,24 @@ json('units/sau-thoi-ky/units.json', {
 });
 /** Buildings whose effect differs from the mockup's. */
 const NOTES = {
-  hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển ra quân chính quy thay vì quân dân', ngua: '+20% sức công của kỵ binh, tuyển được nhiều kỵ binh hơn',
+  thanh: '+20% thuế, dân tăng thêm 0,25% mỗi lượt', cho: '+30% thuế', ruong: 'Dân tăng thêm 0,5% mỗi lượt', ren: 'Cho tuyển máy công thành',
+  hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển ra quân chính quy, giá tuyển và lương rẻ hơn 25%', ngua: 'Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây',
   thap: '+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh',
 };
 /** The mockup has no place for the wounded. */
 const MEDIC = ['y', 'Quân y', 'Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%'];
 const MEDIC_PATH = 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8v8M8 12h8';
-json('units/sau-thoi-ky/buildings.json', { buildings: [...BLD, MEDIC].map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })) });
+/** In the mockup the town and its walls are one building. */
+/** The picture the user chose for the wall: a stretch of brickwork with battlements. */
+const WALL_ART = '<path d="M2 58V14H13V23H21V14H32V23H32V14H43V23H51V14H62V58Z" fill="#CLOTH"/><path d="M6 34H58M6 46H58M20 34V46M44 34V46M32 46V56M10 46V56M54 46V56M32 24V34" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
+const WALL = ['tuong', 'Tường', '+35% phòng thủ khi còn đủ máu, che quân bên trong, sửa được'];
+/** Buildings of the mockup that the game no longer has. */
+const RETIRED = ['kho', 'ben'];
+const BUILDINGS = [...BLD.filter(([id]) => !RETIRED.includes(id)).flatMap(([id, name, note]) => (id === 'thanh' ? [[id, 'Thành', note], WALL] : [[id, name, note]])), MEDIC];
+json('units/sau-thoi-ky/buildings.json', {
+  buildings: BUILDINGS.map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })),
+  retired: RETIRED,
+});
 
 const PACE = [1, 1, 2, 1, 2];
 manifest('rules', 'co-ban', 'Luật cơ bản');
@@ -140,14 +151,14 @@ json('rules/co-ban/balance.json', {
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   attack: { [regular]: 1.1, [levy]: 0.7, [cavalry]: 1.25, [siege]: 0, [air]: 1.3 },
   defence: { [regular]: 1.3, [levy]: 0.9, [cavalry]: 0.8, [siege]: 0, [air]: 1 },
-  buildings: { wall: 'thanh', moat: 'hao', barracks: 'trai', stable: 'ngua', granary: 'kho', tower: 'thap', medic: 'y' },
+  buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y' },
   siegeClass: siege, regularClass: regular, levyClass: levy, cavalryClass: cavalry,
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.35, moatBonus: 0.15, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
-    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, closeWinBonus: 1, wallRepair: 25,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, captureMen: 21, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, closeWinBonus: 1, wallRepair: 25,
   },
   supply: {
-    cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2, granaryFactor: 0.5,
+    cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2,
   },
   peace: {
     capitalBase: 10, provinceBase: 2, perBuilding: 1, maxBuildings: 4, menPerPoint: 1000, capitalProgress: 0.5, demandAt: 0.8, normalPriceUpTo: 50,
@@ -162,11 +173,29 @@ json('rules/co-ban/balance.json', {
     capitalMen: 5000, otherMen: 3000, playerCorps: 3, largeCorps: 2, smallCorps: 1, largeFrom: 3,
     mixes: MIXES.map((mix) => mix.map(([id, lag, share]) => ({ class: id, lag, share }))),
   },
-  raise: { share: 0.5, foreignShare: 0.5, regrowth: 0.005, cavalryShare: 0.2, stableShare: 0.6, baseCorps: 3, provincesPerCorps: 3 },
+  raise: { share: 0.5, foreignShare: 0.5, cavalryShare: 0.6, baseCorps: 3, provincesPerCorps: 3 },
   recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 },
   cultureMix: 0.2,
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
-  buildable: ['hao', 'thap', 'y'],
+  construction: {
+    thanh: { price: 2000, needs: null, tax: 0.2, growth: 0.0025 },
+    tuong: { price: 1000, needs: 'thanh', tax: 0, growth: 0 },
+    cho: { price: 1200, needs: null, tax: 0.3, growth: 0 },
+    ruong: { price: 800, needs: null, tax: 0, growth: 0.005 },
+    trai: { price: 800, needs: null, tax: 0, growth: 0 },
+    ngua: { price: 1000, needs: null, tax: 0, growth: 0 },
+    ren: { price: 1200, needs: null, tax: 0, growth: 0 },
+    hao: { price: 500, needs: null, tax: 0, growth: 0 },
+    thap: { price: 300, needs: null, tax: 0, growth: 0 },
+    y: { price: 600, needs: null, tax: 0, growth: 0 },
+  },
+  economy: {
+    startMoney: 1500, taxPerThousand: 10, tradePerFriend: 0.05, tradeMax: 0.2, growth: 0.005, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+    // Engines are no soldiers: the infantry that works them is paid.
+    wages: { [regular]: 35, [levy]: 25, [cavalry]: 60, [siege]: 0, [air]: 60 },
+    prices: { [regular]: 150, [levy]: 150, [cavalry]: 300, [siege]: 0, [air]: 300 },
+  },
+  buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y'],
   buildableOccupied: ['hao', 'thap'],
   maxAllies: 2,
   relations: {
@@ -199,8 +228,8 @@ const box = (r, fill, width) => `<rect x="${-r}" y="${-r}" width="${2 * r}" heig
 const teeth = [-3, -2, -1, 0, 1, 2, 3].map((i) => round(i * 8.8)).map((t) => `M${t} -29.6v-5.6M${t} 29.6v5.6M-29.6 ${t}h-5.6M29.6 ${t}h5.6`).join('');
 const FORT = `${box(40, '#e4e2da', 2.8)}${box(29.6, '#fff', 5.2)}<path d="${teeth}" stroke="#CLOTH" stroke-width="2.8"/><rect x="-6.4" y="23.2" width="12.8" height="12.8" fill="#CLOTH"/>${box(11.2, 'none', 3.2)}`;
 const MOAT = `<path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="${INK}" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
-for (const [id] of [...BLD, MEDIC]) {
-  const image = id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
+for (const [id] of BUILDINGS) {
+  const image = id === 'tuong' ? svg('0 0 64 64', WALL_ART, 200) : id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
   write(`${SYMBOLS}/buildings/${id}.svg`, image);
 }
 
@@ -208,8 +237,8 @@ for (const [id] of [...BLD, MEDIC]) {
 const factionId = Object.fromEntries(Object.entries(LORD).map(([key, [name]]) => [key, slug(name)]));
 /** Starting buildings, same rule as DEF() in the mockup's 06-rules.js. */
 const startingBuildings = (p, owner, seat) => {
-  if (p.n === 'Hoa Lư') return ['thanh', 'hao', 'trai', 'ren', 'kho', 'ruong', 'ben'];
-  if (seat) return ['thanh', 'trai', 'ruong', 'cho', ...(owner === 'dct' ? ['hao'] : [])];
+  if (p.n === 'Hoa Lư') return ['thanh', 'tuong', 'hao', 'trai', 'ren', 'ruong'];
+  if (seat) return ['thanh', 'tuong', 'trai', 'ruong', 'cho', ...(owner === 'dct' ? ['hao'] : [])];
   return owner === '-' ? [] : ['ruong'];
 };
 // People per province for the game, not historical figures: 30,000 at the seat of a lord, less by terrain.

@@ -4,7 +4,7 @@ import type { World } from '../core/rules.ts';
 import type { GameState } from '../core/state.ts';
 
 /** Demands the player is putting together. */
-export interface Draft { from: number; provinces: number[]; men: number }
+export interface Draft { from: number; provinces: number[]; men: number; money: number }
 export interface DraftView { price: number; points: number; problem: DemandProblem | null; addable: ReadonlySet<number> }
 
 /** What a draft costs and what could still be added, or null when that war is over. */
