@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { truceBetween, warBetween } from '../../src/core/diplomacy.ts';
-import { declareWar, demandProblem, eliminate, priceOf, proposeCeasefire, settle, signPeace, type Demand } from '../../src/core/peace.ts';
+import { connectedOf, declareWar, demandProblem, eliminate, priceOf, proposeCeasefire, settle, signPeace, type Demand } from '../../src/core/peace.ts';
 import { menOf, type War } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
-import { testGame, type TestGame } from '../helpers/world.ts';
+import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /** The country of the example in HUONG_DI.md: a capital with 4 buildings, nine provinces with 3, 41,000 men. */
 const LAND = ['cap', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'];
@@ -378,4 +378,69 @@ test('a war keeps the capital it began with; a new capital does not give another
   expect(w.rules.peace.score(w, s, warWithC, f('c'))).toEqual(before);
   // y is worth less than x, but nobody holds it.
   expect(s.factions[0]?.capital).toBe(p('y'));
+});
+
+describe('peace over the sea', () => {
+  const overseas = (more: Partial<Setup> = {}) => {
+    const game = testGame({ links: 'home-inland beach-hill island', factions: { me: 'home inland', enemy: 'beach hill island' }, wars: ['me-enemy'], seas: 'bay', seaLinks: 'home-bay bay-beach bay-island', ...more });
+    return game;
+  };
+
+  test('a coast we occupy can be demanded without touching our land, and so can what lies behind it', () => {
+    const { w, s, p } = overseas();
+    const reach = (...ids: string[]) => connectedOf(w, s, 0, ids.map(p)).map((province) => w.bundle.map.provinces[province]?.id);
+    expect(reach('beach', 'hill', 'island')).toEqual([]);
+    s.occupier[p('beach')] = 1;
+    expect(reach('beach', 'hill', 'island')).toEqual(['beach', 'hill']);
+    expect(reach('hill')).toEqual([]);
+    s.occupier[p('hill')] = 1;
+    expect(reach('hill')).toEqual([]);
+  });
+
+  test('on a map without a sea nothing has changed', () => {
+    const { w, s, p } = overseas({ seas: '', seaLinks: '' });
+    s.occupier[p('beach')] = 1;
+    expect(connectedOf(w, s, 0, [p('beach')])).toEqual([]);
+  });
+
+  test('a corps on an island goes home over the sea when the war ends', () => {
+    const game = overseas();
+    const { w, s, p } = game;
+    s.occupier[p('island')] = 1;
+    const mine = game.corps('me', 'island', 1000);
+    const afloat = game.corps('me', 'bay', 1000);
+    s.wars = [];
+    settle(w, s);
+    expect([mine.at, s.occupier[p('island')]]).toEqual([p('home'), 0]);
+    // The sea is open to everybody.
+    expect(afloat.at).toBe(p('bay'));
+  });
+
+  describe('a corps at sea', () => {
+    /** Our land is inland; the coast belongs to `coast`, or to nobody. */
+    const adrift = (coast: 'me' | 'other' | 'friend' | null, more: Partial<Setup> = {}) => {
+      const game = testGame({
+        links: 'inland-coast far', factions: { me: coast === 'me' ? 'inland coast' : 'inland', other: coast === 'other' ? 'coast far' : 'far', friend: coast === 'friend' ? 'coast' : '' },
+        seas: 'bay gulf', seaLinks: 'gulf-bay bay-coast', alliances: ['me-friend'], ...more,
+      });
+      const corps = game.corps('me', 'gulf', 3000, { order: { type: 'defend' } });
+      settle(game.w, game.s);
+      return game.w.bundle.map.provinces[corps.at]?.id ?? 'at sea';
+    };
+
+    test('is taken home when no coast is left where it could go ashore', () => {
+      expect(adrift('other')).toBe('inland');
+    });
+
+    test('stays while there is a coast of its side, one to conquer or one without a lord', () => {
+      expect([adrift('me'), adrift('friend'), adrift('other', { wars: ['me-other'] }), adrift(null)]).toEqual(['at sea', 'at sea', 'at sea', 'at sea']);
+    });
+  });
+
+  test('a corps that can walk home does not take a ship', () => {
+    const game = testGame({ links: 'cap far-m m-foreign', factions: { me: 'far cap', enemy: 'foreign', other: 'm' }, seas: 'bay', seaLinks: 'foreign-bay bay-cap' });
+    const corps = game.corps('me', 'foreign', 1000);
+    settle(game.w, game.s);
+    expect(corps.at).toBe(game.p('far'));
+  });
 });

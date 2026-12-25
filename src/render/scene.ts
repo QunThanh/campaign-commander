@@ -5,11 +5,12 @@ import { rankOf } from '../core/experience.ts';
 import { planOf, type Stop } from '../core/march.ts';
 import type { Balance, Bundle, SymbolStyle } from '../core/packs/types.ts';
 import type { Strain, World } from '../core/rules.ts';
-import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type GameState, type TurnEvent, type Unit } from '../core/state.ts';
+import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type GameState, type TurnEvent, type Unit } from '../core/state.ts';
 
 export interface CardItem {
   /** Only for corps the player sees fully; null for the total of a foreign country and for "?". */
   corps: number | null;
+  /** The province or sea zone it stands in. */
   province: number;
   relation: Relation;
   number: number | null;
@@ -22,6 +23,8 @@ export interface CardItem {
   strain: Strain | null;
   /** A "?" too far away to matter: drawn at the near zoom level only. */
   far: boolean;
+  /** On ships. False for "?", which does not tell whether anybody is there. */
+  atSea: boolean;
 }
 
 /** A border drawn as a moat or as a defended line. */
@@ -30,7 +33,7 @@ export interface OrderItem {
   corps: number;
   relation: Relation;
   type: 'attack' | 'move' | 'bombard';
-  /** Provinces from where the corps stands to its target. */
+  /** Provinces and sea zones from where the corps stands to its target. */
   path: number[];
   stops: Stop[];
   turns: number;
@@ -41,7 +44,7 @@ export interface OrderItem {
 
 /** What there is to draw for one state, worked out once per change. It holds nothing the player may not know. */
 export interface Scene {
-  /** By province. */
+  /** By province or sea zone. */
   cards: Map<number, CardItem[]>;
   /** What each country is to the player, by faction index. */
   relations: Relation[];
@@ -50,7 +53,7 @@ export interface Scene {
   edges: EdgeItem[];
   /** Own and allied corps only. */
   orders: OrderItem[];
-  /** Provinces that saw a fight in the last turn. */
+  /** Provinces and sea zones that saw a fight in the last turn. */
   fights: number[];
   /** What is left of damaged walls, by province. */
   walls: Map<number, number>;
@@ -107,12 +110,20 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
 
     const single = (corps: Corps): CardItem => ({
       corps: corps.id, province: corps.at, relation: relation(corps.faction), number: corps.number, men: menOf(corps), image: imageOf(bundle, corps.units, corps.engines > 0), rank: rankOf(bundle.balance, corps),
-      strain: rules.supply.strain(world, state, corps), far: false,
+      strain: rules.supply.strain(world, state, corps), far: false, atSea: isSea(state, corps.at),
     });
     const total = (province: number, faction: number, corps: readonly Corps[]): CardItem => ({
       corps: null, province, relation: relation(faction), number: null, men: corps.reduce((sum, one) => sum + menOf(one), 0),
-      image: imageOf(bundle, corps.flatMap((one) => one.units), corps.every((one) => one.engines > 0)), rank: 0, strain: null, far: false,
+      image: imageOf(bundle, corps.flatMap((one) => one.units), corps.every((one) => one.engines > 0)), rank: 0, strain: null, far: false, atSea: isSea(state, province),
     });
+    const unknown = (province: number, about: Relation, far: boolean): CardItem => ({ corps: null, province, relation: about, number: null, men: null, image: null, rank: 0, strain: null, far, atSea: false });
+
+    /** One card for each foreign country with corps there. */
+    const totalsOf = (place: number, here: readonly Corps[]): CardItem[] => {
+      const others = here.filter((corps) => !isOurs(corps));
+      const factions = [...new Set(others.map((corps) => corps.faction))].sort((a, b) => RELATION_ORDER.indexOf(relation(a)) - RELATION_ORDER.indexOf(relation(b)) || a - b);
+      return factions.map((faction) => total(place, faction, others.filter((corps) => corps.faction === faction)));
+    };
 
     const cardsOf = (province: number): CardItem[] => {
       const here = corpsAt(state, province);
@@ -121,12 +132,18 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
       const cards = here.filter(isOurs).map(single);
       if (seen === 'nothing' && holder > 0) {
         const isNextDoor = (graph.neighbours[province] ?? []).some((next) => holderOf(state, next) === state.player + 1);
-        return [...cards, { corps: null, province, relation: relation(holder - 1), number: null, men: null, image: null, rank: 0, strain: null, far: !isNextDoor }];
+        return [...cards, unknown(province, relation(holder - 1), !isNextDoor)];
       }
       if (seen === 'nothing') return cards;
-      const others = here.filter((corps) => !isOurs(corps));
-      const factions = [...new Set(others.map((corps) => corps.faction))].sort((a, b) => RELATION_ORDER.indexOf(relation(a)) - RELATION_ORDER.indexOf(relation(b)) || a - b);
-      return [...cards, ...factions.map((faction) => total(province, faction, others.filter((corps) => corps.faction === faction)))];
+      return [...cards, ...totalsOf(province, here)];
+    };
+
+    /** Zones out of sight all look the same, with or without somebody in them. */
+    const cardsInZone = (zone: number): CardItem[] => {
+      const here = corpsAt(state, zone);
+      const cards = here.filter(isOurs).map(single);
+      const isSeen = rules.vision.sees(world, state, state.player, zone) !== 'nothing';
+      return [...cards, ...(isSeen ? totalsOf(zone, here) : [unknown(zone, 'other', true)])];
     };
 
     const isDefended = (province: number, holder: number): boolean => {
@@ -157,6 +174,11 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
       if (moat || defended) edges.push({ province, relation: holder > 0 ? relation(holder - 1) : 'other', moat, defended });
       const wall = state.wall[province] ?? 0;
       if (state.buildings[province]?.includes(wallId) && wall < 100) walls.set(province, wall);
+    });
+    bundle.map.seas.forEach((_, i) => {
+      const zone = state.owner.length + i;
+      const found = cardsInZone(zone);
+      if (found.length > 0) cards.set(zone, found);
     });
     const works = new Set<number>();
     const riots = new Set<number>();

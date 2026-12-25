@@ -1,7 +1,7 @@
 import { friendly, hostile } from './diplomacy.ts';
 import { findPath } from './graph.ts';
 import type { World } from './rules.ts';
-import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type GameState } from './state.ts';
+import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type GameState } from './state.ts';
 
 export interface Stop { at: number; turn: number; fight: boolean }
 export interface Plan { path: number[]; stops: Stop[]; turns: number }
@@ -21,6 +21,8 @@ export function nearest(w: World, from: number, isOpen: (province: number) => bo
 
 /** Land nobody owns can always be attacked, other land only when its holder is an enemy. */
 export function attackable(s: GameState, faction: number, province: number): boolean {
+  // A zone has no holder either, but there is nothing to take.
+  if (isSea(s, province)) return false;
   const holder = holderOf(s, province);
   return holder === 0 || hostile(s, faction, holder - 1);
 }
@@ -33,19 +35,63 @@ export function heldByFriend(s: GameState, faction: number, province: number): b
   return holder > 0 && friendly(s, faction, holder - 1);
 }
 
-/** Provinces from where the corps stands to `to`, both included. */
-export function routeOf(w: World, s: GameState, corps: Corps, to: number): number[] | null {
-  const { canPass, stepCost } = w.rules.movement;
-  return withCorpsIndex(s, () => findPath(w.graph, corps.at, to, (a, b) => stepCost(w, s, corps, a, b), (province) => canPass(s, corps.faction, province)));
+export const hasPort = (w: World, s: GameState, province: number): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings.port) ?? false;
+
+export const crossesSea = (s: GameState, path: readonly number[]): boolean => path.some((place) => isSea(s, place));
+
+/** The index on the path where one turn of marching that begins at `from` ends. A step to, from or at sea takes a whole turn. */
+export function nextStop(s: GameState, path: readonly number[], from: number, speed: number): number {
+  const end = Math.min(path.length - 1, from + speed);
+  const isSlow = (step: number) => isSea(s, path[step - 1] ?? 0) || isSea(s, path[step] ?? 0);
+  for (let step = from + 1; step <= end; step++) if (isSlow(step)) return Math.max(from + 1, step - 1);
+  return end;
 }
 
-/** Every province the corps could be sent to. Its own place counts only while it stands on foreign land. */
+function turnsAlong(s: GameState, path: readonly number[], speed: number): number {
+  let turns = 0;
+  for (let at = 0; at < path.length - 1; turns++) at = nextStop(s, path, at, speed);
+  return turns;
+}
+
+/** Turns of the shortest voyage from land to land: one to embark and one to land. */
+const SHORTEST_VOYAGE = 2;
+
+/** Places from where the corps stands to `to`, both included. It goes by sea only when that is faster than by land. */
+export function routeOf(w: World, s: GameState, corps: Corps, to: number): number[] | null {
+  const { canPass, canStep, stepCost, speed } = w.rules.movement;
+  const canLeave = (place: number) => canPass(s, corps.faction, place);
+  return withCorpsIndex(s, () => {
+    const { neighbours, ways } = w.graph;
+    const isByLand = !isSea(s, corps.at) && !isSea(s, to);
+    const land = isByLand ? findPath(neighbours, corps.at, to, (a, b) => stepCost(w, s, corps, a, b), canLeave) : null;
+    if (ways.length === neighbours.length) return land;
+    const pace = speed(w, corps);
+    const byLand = land ? turnsAlong(s, land, pace) : Infinity;
+    if (byLand <= SHORTEST_VOYAGE) return land;
+    // At sea every step takes as long as a whole turn on land.
+    const cost = (a: number, b: number) => {
+      if (!canStep(w, s, corps.faction, a, b, b === to)) return Infinity;
+      return stepCost(w, s, corps, a, b) * (isSea(s, a) || isSea(s, b) ? pace : 1);
+    };
+    const sea = findPath(ways, corps.at, to, cost, canLeave);
+    return sea && turnsAlong(s, sea, pace) < byLand ? sea : land;
+  });
+}
+
+/** Every place the corps could be sent to. Its own counts only while it stands on foreign land. */
 export function reachable(w: World, s: GameState, corps: Corps): number[] {
+  const { canPass, canStep } = w.rules.movement;
   const seen = new Set([corps.at]);
-  for (const at of seen) {
-    if (at !== corps.at && !w.rules.movement.canPass(s, corps.faction, at)) continue;
-    for (const next of w.graph.neighbours[at] ?? []) seen.add(next);
+  /** Places where the way goes on. */
+  const open = new Set([corps.at]);
+  for (const at of open) {
+    for (const next of w.graph.ways[at] ?? []) {
+      if (open.has(next) || !canStep(w, s, corps.faction, at, next, true)) continue;
+      seen.add(next);
+      if (canPass(s, corps.faction, next) && canStep(w, s, corps.faction, at, next, false)) open.add(next);
+    }
   }
+  if (isSea(s, corps.at)) seen.delete(corps.at);
   if (heldByFriend(s, corps.faction, corps.at)) seen.delete(corps.at);
   return [...seen].sort((a, b) => a - b);
 }
@@ -66,12 +112,24 @@ export function planOf(w: World, s: GameState, corps: Corps): Plan | null {
   for (let i = 0; i < end;) {
     turn++;
     let fight = false;
-    for (let step = 0; step < speed && i < end && !fight; step++) {
+    for (const stop = nextStop(s, path, i, speed); i < stop && !fight;) {
       i++;
-      fight = i < end && knownEnemy(path[i] as number);
+      // At its goal a corps only meets others at sea: on land it was sent to fight, or to friends.
+      fight = (i < end || isSea(s, path[i] as number)) && knownEnemy(path[i] as number);
     }
     stops.push({ at: path[i] as number, turn, fight });
-    if (fight) turn++;
+    if (fight && i < end) turn++;
   }
   return { path, stops, turns: turn };
+}
+
+/** What the way by sea costs a corps that stands on land: turns in all, turns at sea, and the wages of those. Null when it stays on land. */
+export function voyageOf(w: World, s: GameState, corps: Corps): { turns: number; atSea: number; wages: number } | null {
+  const plan = isSea(s, corps.at) ? null : planOf(w, s, corps);
+  const zones = plan?.stops.filter(({ at }) => isSea(s, at)) ?? [];
+  const [first] = zones;
+  if (!plan || !first) return null;
+  // Whoever wins a fight on the way rests for a turn.
+  const atSea = zones.reduce((sum, { fight, at }) => sum + (fight && at !== plan.path.at(-1) ? 2 : 1), 0);
+  return { turns: plan.turns, atSea, wages: atSea * Math.round(w.rules.economy.wage(w, s, { ...corps, at: first.at })) };
 }

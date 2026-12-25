@@ -68,9 +68,60 @@ const paint = (tile, shapes) => {
   const data = new Uint16Array(tile.cols * tile.rows);
   for (const [rings, value] of shapes) fillRings(data, tile.cols, tile.rows, [tile.x, tile.y, tile.w, tile.h], rings, value);
   write(`maps/bac-bo/${tile.file}`, encodeRaster(data));
+  return data;
 };
-paint(provinceTile, G.prov.map((p, i) => [outlines[provinceId[i]], i + 1]));
-paint(baseTile, [[lines(G.land), 1], [lines(G.dl), 2], [lines(G.nh), 3], [lines(G.ct), 4]]);
+const provinceCodes = paint(provinceTile, G.prov.map((p, i) => [outlines[provinceId[i]], i + 1]));
+const baseCodes = paint(baseTile, [[lines(G.land), 1], [lines(G.dl), 2], [lines(G.nh), 3], [lines(G.ct), 4]]);
+
+// Sea zones of the game, about as large as five provinces each: [px, id, name, corners, centre]. The names only tell where they are.
+const CORNERS = {
+  A: [1000, 485], B1: [1115, 605], E1: [1230, 605], N1: [1265, 400], N0: [985, 400], C1: [840, 655], J2: [1000, 715], C2: [728, 767], J3: [885, 845], J4: [1020, 800],
+  J5: [885, 985], J6: [1130, 850], E2: [1190, 850], J7: [1045, 1020], C3: [762, 1062], S1: [850, 1170], S2: [1000, 1170], S3: [1190, 1100], W1: [640, 790], W2: [640, 1000], K1: [840, 480], K2: [735, 690],
+};
+const corners = (names) => names.split(' ').map((name) => CORNERS[name]);
+const SEAS = [
+  [1001, 'dong-bac-vinh', 'Đông bắc vịnh', 'N0 N1 E1 B1 A', [1156, 512]],
+  [1002, 'bac-vinh', 'Bắc vịnh', 'K1 A B1 J2 C1', [984, 624]],
+  [1003, 'tay-bac-vinh', 'Tây bắc vịnh', 'C1 J2 J4 J3 C2 K2', [864, 748]],
+  [1004, 'tay-vinh', 'Tây vịnh', 'C2 J3 J5 C3 W2 W1', [788, 916]],
+  [1005, 'tay-nam-vinh', 'Tây nam vịnh', 'C3 J5 J7 S2 S1', [908, 1076]],
+  [1006, 'giua-vinh', 'Giữa vịnh', 'J3 J4 J6 J7 J5', [1000, 904]],
+  [1007, 'dong-vinh', 'Đông vịnh', 'B1 E1 E2 J6 J4 J2', [1116, 732]],
+  [1008, 'dong-nam-vinh', 'Đông nam vịnh', 'J6 E2 S3 S2 J7', [1116, 1040]],
+];
+const COASTS = {
+  'dong-bac-vinh': ['Tô Mậu', 'Vân Đồn'], 'bac-vinh': ['Vân Đồn', 'Hải Đông', 'An Biên', 'Bố Hải Khẩu'], 'tay-bac-vinh': ['Bố Hải Khẩu', 'Hải Thanh', 'Đại Hoàng'],
+  'tay-vinh': ['Cửu Chân', 'Nông Cống', 'Diễn Châu', 'Hoan Châu', 'Phúc Lộc'], 'tay-nam-vinh': ['Phúc Lộc'],
+};
+const SEA_BORDERS = [
+  ['dong-bac-vinh', 'bac-vinh', 'A B1'], ['dong-bac-vinh', 'dong-vinh', 'B1 E1'], ['bac-vinh', 'dong-vinh', 'B1 J2'], ['bac-vinh', 'tay-bac-vinh', 'J2 C1'], ['tay-bac-vinh', 'dong-vinh', 'J2 J4'],
+  ['tay-bac-vinh', 'giua-vinh', 'J4 J3'], ['tay-bac-vinh', 'tay-vinh', 'J3 C2'], ['tay-vinh', 'giua-vinh', 'J3 J5'], ['tay-vinh', 'tay-nam-vinh', 'J5 C3'], ['giua-vinh', 'dong-vinh', 'J4 J6'],
+  ['giua-vinh', 'dong-nam-vinh', 'J6 J7'], ['tay-nam-vinh', 'giua-vinh', 'J7 J5'], ['dong-vinh', 'dong-nam-vinh', 'J6 E2'], ['tay-nam-vinh', 'dong-nam-vinh', 'J7 S2'],
+];
+const seaTile = { layer: 'seas', file: 'seas-0.u16.gz', x: 640, y: 400, w: 640, h: 780, cols: 1280, rows: 1560 };
+const codeIn = (tile, data, x, y) => {
+  const [col, row] = [Math.floor(((x - tile.x) / tile.w) * tile.cols), Math.floor(((y - tile.y) / tile.h) * tile.rows)];
+  return col < 0 || row < 0 || col >= tile.cols || row >= tile.rows ? 0 : data[row * tile.cols + col];
+};
+const isLand = (x, y) => codeIn(provinceTile, provinceCodes, x, y) !== 0 || codeIn(baseTile, baseCodes, x, y) !== 0;
+const seaCodes = new Uint16Array(seaTile.cols * seaTile.rows);
+for (const [px, , , outline] of SEAS) fillRings(seaCodes, seaTile.cols, seaTile.rows, [seaTile.x, seaTile.y, seaTile.w, seaTile.h], [corners(outline)], px);
+seaCodes.forEach((code, i) => {
+  const x = seaTile.x + ((i % seaTile.cols) + 0.5) * (seaTile.w / seaTile.cols);
+  const y = seaTile.y + (Math.floor(i / seaTile.cols) + 0.5) * (seaTile.h / seaTile.rows);
+  if (code !== 0 && isLand(x, y)) seaCodes[i] = 0;
+});
+write(`maps/bac-bo/${seaTile.file}`, encodeRaster(seaCodes));
+/** A border between two zones, without the ends that lie on land. */
+const atSea = ([[ax, ay], [bx, by]]) => {
+  const steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 2);
+  const points = Array.from({ length: steps + 1 }, (_, i) => [round(ax + ((bx - ax) * i) / steps), round(ay + ((by - ay) * i) / steps)]).filter(([x, y]) => !isLand(x, y));
+  return [points[0], points.at(-1)];
+};
+const seaLinks = [
+  ...Object.entries(COASTS).flatMap(([sea, provinces]) => provinces.map((name) => ({ a: slug(name), b: sea, border: [] }))),
+  ...SEA_BORDERS.map(([a, b, edge]) => ({ a, b, border: atSea(corners(edge)) })),
+];
 
 const at = (lon, lat) => { const [x, y] = LL(lon, lat); return { x: round(x), y: round(y) }; };
 const HAND_DRAWN = 5; // rivers drawn by hand at the end of RIV
@@ -91,12 +142,14 @@ json('maps/bac-bo/map.json', {
   zoom: { max: 12, mid: 0.95, near: 3.4 },
   provinces: G.prov.map((p, i) => ({ id: provinceId[i], name: p.n, modern: p.nay, px: i + 1, x: p.x, y: p.y, terrain: terrainOf(p) })),
   links: G.adj.map(([a, b, border]) => ({ a: provinceId[a], b: provinceId[b], border })),
+  seas: SEAS.map(([px, id, name, , [x, y]]) => ({ id, name, px, x, y })),
+  seaLinks,
   regions: [
     { id: 'dai-ly', code: 2, name: 'Đại Lý', ...at(103.1, 22.75) },
     { id: 'nam-han', code: 3, name: 'Nam Hán', ...at(107.6, 22.7) },
     { id: 'chiem-thanh', code: 4, name: 'Chiêm Thành', ...at(108.1, 14.9) },
   ],
-  tiles: [baseTile, provinceTile],
+  tiles: [baseTile, provinceTile, seaTile],
   rivers: [...natural, { name: 'Vẽ tay', width: 1.5, lines: drawn.flatMap(([shape]) => lines(shape.d)) }],
   mountains: G.mt.map(([x, y, size]) => [x, y, 5 + size]),
   labels: [
@@ -129,13 +182,14 @@ const NOTES = {
 /** The mockup has no place for the wounded. */
 const MEDIC = ['y', 'Quân y', 'Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%; dân tăng thêm 0,1% mỗi lượt'];
 const MEDIC_PATH = 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8v8M8 12h8';
+const PORT = ['cang', 'Cảng', '+100 tiền mỗi lượt, cho quân xuống biển'];
 /** In the mockup the town and its walls are one building. */
 /** The picture the user chose for the wall: a stretch of brickwork with battlements. */
 const WALL_ART = '<path d="M2 58V14H13V23H21V14H32V23H32V14H43V23H51V14H62V58Z" fill="#CLOTH"/><path d="M6 34H58M6 46H58M20 34V46M44 34V46M32 46V56M10 46V56M54 46V56M32 24V34" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
 const WALL = ['tuong', 'Tường', '+35% phòng thủ khi còn đủ máu, che quân bên trong, sửa được'];
 /** Buildings of the mockup that the game no longer has. */
 const RETIRED = ['kho', 'ben'];
-const BUILDINGS = [...BLD.filter(([id]) => !RETIRED.includes(id)).flatMap(([id, name, note]) => (id === 'thanh' ? [[id, 'Thành', note], WALL] : [[id, name, note]])), MEDIC];
+const BUILDINGS = [...BLD.filter(([id]) => !RETIRED.includes(id)).flatMap(([id, name, note]) => (id === 'thanh' ? [[id, 'Thành', note], WALL] : [[id, name, note]])), MEDIC, PORT];
 json('units/sau-thoi-ky/buildings.json', {
   buildings: BUILDINGS.map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })),
   retired: RETIRED,
@@ -157,7 +211,7 @@ json('rules/co-ban/balance.json', {
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   attack: { [regular]: 1.1, [levy]: 0.7, [cavalry]: 1.25, [siege]: 0, [air]: 1.3 },
   defence: { [regular]: 1.3, [levy]: 0.9, [cavalry]: 0.8, [siege]: 0, [air]: 1 },
-  buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y' },
+  buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang' },
   siegeClass: siege, regularClass: regular, levyClass: levy, cavalryClass: cavalry,
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.35, moatBonus: 0.15, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
@@ -194,9 +248,11 @@ json('rules/co-ban/balance.json', {
     hao: { price: 500, turns: 2, needs: null, tax: 0, growth: 0 },
     thap: { price: 300, turns: 1, needs: null, tax: 0, growth: 0 },
     y: { price: 600, turns: 1, needs: null, tax: 0, growth: 0.001 },
+    // `money` comes every turn whatever the taxes are, and `coast` keeps it at the sea.
+    cang: { price: 1500, turns: 3, needs: null, tax: 0, growth: 0, money: 100, coast: true },
   },
   economy: {
-    startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+    startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
     // Engines are no soldiers: the infantry that works them is paid.
     wages: { [regular]: 35, [levy]: 25, [cavalry]: 60, [siege]: 0, [air]: 60 },
     prices: { [regular]: 150, [levy]: 150, [cavalry]: 300, [siege]: 0, [air]: 300 },
@@ -204,7 +260,7 @@ json('rules/co-ban/balance.json', {
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
   stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
-  buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y'],
+  buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'],
   buildableOccupied: ['hao', 'thap'],
   maxAllies: 2,
   relations: {
@@ -237,23 +293,28 @@ const box = (r, fill, width) => `<rect x="${-r}" y="${-r}" width="${2 * r}" heig
 const teeth = [-3, -2, -1, 0, 1, 2, 3].map((i) => round(i * 8.8)).map((t) => `M${t} -29.6v-5.6M${t} 29.6v5.6M-29.6 ${t}h-5.6M29.6 ${t}h5.6`).join('');
 const FORT = `${box(40, '#e4e2da', 2.8)}${box(29.6, '#fff', 5.2)}<path d="${teeth}" stroke="#CLOTH" stroke-width="2.8"/><rect x="-6.4" y="23.2" width="12.8" height="12.8" fill="#CLOTH"/>${box(11.2, 'none', 3.2)}`;
 const MOAT = `<path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="${INK}" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 65L29 40L50 60L71 40L92 61" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+/** A white edge around a drawing that stands on the map by itself. */
+const EDGE = '<filter id="h" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><feMorphology in="SourceAlpha" operator="dilate" radius="2.4"/><feGaussianBlur stdDeviation=".5"/><feComponentTransfer result="a"><feFuncA type="linear" slope="3"/></feComponentTransfer><feFlood flood-color="#fff"/><feComposite in2="a" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+const edged = (art) => svg('0 0 64 64', `${EDGE}<g filter="url(#h)"><g transform="translate(3.2 3.2) scale(.9)">${art}</g></g>`, 256);
+/** The picture the user chose for the port: an anchor. */
+const PORT_ART = '<path d="M32 1A8.500 8.500 0 1 1 31.990 1ZM32 6.500A3.500 3.500 0 1 0 32.010 6.500Z" fill="#CLOTH"/><path d="M32 17V56M19 25H45" fill="none" stroke="#CLOTH" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 38C8 52 20 59 32 59S56 52 57 38" fill="none" stroke="#CLOTH" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M1 42L8 29L16 41ZM63 42L56 29L48 41Z" fill="#CLOTH"/>';
 for (const [id] of BUILDINGS) {
-  const image = id === 'tuong' ? svg('0 0 64 64', WALL_ART, 200) : id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
+  const image = id === 'cang' ? edged(PORT_ART) : id === 'tuong' ? svg('0 0 64 64', WALL_ART, 200) : id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
   write(`${SYMBOLS}/buildings/${id}.svg`, image);
 }
 
 // Marks for what goes on in a province, chosen by the user from docs/mockups/ky-hieu/dau-tinh.html: a hammer and a flame, with a white edge.
-const EDGE = '<filter id="h" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><feMorphology in="SourceAlpha" operator="dilate" radius="2.4"/><feGaussianBlur stdDeviation=".5"/><feComponentTransfer result="a"><feFuncA type="linear" slope="3"/></feComponentTransfer><feFlood flood-color="#fff"/><feComposite in2="a" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
 const MARKS = {
   work: '<g transform="rotate(-45 32 32)"><path d="M12 6H46L56 17V24H12Z" fill="#CLOTH"/><path d="M26 24H37V62H26Z" fill="#CLOTH"/></g>',
   riot: '<path d="M33 1C36 13 53 21 53 41C53 54 44 63 32 63S11 54 11 41C11 31 17 26 20 17C24 20 26 24 26 28C31 21 34 12 33 1Z" fill="#CLOTH"/><path d="M33 34C35 41 42 43 42 50C42 56 38 59 32 59S22 56 22 50C22 45 25 43 27 39C29 41 30 42 30 44C32 41 33 38 33 34Z" fill="#fff"/>',
 };
-for (const [id, art] of Object.entries(MARKS)) write(`${SYMBOLS}/marks/${id}.svg`, svg('0 0 64 64', `${EDGE}<g filter="url(#h)"><g transform="translate(3.2 3.2) scale(.9)">${art}</g></g>`, 256));
+for (const [id, art] of Object.entries(MARKS)) write(`${SYMBOLS}/marks/${id}.svg`, edged(art));
 
 // ---------- Campaigns: the same map with two sets of borders ----------
 const factionId = Object.fromEntries(Object.entries(LORD).map(([key, [name]]) => [key, slug(name)]));
 /** Starting buildings, same rule as DEF() in the mockup's 06-rules.js, but without farms: those have to be built. */
 const startingBuildings = (p, owner, seat) => {
+  if (p.n === 'Bố Hải Khẩu') return ['thanh', 'tuong', 'trai', 'cho', 'cang'];
   if (p.n === 'Hoa Lư') return ['thanh', 'tuong', 'hao', 'trai', 'ren'];
   if (seat) return ['thanh', 'tuong', 'trai', 'cho', ...(owner === 'dct' ? ['hao'] : [])];
   return [];

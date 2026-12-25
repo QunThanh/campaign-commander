@@ -1,9 +1,9 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { random, randomIndex } from '../../src/core/random.ts';
 import { startGame } from '../../src/core/setup.ts';
 import { LORDS, mockup, toMockup } from '../helpers/mockup.ts';
-import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
-import { testGame } from '../helpers/world.ts';
+import { landOnly, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
+import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 const line = () => testGame({ links: 'home-near near-gap gap-far far-end', factions: { me: 'home near far', enemy: 'end gap' }, wars: ['me-enemy'] });
 
@@ -77,7 +77,8 @@ test('countries that take no part in a war are left alone', () => {
 });
 
 test('strain matches the mockup on random positions', async () => {
-  const w = (await realWorlds())[SU_CHEP]!;
+  // The mockup has no sea.
+  const w = landOnly((await realWorlds())[SU_CHEP]!);
   const mock = mockup('o2');
   const dice = { random: 5 };
   let strained = 0;
@@ -102,4 +103,45 @@ test('strain matches the mockup on random positions', async () => {
     }
   }
   expect(strained).toBeGreaterThan(50);
+});
+
+describe('supplies over the sea', () => {
+  /** The capital at one coast, a corps on land it has just taken at the other; a second way leads round the outer zone. */
+  const overseas = (more: Partial<Setup> = {}) => {
+    const game = testGame({
+      links: 'port-inland beach-hill', factions: { me: 'port inland', enemy: 'beach hill' }, wars: ['me-enemy'],
+      seas: 'bay gulf outer', seaLinks: 'port-bay bay-gulf gulf-beach bay-outer', buildings: { port: ['port'] }, ...more,
+    });
+    game.s.occupier[game.p('beach')] = 1;
+    return game;
+  };
+  const strainAt = ({ w, s, corps }: TestGame, at = 'beach') => w.rules.supply.strain(w, s, corps('me', at, 1000));
+
+  test('come from a port of our own', () => {
+    expect(strainAt(overseas())).toBeNull();
+    expect(strainAt(overseas({ buildings: {} }))).toMatchObject({ cutOff: true });
+  });
+
+  test('come from the port of an ally whose land leads home', () => {
+    const factions = { me: 'inland', friend: 'port', enemy: 'beach hill' };
+    expect(strainAt(overseas({ factions, alliances: ['me-friend'], wars: ['me-enemy'] }))).toBeNull();
+    expect(strainAt(overseas({ factions }))).toMatchObject({ cutOff: true });
+  });
+
+  test('stop at a zone with an enemy corps, unless there is a way round it', () => {
+    const blocked = overseas();
+    blocked.corps('enemy', 'gulf', 500);
+    expect(strainAt(blocked)).toMatchObject({ cutOff: true });
+    const round = overseas({ seaLinks: 'port-bay bay-gulf gulf-beach bay-outer outer-beach' });
+    round.corps('enemy', 'gulf', 500);
+    expect(strainAt(round)).toBeNull();
+  });
+
+  test('without the capital, come from the largest area by land', () => {
+    const game = overseas({ links: 'cap port-inland beach-hill', factions: { me: 'cap port inland', enemy: 'beach hill' } });
+    game.s.occupier[game.p('cap')] = game.f('enemy') + 1;
+    expect(strainAt(game)).toBeNull();
+    game.s.buildings[game.p('port')] = [];
+    expect(strainAt(game)).toMatchObject({ cutOff: true });
+  });
 });

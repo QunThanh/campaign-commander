@@ -3,7 +3,7 @@ import type { Command } from '../core/commands.ts';
 import { Game } from '../core/game.ts';
 import type { World } from '../core/rules.ts';
 import { toSave } from '../core/save.ts';
-import { holderOf, type GameState } from '../core/state.ts';
+import { holderOf, isSea, type GameState } from '../core/state.ts';
 import { attackable } from '../core/march.ts';
 import type { SendAction } from '../core/targets.ts';
 import { BundleContext } from './art.tsx';
@@ -31,12 +31,14 @@ import { PeaceTable } from './panel/PeaceTable.tsx';
 import { ProvincePanel } from './panel/ProvincePanel.tsx';
 import { Rail } from './panel/Rail.tsx';
 import { ReinforcePage } from './panel/ReinforcePage.tsx';
+import { SailQuestion } from './panel/SailQuestion.tsx';
+import { SeaPanel } from './panel/SeaPanel.tsx';
 import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
 import { NOTHING_SELECTED, select, shownList, type Selection } from './selection.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
-import { refusalWords, TEXT } from './words.ts';
+import { refusalWords, sailQuestion, TEXT } from './words.ts';
 
 /** Small games are worked out in a few milliseconds; without this pause a double click would end two turns. */
 const SHORTEST_TURN = 500;
@@ -78,10 +80,11 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [autosave, game, world]);
 
   const { state, revision } = game;
-  const { action, confirmWar, draft, faction } = selection;
+  const { action, confirmWar, confirmSail, draft, faction } = selection;
   const corps = state.corps.filter(({ id }) => selection.corps.includes(id));
   const isOwn = corps.length > 0 && corps.every((one) => one.faction === state.player);
   const isDrafting = draft !== null;
+  const sailing = confirmSail && isOwn ? sailQuestion(world, state, corps, confirmSail.action, confirmSail.to) : null;
   const isLocked = isEnding || state.outcome !== null;
 
   const demand = useMemo(() => (draft ? viewDraft(world, game.state, draft) : null), [draft, game, revision, world]);
@@ -107,9 +110,15 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (run(commands)) send({ type: 'done' });
   }, [run]);
   const onCommand = useCallback((command: Command) => onCommands([command]), [onCommands]);
-  /** Sends every selected corps that can go. */
-  const sendCorps = useCallback((type: SendAction, to: number) =>
-    groupOrder(game.state.corps.filter(({ id }) => selection.corps.includes(id)), { type, to }), [game, selection.corps]);
+  /** Sends every selected corps that can go. Whoever has to go by sea is asked about first, unless that is `agreed`. */
+  const sendCorps = useCallback((type: SendAction, to: number, agreed = false) => {
+    const chosen = game.state.corps.filter(({ id }) => selection.corps.includes(id));
+    if (!agreed && type !== 'bombard' && sailQuestion(world, game.state, chosen, type, to)) {
+      send({ type: 'askSail', action: type, to });
+      return;
+    }
+    onCommands(groupOrder(chosen, { type, to }));
+  }, [game, onCommands, selection.corps, world]);
   const onAction = useCallback((next: Selection['action']) => {
     setProblem('');
     send({ type: 'action', action: next });
@@ -144,8 +153,8 @@ export function GameScreen({ world, start, onExit }: Props) {
       send({ type: 'askWar', on: holderOf(game.state, province) - 1, attack: province });
       return;
     }
-    onCommands(sendCorps(action, province));
-  }, [action, draft, game, onCommands, onDraft, selection.corps, sendCorps, targets, world]);
+    sendCorps(action, province);
+  }, [action, draft, game, onDraft, selection.corps, sendCorps, targets, world]);
 
   const onShow = useCallback((province: number) => {
     setProblem('');
@@ -163,8 +172,8 @@ export function GameScreen({ world, start, onExit }: Props) {
 
   const onDeclareWar = useCallback(() => {
     if (!confirmWar || !run([{ type: 'declareWar', on: confirmWar.on }])) return;
-    if (confirmWar.attack !== null) run(sendCorps('attack', confirmWar.attack));
-    send({ type: 'done' });
+    if (confirmWar.attack === null) return send({ type: 'done' });
+    sendCorps('attack', confirmWar.attack);
   }, [confirmWar, run, sendCorps]);
   const onEscape = useCallback(() => {
     setProblem('');
@@ -188,7 +197,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [game, save]);
 
   /** A question comes first: Space must not end the turn behind it. */
-  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null;
+  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null;
   const onSpace = useCallback(() => {
     if (!isLocked && !isAsking) void onEndTurn();
   }, [isAsking, isLocked, onEndTurn]);
@@ -247,6 +256,7 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (corps[0] && selection.page === 'reinforce') return <ReinforcePage key={corps[0].id} game={game} corps={corps[0]} isLocked={isLocked} onCommand={onCommand} onBack={() => send({ type: 'page', page: null })} onClose={onClose} />;
     if (corps[0]) return <CorpsPanel game={game} corps={corps[0]} onClose={onClose}>{orders}</CorpsPanel>;
     if (selection.province === null) return null;
+    if (isSea(state, selection.province)) return <SeaPanel game={game} zone={selection.province} onCorps={onCorps} onClose={onClose} />;
     return (
       <ProvincePanel
         game={game} province={selection.province} page={selection.page} isCancelling={selection.cancelling === selection.province} isLocked={isLocked} onCommand={onCommand} onCancelling={onCancelling} onCorps={onCorps} onFaction={onFaction}
@@ -277,8 +287,9 @@ export function GameScreen({ world, start, onExit }: Props) {
             {hasFailed && <p className="notice bad" role="alert">{TEXT.game.turnFailed}</p>}
             {problem && <p className="notice bad" role="alert">{problem}</p>}
             {confirmWar && <WarQuestion game={game} on={confirmWar.on} onYes={onDeclareWar} onNo={onEscape} />}
+            {confirmSail && sailing && <SailQuestion question={sailing} onYes={() => sendCorps(confirmSail.action, confirmSail.to, true)} onNo={onEscape} />}
             {selection.isDisbanding && isOwn && corps[0] && <DisbandQuestion game={game} corps={corps[0]} onYes={() => onCommand({ type: 'disband', corps: corps[0]?.id ?? -1 })} onNo={onEscape} />}
-            {!confirmWar && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}
+            {!confirmWar && !sailing && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}
             <Offers game={game} isLocked={isLocked} onCommand={onCommand} />
           </div>
         </div>

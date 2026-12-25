@@ -14,7 +14,9 @@ export interface Catalog { packs: Record<PackType, Map<string, PackEntry>>; issu
 export const TERRAINS = ['plain', 'hills', 'mountain'] as const;
 export type Terrain = (typeof TERRAINS)[number];
 export interface Province { id: string; name: string; modern: string; px: number; x: number; y: number; terrain: Terrain }
-export interface Tile { layer: 'provinces' | 'base'; file: string; x: number; y: number; w: number; h: number; cols: number; rows: number }
+/** A part of the sea where corps can be. It has no owner, no people and no buildings. */
+export interface Sea { id: string; name: string; px: number; x: number; y: number }
+export interface Tile { layer: 'provinces' | 'base' | 'seas'; file: string; x: number; y: number; w: number; h: number; cols: number; rows: number }
 export interface Region { id: string; code: number; name: string; x: number; y: number }
 export interface Link { a: string; b: string; border: Point[] }
 export interface River { name: string; width: number; lines: Point[][] }
@@ -26,6 +28,10 @@ export interface MapPack {
   zoom: { max: number; mid: number; near: number };
   provinces: Province[];
   links: Link[];
+  /** Empty on a map without a sea to sail on. */
+  seas: Sea[];
+  /** From a province to a zone, without a border, or from one zone to the next. */
+  seaLinks: Link[];
   regions: Region[];
   tiles: Tile[];
   rivers: River[];
@@ -35,7 +41,7 @@ export interface MapPack {
 }
 
 /** What a building does. The balance file says which building of the units pack plays each part. */
-export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'forge', 'tower', 'medic'] as const;
+export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'forge', 'tower', 'medic', 'port'] as const;
 export const COMBAT_NUMBERS = [
   'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'capitalMilitia', 'luck', 'jointMinMen',
   'minMen', 'breakUpMen', 'captureMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'menPerEngine', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
@@ -55,9 +61,9 @@ export const START_NUMBERS = ['capitalMen', 'otherMen', 'playerCorps', 'largeCor
 export const RAISE_NUMBERS = ['share', 'foreignShare', 'cavalryShare', 'baseCorps', 'provincesPerCorps'] as const;
 /** Shares of the men lost in battle who come back each turn, and of the full strength they come back to. */
 export const RECOVERY_NUMBERS = ['perTurn', 'medicPerTurn', 'limit'] as const;
-/** Money at the start, taxes, trade, and what a camp makes cheaper. Shares, except for amounts of money. */
+/** Money at the start, taxes, trade, and what a camp makes cheaper. Shares, except for amounts of money and `seaWage`, which multiplies the wages of corps at sea. */
 export const ECONOMY_NUMBERS = [
-  'startMoney', 'taxPerThousand', 'taxTurns', 'tradePerFriend', 'tradeMax', 'desertion', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint',
+  'startMoney', 'taxPerThousand', 'taxTurns', 'tradePerFriend', 'tradeMax', 'desertion', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint', 'seaWage',
 ] as const;
 /** Points of friendliness, from -100 to 100, and lengths in turns. */
 export const RELATION_NUMBERS = [
@@ -88,7 +94,8 @@ export interface Rank { name: string; wins: number; bonus: number }
 /** The map has signs for this many. */
 export const MAX_RANKS = 4;
 /** What one building costs in money and turns, and does for the province it stands in. Shares are of the tax, or of the people on the first day. */
-export interface Construction { price: number; turns: number; needs: string | null; tax: number; growth: number }
+/** `tax` and `growth` are shares; `money` is a fixed sum every turn. With `coast` it stands only where a sea zone touches the province. */
+export interface Construction { price: number; turns: number; needs: string | null; tax: number; growth: number; money: number; coast: boolean }
 export interface Balance {
   marchSpeed: Record<string, number>;
   jointAttackBonus: number[];

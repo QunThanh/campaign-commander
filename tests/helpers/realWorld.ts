@@ -20,3 +20,14 @@ export async function realWorlds(): Promise<Record<string, World>> {
   }
   return worlds;
 }
+
+/** The same world as it was before there was a sea: no zones, and no ports to begin with. */
+export function landOnly(w: World): World {
+  const bundle = structuredClone(w.bundle);
+  bundle.map.seas = [];
+  bundle.map.seaLinks = [];
+  bundle.map.tiles = bundle.map.tiles.filter(({ layer }) => layer !== 'seas');
+  const { port } = bundle.balance.buildings;
+  for (const [id, list] of Object.entries(bundle.campaign.buildings)) bundle.campaign.buildings[id] = list.filter((building) => building !== port);
+  return { ...w, bundle, graph: buildGraph(bundle.map) };
+}

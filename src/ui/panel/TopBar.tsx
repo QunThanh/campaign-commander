@@ -4,7 +4,7 @@ import { mostCorps } from '../../core/recruit.ts';
 import { menOf } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
-import { moneyWords, numberWords, provinceName, TEXT } from '../words.ts';
+import { moneyWords, numberWords, placeName, TEXT } from '../words.ts';
 import { FlagOf } from './parts.tsx';
 
 interface Props { game: Game; isEnding: boolean; onEndTurn: () => void; onFaction: (faction: number) => void; onMenu: () => void }
@@ -38,7 +38,7 @@ export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) 
       <header className="top-left">
         <button type="button" className="home" aria-label={player?.name} onClick={() => onFaction(state.player)}>
           <FlagOf game={game} faction={state.player} />
-          <span><strong>{player?.name}</strong><small>{provinceName(bundle, player?.capital ?? -1)}</small></span>
+          <span><strong>{player?.name}</strong><small>{placeName(bundle, player?.capital ?? -1)}</small></span>
         </button>
         <div className="stats">
           <Treasury books={booksOf(world, state, state.player)} />

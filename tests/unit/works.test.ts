@@ -42,6 +42,14 @@ describe('building takes turns', () => {
     expect([...early.events, ...late.events].filter(({ type }) => type === 'built')).toEqual([{ type: 'built', province: 0, building: 'city', by: 0 }]);
   });
 
+  test('a port stands only at the coast', () => {
+    const { w, s } = site({ seas: 'bay', seaLinks: 'a-bay x-bay' });
+    expect([buildableAt(w, s, 0, 0).includes('port'), buildableAt(w, s, 0, 1).includes('port')]).toEqual([true, false]);
+    expect([buildProblem(w, s, 0, 0, 'port'), buildProblem(w, s, 0, 1, 'port')]).toEqual([null, 'notBuildable']);
+    expect(lacking(w, s, 0, 'port')).toEqual([0]);
+    expect(buildEverywhere(w, s, 0, 'port')).toEqual({ provinces: [0], cost: 1500 });
+  });
+
   test('two provinces build at once, one province does not', () => {
     const { w, s } = site();
     expect([construct(w, s, 0, 0, 'market'), construct(w, s, 0, 1, 'farm'), construct(w, s, 0, 0, 'farm')]).toEqual([null, null, 'busyBuilding']);

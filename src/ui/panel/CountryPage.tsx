@@ -6,7 +6,7 @@ import { holderOf } from '../../core/state.ts';
 import { Banner, Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
 import type { Selection } from '../selection.ts';
-import { changeWords, numberWords, provinceName, standingWords, TAX_NAMES, TEXT } from '../words.ts';
+import { changeWords, numberWords, placeName, standingWords, TAX_NAMES, TEXT } from '../words.ts';
 import { CulturePage } from './CulturePage.tsx';
 import { FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { TaxPage } from './TaxPage.tsx';
@@ -54,7 +54,7 @@ export function CountryPage({ game, page, building, cancelling, isLocked, onRun,
 
   return (
     <Panel place="details" name={LABEL.name} about={player}>
-      <Head title={country.name} note={LABEL.seat(provinceName(bundle, country.capital))} flag={<FlagOf game={game} faction={player} />} banner={<Banner color={country.color} land={land} />} onClose={onClose} />
+      <Head title={country.name} note={LABEL.seat(placeName(bundle, country.capital))} flag={<FlagOf game={game} faction={player} />} banner={<Banner color={country.color} land={land} />} onClose={onClose} />
       <div className="body">
         <Tiles
           tiles={[

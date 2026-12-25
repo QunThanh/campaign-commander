@@ -1,9 +1,9 @@
 import type { Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
-import { buildEverywhere, buildProblem, lacking } from '../../core/works.ts';
+import { buildEverywhere, buildProblem, hasCoast, lacking } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Icon, PackSymbol } from '../art.tsx';
-import { buildAllWords, buildRefusal, gainWords, numberWords, priceWords, provinceName, TEXT, turnsWords, workWords } from '../words.ts';
+import { buildAllWords, buildRefusal, gainWords, numberWords, priceWords, placeName, TEXT, turnsWords, workWords } from '../words.ts';
 import { Act, Head, Panel } from './parts.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
 
@@ -39,10 +39,11 @@ export function WorksPage(props: Props) {
           if (!found || !plan) return [];
           const sites = lacking(world, state, state.player, id);
           const busy = sites.filter((province) => state.works[province]?.building === id).length;
-          const note = TEXT.works.missing(sites.length - busy, busy);
+          const isInland = plan.coast && !hasCoast(world, state, state.player);
+          const note = isInland ? TEXT.works.noCoast : TEXT.works.missing(sites.length - busy, busy);
           return [
             <li key={id}>
-              <button type="button" aria-label={found.name} aria-description={note} disabled={isLocked} onClick={() => onBuilding(id)}>
+              <button type="button" aria-label={found.name} aria-description={note} disabled={isLocked || isInland} onClick={() => onBuilding(id)}>
                 <PackSymbol className="medal building" kind="buildings" id={id} cloth={onDark(player?.color ?? bundle.style.unowned)} field="#ffffff" />
                 <span className="grow">{found.name}<small>{note}</small></span>
                 <b className="price"><span>{numberWords(plan.price)}<small>{TEXT.works.turns(plan.turns)}</small></span><Icon name="two-coins" /></b>
@@ -92,7 +93,7 @@ function SitesPage({ game, building, cancelling, isLocked, onRun, onBuilding, on
           const isBuilding = work?.building === building;
           const problem = isBuilding ? null : buildProblem(world, state, state.player, province, building);
           const why = problem && (problem === 'busyBuilding' && work ? workWords(bundle, work) : buildRefusal(world, state, building, problem));
-          const name = provinceName(bundle, province);
+          const name = placeName(bundle, province);
           const notes = [TEXT.works.people(numberWords(state.people[province] ?? 0)), ...(isBuilding ? [TEXT.works.building(turnsWords(work.left))] : [gainWords(world, state, province, building)].filter(Boolean))];
           return (
             <li key={province}>

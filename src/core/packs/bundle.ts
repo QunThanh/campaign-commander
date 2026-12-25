@@ -5,7 +5,7 @@ import {
   ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, TERRAINS, withNeeds,
 } from './types.ts';
 import type {
-  Balance, Bundle, Campaign, Catalog, Chieftains, Construction, Faction, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+  Balance, Bundle, Campaign, Catalog, Chieftains, Construction, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
 } from './types.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -102,6 +102,10 @@ class Loader {
 
 function readMap({ json, check }: Document): MapPack {
   const zoom = check.record(json.zoom, 'zoom');
+  const link = (item: unknown, path: string): Link => {
+    const { a, b, border } = check.record(item, path);
+    return { a: check.text(a, `${path}.a`), b: check.text(b, `${path}.b`), border: check.list(border, `${path}.border`, (v, at) => check.point(v, at)) };
+  };
   const map: MapPack = {
     unitKm: check.positive(json.unitKm, 'unitKm'),
     home: check.box(json.home, 'home'),
@@ -115,10 +119,15 @@ function readMap({ json, check }: Document): MapPack {
         terrain: p.terrain === undefined ? 'plain' : check.oneOf(p.terrain, `${path}.terrain`, TERRAINS),
       };
     }),
-    links: check.list(json.links, 'links', (item, path) => {
-      const link = check.record(item, path);
-      return { a: check.text(link.a, `${path}.a`), b: check.text(link.b, `${path}.b`), border: check.list(link.border, `${path}.border`, (v, at) => check.point(v, at)) };
+    links: check.list(json.links, 'links', link),
+    seas: json.seas === undefined ? [] : check.list(json.seas, 'seas', (item, path) => {
+      const sea = check.record(item, path);
+      return {
+        id: check.id(sea.id, `${path}.id`), name: check.text(sea.name, `${path}.name`), px: check.integer(sea.px, `${path}.px`, 1, 65535),
+        x: check.number(sea.x, `${path}.x`), y: check.number(sea.y, `${path}.y`),
+      };
     }),
+    seaLinks: json.seaLinks === undefined ? [] : check.list(json.seaLinks, 'seaLinks', link),
     regions: check.list(json.regions, 'regions', (item, path) => {
       const region = check.record(item, path);
       return {
@@ -129,7 +138,7 @@ function readMap({ json, check }: Document): MapPack {
     tiles: check.list(json.tiles, 'tiles', (item, path): Tile => {
       const tile = check.record(item, path);
       return {
-        layer: check.oneOf(tile.layer, `${path}.layer`, ['provinces', 'base']), file: check.text(tile.file, `${path}.file`),
+        layer: check.oneOf(tile.layer, `${path}.layer`, ['provinces', 'base', 'seas']), file: check.text(tile.file, `${path}.file`),
         x: check.number(tile.x, `${path}.x`), y: check.number(tile.y, `${path}.y`), w: check.positive(tile.w, `${path}.w`), h: check.positive(tile.h, `${path}.h`),
         cols: check.integer(tile.cols, `${path}.cols`, 1, 16384), rows: check.integer(tile.rows, `${path}.rows`, 1, 16384),
       };
@@ -152,8 +161,11 @@ function readMap({ json, check }: Document): MapPack {
     }),
   };
 
-  check.unique(map.provinces, (p) => p.id, (i) => `provinces[${i}].id`);
-  check.unique(map.provinces, (p) => p.px, (i) => `provinces[${i}].px`);
+  // Zones are places like provinces, so they may not share an id or a number with one.
+  const places = [...map.provinces, ...map.seas];
+  const pathOf = (i: number) => (i < map.provinces.length ? `provinces[${i}]` : `seas[${i - map.provinces.length}]`);
+  check.unique(places, (place) => place.id, (i) => `${pathOf(i)}.id`);
+  check.unique(places, (place) => place.px, (i) => `${pathOf(i)}.px`);
   check.unique(map.regions, (r) => r.code, (i) => `regions[${i}].code`);
   if (map.provinces.length === 0) check.error('provinces', 'Bản đồ cần ít nhất một tỉnh.');
   const zoomsAreValid = Object.values(map.zoom).every((k) => k > 0);
@@ -162,6 +174,12 @@ function readMap({ json, check }: Document): MapPack {
   map.links.forEach((link, i) => {
     check.known(link.a, ids, `links[${i}].a`, 'tỉnh');
     check.known(link.b, ids, `links[${i}].b`, 'tỉnh');
+  });
+  const all = new Set(places.map((place) => place.id));
+  map.seaLinks.forEach((link, i) => {
+    check.known(link.a, all, `seaLinks[${i}].a`, 'tỉnh hay vùng biển');
+    check.known(link.b, all, `seaLinks[${i}].b`, 'tỉnh hay vùng biển');
+    if (ids.has(link.a) && ids.has(link.b)) check.error(`seaLinks[${i}]`, 'Đường biển phải có ít nhất một đầu là vùng biển.');
   });
   return map;
 }
@@ -217,6 +235,11 @@ async function readRasters(loader: Loader, chain: PackEntry[], map: MapPack, che
       if (!codes.has(province.px)) check.warn(`provinces[${i}].px`, `Tỉnh "${province.name}" không có điểm nào trong ảnh mã nên không hiện trên bản đồ.`);
     });
     warnUndeclared(check, 'provinces', codes, new Set([0, ...map.provinces.map((p) => p.px)]), 'Phần đất đó hiện như vô chủ và không bấm chọn được.');
+    const seaCodes = codesIn(rasters, 'seas');
+    map.seas.forEach((sea, i) => {
+      if (!seaCodes.has(sea.px)) check.warn(`seas[${i}].px`, `Vùng biển "${sea.name}" không có điểm nào trong ảnh mã nên không bấm chọn được.`);
+    });
+    warnUndeclared(check, 'seas', seaCodes, new Set([0, ...map.seas.map((sea) => sea.px)]), 'Phần biển đó không bấm chọn được.');
     warnUndeclared(check, 'regions', codesIn(rasters, 'base'), new Set([0, 1, ...map.regions.map((r) => r.code)]), 'Phần đó được tô như đất thường.');
   }
   return rasters;
@@ -257,6 +280,7 @@ function readConstruction(value: unknown, check: Checker): Record<string, Constr
     return {
       price: check.integer(json.price, `${path}.price`, 0, MAX_PRICE), turns: check.integer(json.turns, `${path}.turns`, 1, MAX_BUILDING_TURNS), needs,
       tax: check.amount(json.tax, `${path}.tax`), growth: check.amount(json.growth, `${path}.growth`),
+      money: json.money === undefined ? 0 : check.amount(json.money, `${path}.money`), coast: json.coast === undefined ? false : check.yesNo(json.coast, `${path}.coast`),
     };
   });
   const listed = new Set(Object.keys(construction));

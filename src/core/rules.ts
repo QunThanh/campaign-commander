@@ -11,9 +11,10 @@ export interface World { bundle: Bundle; graph: Graph; rules: Rules }
 export interface Strain { cutOff: boolean; surrounded: boolean; loss: number }
 
 /** Money of one turn. `buildings` is what they add to the taxes. */
-export interface Income { tax: number; buildings: number; trade: number }
+/** `ports` is the money buildings bring whatever the taxes are. */
+export interface Income { tax: number; buildings: number; ports: number; trade: number }
 /** In whole money, as it reaches the treasury. */
-export const totalOf = ({ tax, buildings, trade }: Income): number => Math.round(tax + buildings + trade);
+export const totalOf = ({ tax, buildings, ports, trade }: Income): number => Math.round(tax + buildings + ports + trade);
 
 export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak';
 
@@ -41,11 +42,14 @@ export interface Rules {
   movement: {
     speed(w: World, corps: Corps): number;
     canPass(s: GameState, faction: number, province: number): boolean;
+    /** Whether a corps may take this step at all, on a way that ends there or goes on. */
+    canStep(w: World, s: GameState, faction: number, from: number, to: number, isLast: boolean): boolean;
     stepCost(w: World, s: GameState, corps: Corps, from: number, to: number): number;
   };
   supply: {
     strain(w: World, s: GameState, corps: Corps): Strain | null;
   };
+  /** Of a sea zone nobody ever sees more than the total. */
   vision: { sees(w: World, s: GameState, viewer: number, province: number): 'all' | 'total' | 'nothing' };
   recruit: {
     /** How many people of a province can still be called up by its owner. */
@@ -68,7 +72,7 @@ export interface Rules {
     /** What every faction earns this turn, in one pass over the map. `closed` are provinces that were attacked. */
     incomes(w: World, s: GameState, closed?: ReadonlySet<number>): Income[];
     /** What a province gives to an owner who holds it. */
-    provinceIncome(w: World, s: GameState, province: number): { tax: number; buildings: number };
+    provinceIncome(w: World, s: GameState, province: number): Omit<Income, 'trade'>;
     /** What a corps, or men who are not one yet, cost this turn where they stand. */
     wage(w: World, s: GameState, corps: Pick<Corps, 'faction' | 'at' | 'units'>): number;
     /** The price of a new corps, in whole money. */
@@ -126,7 +130,7 @@ export interface Rules {
 /** Functions each file must export, checked before a game starts instead of crashing in the middle of one. */
 export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & string)[] } = {
   combat: ['attackPower', 'defencePower', 'fieldPower', 'workingEngines', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses', 'winWorth'],
-  movement: ['speed', 'canPass', 'stepCost'],
+  movement: ['speed', 'canPass', 'canStep', 'stepCost'],
   supply: ['strain'],
   vision: ['sees'],
   recruit: ['available', 'infantry', 'needs', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],

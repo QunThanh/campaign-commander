@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { Corps, TurnEvent } from '../../src/core/state.ts';
 import { colorOf, sceneOf, type CardItem } from '../../src/render/scene.ts';
 import { testGame, type TestGame } from '../helpers/world.ts';
@@ -38,7 +38,7 @@ test('where only totals are seen, each country has one card that does not tell h
   g.s.corps[0]!.units[0]!.men = 1200;
   g.corps('enemy', 'open', 800);
   expect(cardsAt(g, 'open')).toEqual(single);
-  expect(single).toEqual([{ corps: null, province: g.p('open'), relation: 'enemy', number: null, men: 2000, image: 'foot-now', rank: 0, strain: null, far: false }]);
+  expect(single).toEqual([{ corps: null, province: g.p('open'), relation: 'enemy', number: null, men: 2000, image: 'foot-now', rank: 0, strain: null, far: false, atSea: false }]);
   g.corps('third', 'open', 500);
   expect(cardsAt(g, 'open').map(({ relation, men }) => [relation, men])).toEqual([['enemy', 2000], ['other', 500]]);
 });
@@ -46,7 +46,7 @@ test('where only totals are seen, each country has one card that does not tell h
 test('a hidden province next door looks the same whatever stands in it', () => {
   const g = board();
   const empty = cardsAt(g, 'walled');
-  expect(empty).toEqual([{ corps: null, province: g.p('walled'), relation: 'enemy', number: null, men: null, image: null, rank: 0, strain: null, far: false }]);
+  expect(empty).toEqual([{ corps: null, province: g.p('walled'), relation: 'enemy', number: null, men: null, image: null, rank: 0, strain: null, far: false, atSea: false }]);
   g.corps('enemy', 'walled', 5000);
   expect(cardsAt(g, 'walled')).toEqual(empty);
   g.corps('enemy', 'walled', 700, { class: 'horse' });
@@ -184,7 +184,7 @@ test('fights of the last turn are marked where the player saw them or took part'
   const g = board();
   const [open, walled, behind, home] = [g.p('open'), g.p('walled'), g.p('behind'), g.p('home')];
   const [me, enemy, third] = [g.f('me'), g.f('enemy'), g.f('third')];
-  const assault = (province: number, attacker: number): TurnEvent => ({ type: 'assault', province, attacker, defender: enemy, factions: [attacker, enemy], won: false, attackersLost: 1, defendersLost: 1, wall: 50, joint: 0 });
+  const assault = (province: number, attacker: number): TurnEvent => ({ type: 'assault', province, attacker, defender: enemy, factions: [attacker, enemy], won: false, attackersLost: 1, defendersLost: 1, wall: 50, joint: 0, landed: false });
   const fights = (events: Parameters<typeof sceneOf>[2]) => sceneOf(g.w, g.s, events).fights;
   expect(fights([assault(open, third)])).toEqual([open]);
   expect(fights([assault(behind, third), assault(walled, third)])).toEqual([]);
@@ -220,4 +220,54 @@ test('what is built on occupied land is marked for the one who builds it', () =>
   g.s.occupier[g.p('lost')] = 2;
   g.s.works = g.s.works.map(() => ({ building: 'tower', left: 1, turns: 1, paid: 100 }));
   expect(sceneOf(g.w, g.s, []).works).toEqual(new Set([g.p('home'), g.p('taken')]));
+});
+
+describe('at sea', () => {
+  /** Our coast touches the bay; the gulf lies beyond it, and the deep is out of sight. */
+  const sea = () => testGame({
+    links: 'home friend beach', factions: { me: 'home', ally: 'friend', enemy: 'beach', third: '' }, wars: ['me-enemy'], alliances: ['me-ally'],
+    seas: 'bay gulf deep', seaLinks: 'home-bay bay-gulf gulf-deep deep-beach',
+  });
+  const unknown = (g: TestGame, zone: string) => ({ corps: null, province: g.p(zone), relation: 'other', number: null, men: null, image: null, rank: 0, strain: null, far: true, atSea: false });
+
+  test('our corps and those of allies are shown one by one, on ships', () => {
+    const g = sea();
+    const [mine, ally] = [g.corps('me', 'bay', 3000), g.corps('ally', 'bay', 1000)];
+    expect(cardsAt(g, 'bay')).toMatchObject([
+      { corps: mine.id, province: g.p('bay'), relation: 'self', men: 3000, atSea: true },
+      { corps: ally.id, province: g.p('bay'), relation: 'ally', men: 1000, atSea: true },
+    ]);
+    g.corps('me', 'home', 1000);
+    expect(cardsAt(g, 'home')).toMatchObject([{ atSea: false }]);
+  });
+
+  test('others in a zone we see have one card with the total', () => {
+    const g = sea();
+    g.corps('enemy', 'bay', 2000);
+    g.corps('enemy', 'bay', 500);
+    g.corps('third', 'bay', 300);
+    expect(cardsAt(g, 'bay')).toMatchObject([
+      { corps: null, relation: 'enemy', number: null, men: 2500, rank: 0, atSea: true },
+      { corps: null, relation: 'other', number: null, men: 300, atSea: true },
+    ]);
+  });
+
+  test('a zone we see and that is empty has no card', () => {
+    expect(cardsAt(sea(), 'bay')).toEqual([]);
+  });
+
+  test('a zone out of sight has one "?" whether or not somebody is there', () => {
+    const g = sea();
+    expect(cardsAt(g, 'gulf')).toEqual([unknown(g, 'gulf')]);
+    g.corps('enemy', 'gulf', 2000);
+    g.corps('third', 'gulf', 700);
+    expect(cardsAt(g, 'gulf')).toEqual([unknown(g, 'gulf')]);
+  });
+
+  test('a corps of an ally out of our sight is shown beside the "?"', () => {
+    const g = sea();
+    const ally = g.corps('ally', 'deep', 1000);
+    g.corps('enemy', 'deep', 1000);
+    expect(cardsAt(g, 'deep')).toMatchObject([{ corps: ally.id, atSea: true }, unknown(g, 'deep')]);
+  });
 });

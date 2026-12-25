@@ -9,7 +9,7 @@ import { random } from './random.ts';
 import { hasMaxCorps, raiseCorps, reinforce, type RaiseProblem, type ReinforceKind, type ReinforceProblem } from './recruit.ts';
 import { ally, breakAlliance, opinionOf, startEffort, type EffortProblem } from './relations.ts';
 import type { World } from './rules.ts';
-import { addCorps, holderOf, homecoming, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
+import { addCorps, holderOf, homecoming, isSea, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
 import { judge } from './turn.ts';
 import { buildAll, cancelWork, construct, type WorkProblem } from './works.ts';
 
@@ -39,7 +39,7 @@ export type Command =
 
 /** Why a command was refused, for the interface to put into words. */
 export type Problem =
-  | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
+  | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'atSea' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
   | RaiseProblem | ReinforceProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'alreadyAllied' | 'notAllied' | 'maxAllies'
   | EffortProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooCold' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept';
 
@@ -55,9 +55,10 @@ export function orderProblem(w: World, s: GameState, corps: Corps, order: Order)
     return fits ? null : 'badTarget';
   }
   if (order.type === 'bombard') return bombardProblem(w, s, corps, order.to);
-  if (s.owner[order.to] === undefined) return 'badTarget';
-  const ours = heldByFriend(s, corps.faction, order.to);
+  if (w.graph.ways[order.to] === undefined) return 'badTarget';
+  const [ours, isZone] = [heldByFriend(s, corps.faction, order.to), isSea(s, order.to)];
   if (order.type === 'attack') {
+    if (isZone) return 'badTarget';
     if (corps.engines > 0) return 'hasEngines';
     if (!canCapture(w, corps)) return 'tooFewToAttack';
     if (ours) return 'friendly';
@@ -65,7 +66,7 @@ export function orderProblem(w: World, s: GameState, corps: Corps, order: Order)
   }
   if (order.type === 'move') {
     if (order.to === corps.at) return 'badTarget';
-    if (!ours) return 'notFriendly';
+    if (!ours && !isZone) return 'notFriendly';
   }
   return routeOf(w, s, corps, order.to) ? null : 'noRoute';
 }
@@ -123,6 +124,7 @@ function setTax(w: World, s: GameState, level: TaxLevel): Result {
 
 /** The men go back to the people of the provinces they came from, whoever holds those now. Engines are lost. */
 function disband(s: GameState, corps: Corps): Result {
+  if (isSea(s, corps.at)) return 'atSea';
   releaseMergers(s, corps);
   for (const [province, men] of homecoming(corps)) s.people[province] = (s.people[province] ?? 0) + men;
   rememberPeak(s);

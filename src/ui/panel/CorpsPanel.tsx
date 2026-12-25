@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import type { Game } from '../../core/game.ts';
-import { menOf, type Corps } from '../../core/state.ts';
+import { isSea, menOf, type Corps } from '../../core/state.ts';
 import { oddsOf } from '../../core/targets.ts';
 import { Icon } from '../art.tsx';
-import { experienceWords, kindName, numberWords, oddsWords, orderWords, provinceName, strainWords, TEXT, unitName } from '../words.ts';
+import { experienceWords, kindName, numberWords, oddsWords, orderWords, placeName, seaWageWords, strainWords, TEXT, unitName } from '../words.ts';
 import { ORDER_ICONS } from './OrderBar.tsx';
 import { CorpsBanner, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
 
@@ -18,22 +18,24 @@ export function CorpsPanel({ game, corps, onClose, children }: Props) {
   const hasRanks = bundle.balance.ranks.length > 0;
   const [back, upTo] = [world.rules.recruit.recovery(world, state, corps), world.rules.recruit.recoversTo(world, corps)];
   const target = corps.order?.type === 'attack' ? corps.order.to : null;
-  const at = provinceName(bundle, corps.at);
+  const at = placeName(bundle, corps.at);
+  const isAtSea = isSea(state, corps.at);
+  const [place, foreignPlace] = isAtSea ? [TEXT.corps.zone, TEXT.corps.foreignZone] : [TEXT.corps.place, TEXT.corps.foreignPlace];
   const working = world.rules.combat.workingEngines(world, corps);
 
   return (
     <Panel place="details" name={TEXT.corps.name} about={corps.id}>
       <Head
         title={TEXT.corps.number(corps.number)} banner={<CorpsBanner game={game} corps={corps} />} onClose={onClose}
-        note={corps.faction === state.player ? TEXT.corps.place(at) : TEXT.corps.foreignPlace(state.factions[corps.faction]?.name ?? '?', at)}
+        note={corps.faction === state.player ? place(at) : foreignPlace(state.factions[corps.faction]?.name ?? '?', at)}
       />
       <div className="body">
         <Tiles
           tiles={[
             { name: TEXT.corps.men, value: numberWords(menOf(corps)) },
             ...(hasRanks ? [{ name: TEXT.corps.rank, value: experience.short, title: experience.rank }] : []),
-            { name: TEXT.corps.speed, value: TEXT.corps.perTurn(world.rules.movement.speed(world, corps)) },
-            ...(corps.faction === state.player ? [{ name: TEXT.corps.wage, value: numberWords(world.rules.economy.wage(world, state, corps)) }] : []),
+            { name: TEXT.corps.speed, value: isAtSea ? TEXT.corps.zonePerTurn : TEXT.corps.perTurn(world.rules.movement.speed(world, corps)) },
+            ...(corps.faction === state.player ? [{ name: TEXT.corps.wage, value: numberWords(world.rules.economy.wage(world, state, corps)), ...(isAtSea ? { title: seaWageWords(bundle) } : {}) }] : []),
             ...(corps.engines > 0 ? [{ name: kindName(bundle, 'siege'), value: `${working}/${corps.engines}`, title: TEXT.corps.working(working, corps.engines) }] : []),
           ]}
         />
@@ -48,6 +50,7 @@ export function CorpsPanel({ game, corps, onClose, children }: Props) {
           </ul>
           {hasRanks && <p className="muted" title={TEXT.corps.winsNote}>{TEXT.corps.wins} <span>{experience.wins}</span></p>}
           {corps.lost > 0 && menOf(corps) < upTo && <p className="muted">{back > 0 ? TEXT.corps.recovering(numberWords(back), numberWords(upTo)) : TEXT.corps.notRecovering}</p>}
+          {isAtSea && corps.faction === state.player && <p className="muted">{seaWageWords(bundle)}</p>}
           {strain && <p className="problem">{strainWords(strain)}</p>}
         </div>
         <div className="order">

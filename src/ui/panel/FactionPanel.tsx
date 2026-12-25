@@ -7,7 +7,7 @@ import { standingOf } from '../../core/standing.ts';
 import type { Effort } from '../../core/state.ts';
 import { Banner } from '../art.tsx';
 import type { IconName } from '../icons.ts';
-import { ALLIANCE_REASON_WORDS, breakQuestion, opinionWords, percentWords, PROBLEM_WORDS, provinceName, standingWords, TEXT, turnsLeftWords } from '../words.ts';
+import { ALLIANCE_REASON_WORDS, breakQuestion, opinionWords, percentWords, PROBLEM_WORDS, placeName, standingWords, TEXT, turnsLeftWords } from '../words.ts';
 import { Bar } from './Bar.tsx';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 
@@ -61,7 +61,7 @@ export function FactionPanel({ game, faction: index, isLeaving, isLocked, onComm
 
   return (
     <Panel place="details" name={LABEL.name} about={index}>
-      <Head title={faction.name} note={LABEL.seat(provinceName(bundle, faction.capital))} flag={<FlagOf game={game} faction={index} />} banner={<Banner color={faction.color} land={land} />} onClose={onClose} />
+      <Head title={faction.name} note={LABEL.seat(placeName(bundle, faction.capital))} flag={<FlagOf game={game} faction={index} />} banner={<Banner color={faction.color} land={land} />} onClose={onClose} />
       <div className="body">
         <Tiles
           tiles={[

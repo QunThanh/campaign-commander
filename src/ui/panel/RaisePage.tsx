@@ -5,7 +5,7 @@ import { booksOf } from '../../core/economy.ts';
 import { booksAfterRaise, payable, raiseProblem } from '../../core/recruit.ts';
 import type { CorpsKind } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
-import { kindName, numberWords, provinceName, raiseRefusal, TEXT, unitsWords, upkeepWords } from '../words.ts';
+import { kindName, numberWords, placeName, raiseRefusal, TEXT, unitsWords, upkeepWords } from '../words.ts';
 import { Face, Head, Panel, sideOf } from './parts.tsx';
 
 interface Props { game: Game; province: number; isLocked: boolean; onCommand: (command: Command) => void; onBack: () => void; onClose: () => void }
@@ -46,7 +46,7 @@ export function RaisePage({ game, province, isLocked, onCommand, onBack, onClose
 
   return (
     <Panel place="details" name={TEXT.province.raise} about={province}>
-      <Head title={TEXT.province.raise} note={TEXT.province.raiseHint(provinceName(bundle, province), numberWords(most))} onBack={onBack} onClose={onClose} />
+      <Head title={TEXT.province.raise} note={TEXT.province.raiseHint(placeName(bundle, province), numberWords(most))} onBack={onBack} onClose={onClose} />
       <div className="body">
         <div className="men" style={{ '--part': `${Math.min(100, (men / Math.max(1, most)) * 100)}%` } as CSSProperties}>
           <input type="range" min={1} max={Math.max(1, most)} value={Math.min(men, most)} aria-label={TEXT.province.menSlider} disabled={isOff} onChange={(event) => onMen(event.target.value)} />

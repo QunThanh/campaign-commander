@@ -1,9 +1,9 @@
 import { allied, hostile, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
-import { attackable } from './march.ts';
+import { attackable, canCapture, heldByFriend } from './march.ts';
 import { random } from './random.ts';
 import { changeOpinion, judgeWar, pairOf, stopEfforts } from './relations.ts';
 import type { World } from './rules.ts';
-import { addCorps, changeHands, holderOf, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
+import { addCorps, changeHands, holderOf, isSea, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
 
 export interface Demand { provinces: number[]; men: number; money: number }
 export type DemandProblem = 'progress' | 'points' | 'notAdjacent' | 'notTheirs' | 'men' | 'money' | 'badMoney';
@@ -17,16 +17,30 @@ const totalMen = (corps: Corps[]): number => corps.reduce((sum, one) => sum + me
 
 // ---------- Putting the board in order ----------
 
-/** The closest province a corps can live in and walk to: its own country's, else an ally's. */
+/** The closest province a corps can live in and get to: its own country's, else an ally's. */
 function homeFor(w: World, s: GameState, corps: Corps): number | undefined {
-  const steps = new Map([[corps.at, 0]]);
-  for (const [at, step] of steps) for (const next of w.graph.neighbours[at] ?? []) if (!steps.has(next)) steps.set(next, step + 1);
-  const closest = (fits: (holder: number) => boolean) => {
-    const distance = (province: number) => steps.get(province) ?? Infinity;
-    const places = s.owner.flatMap((_, province) => (steps.has(province) && holderOf(s, province) > 0 && fits(holderOf(s, province) - 1) ? [province] : []));
-    return places.sort((a, b) => distance(a) - distance(b) || w.graph.km(corps.at, a) - w.graph.km(corps.at, b) || a - b)[0];
+  const search = (ways: readonly (readonly number[])[]): number | undefined => {
+    const steps = new Map([[corps.at, 0]]);
+    for (const [at, step] of steps) for (const next of ways[at] ?? []) if (!steps.has(next)) steps.set(next, step + 1);
+    const closest = (fits: (holder: number) => boolean) => {
+      const distance = (province: number) => steps.get(province) ?? Infinity;
+      const places = s.owner.flatMap((_, province) => (steps.has(province) && holderOf(s, province) > 0 && fits(holderOf(s, province) - 1) ? [province] : []));
+      return places.sort((a, b) => distance(a) - distance(b) || w.graph.km(corps.at, a) - w.graph.km(corps.at, b) || a - b)[0];
+    };
+    return closest((holder) => holder === corps.faction) ?? closest((holder) => allied(s, holder, corps.faction));
   };
-  return closest((holder) => holder === corps.faction) ?? closest((holder) => allied(s, holder, corps.faction));
+  // Whoever cannot walk is taken over the sea.
+  return search(w.graph.neighbours) ?? search(w.graph.ways);
+}
+
+/** Whether a corps at sea has a coast to go to: of its own side, or one it may conquer. */
+function hasLandfall(w: World, s: GameState, corps: Corps): boolean {
+  const zones = new Set([corps.at]);
+  for (const zone of zones) for (const next of w.graph.ways[zone] ?? []) {
+    if (isSea(s, next)) zones.add(next);
+    if (!isSea(s, next) && (heldByFriend(s, corps.faction, next) || (canCapture(w, corps) && attackable(s, corps.faction, next)))) return true;
+  }
+  return false;
 }
 
 /** Takes a corps out of whatever it is doing and off land it may not stand on. Returns false when it has nowhere to go and stays. */
@@ -40,7 +54,8 @@ export function sendHome(w: World, s: GameState, corps: Corps): boolean {
 
 /**
  * After any change of owners or relations: occupations without a war end, corps leave land they may no
- * longer stand on, and fights against people who are no longer enemies stop. A corps with nowhere to go stays.
+ * longer stand on or a sea without any coast for them, and fights against people who are no longer enemies stop.
+ * A corps with nowhere to go stays.
  */
 export function settle(w: World, s: GameState): void {
   s.occupier.forEach((holder, province) => {
@@ -49,7 +64,8 @@ export function settle(w: World, s: GameState): void {
     if (owner === 0 || !hostile(s, holder - 1, owner - 1)) changeHands(s, province, { occupier: 0 });
   });
   for (const corps of s.corps) {
-    if (!w.rules.movement.canPass(s, corps.faction, corps.at)) sendHome(w, s, corps);
+    const mayStay = isSea(s, corps.at) ? hasLandfall(w, s, corps) : w.rules.movement.canPass(s, corps.faction, corps.at);
+    if (!mayStay) sendHome(w, s, corps);
     if (!corps.engaged || (corps.order?.type === 'attack' && attackable(s, corps.faction, corps.order.to))) continue;
     corps.order = null;
     corps.engaged = false;
@@ -119,10 +135,11 @@ export function priceOf(w: World, _s: GameState, war: War, winner: number, deman
   return demand.provinces.reduce((sum, province) => sum + landPrice(w, war, loser, province), 0) + demand.men / menPerPoint(w) + demand.money / moneyPerPoint(w);
 }
 
-/** The provinces of a demand that touch the winner's land, directly or through other demanded ones. */
+/** The provinces of a demand that touch the winner's land, directly or through other demanded ones. A coast it occupies is as good as its own. */
 export function connectedOf(w: World, s: GameState, winner: number, provinces: number[]): number[] {
   const wanted = new Set(provinces);
-  const reached = new Set(provincesOf(s, winner));
+  const landings = provinces.filter((province) => s.occupier[province] === winner + 1 && (w.graph.coasts[province] ?? []).length > 0);
+  const reached = new Set([...provincesOf(s, winner), ...landings]);
   for (const at of reached) for (const next of w.graph.neighbours[at] ?? []) if (wanted.has(next)) reached.add(next);
   return provinces.filter((province) => reached.has(province));
 }

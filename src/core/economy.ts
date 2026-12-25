@@ -33,7 +33,7 @@ export function assimilationCosts(w: World, s: GameState): number[] {
 }
 
 export function booksOf(w: World, s: GameState, faction: number): Books {
-  const income = w.rules.economy.incomes(w, s)[faction] ?? { tax: 0, buildings: 0, trade: 0 };
+  const income = w.rules.economy.incomes(w, s)[faction] ?? { tax: 0, buildings: 0, ports: 0, trade: 0 };
   const [money, wages] = [s.factions[faction]?.money ?? 0, wagesOf(w, s)[faction] ?? 0];
   const cost = assimilationCosts(w, s)[faction] ?? 0;
   const left = money + totalOf(income) - wages;
@@ -59,9 +59,10 @@ export function taxWait(w: World, s: GameState, faction: number, level: TaxLevel
 /** What one more building in a province would bring every turn, in money and people. */
 export function gainOf(w: World, s: GameState, province: number, building: string): { money: number; people: number } {
   const { provinceIncome, growth } = w.rules.economy;
+  const earned = (state: GameState) => { const { buildings, ports } = provinceIncome(w, state, province); return buildings + ports; };
   const after = { ...s, buildings: s.buildings.map((list, i) => (i === province ? [...list, building] : list)) };
   return {
-    money: provinceIncome(w, after, province).buildings - provinceIncome(w, s, province).buildings,
+    money: earned(after) - earned(s),
     people: growth(w, after, province) - growth(w, s, province),
   };
 }

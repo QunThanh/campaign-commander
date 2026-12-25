@@ -30,7 +30,7 @@
   "buildings": {
     "binh-kieu": ["thanh","tuong","trai","cho"],
     "hoa-lu": ["thanh","tuong","hao","trai","ren"],
-    "bo-hai-khau": ["thanh","tuong","trai","cho"],
+    "bo-hai-khau": ["thanh","tuong","trai","cho","cang"],
     "van-don": ["thanh","tuong","trai","cho"],
     "do-dong": ["thanh","tuong","trai","cho","hao"],
     "tay-phu-liet": ["thanh","tuong","trai","cho"],

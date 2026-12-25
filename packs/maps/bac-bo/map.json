@@ -185,6 +185,47 @@
     {"a":"moc-chau","b":"quan-son","border":[[491,648],[494,643],[494,639],[499,635],[499,628],[501,626],[510,626],[513,622],[516,621]]},
     {"a":"quan-son","b":"quy-chau","border":[[528,748],[536,748],[542,751],[562,751],[565,746],[569,746],[582,754],[587,754],[591,749],[602,749],[603,747],[608,747],[618,753],[624,753],[628,747],[630,747]]}
   ],
+  "seas": [
+    {"id":"dong-bac-vinh","name":"Đông bắc vịnh","px":1001,"x":1156,"y":512},
+    {"id":"bac-vinh","name":"Bắc vịnh","px":1002,"x":984,"y":624},
+    {"id":"tay-bac-vinh","name":"Tây bắc vịnh","px":1003,"x":864,"y":748},
+    {"id":"tay-vinh","name":"Tây vịnh","px":1004,"x":788,"y":916},
+    {"id":"tay-nam-vinh","name":"Tây nam vịnh","px":1005,"x":908,"y":1076},
+    {"id":"giua-vinh","name":"Giữa vịnh","px":1006,"x":1000,"y":904},
+    {"id":"dong-vinh","name":"Đông vịnh","px":1007,"x":1116,"y":732},
+    {"id":"dong-nam-vinh","name":"Đông nam vịnh","px":1008,"x":1116,"y":1040}
+  ],
+  "seaLinks": [
+    {"a":"to-mau","b":"dong-bac-vinh","border":[]},
+    {"a":"van-don","b":"dong-bac-vinh","border":[]},
+    {"a":"van-don","b":"bac-vinh","border":[]},
+    {"a":"hai-dong","b":"bac-vinh","border":[]},
+    {"a":"an-bien","b":"bac-vinh","border":[]},
+    {"a":"bo-hai-khau","b":"bac-vinh","border":[]},
+    {"a":"bo-hai-khau","b":"tay-bac-vinh","border":[]},
+    {"a":"hai-thanh","b":"tay-bac-vinh","border":[]},
+    {"a":"dai-hoang","b":"tay-bac-vinh","border":[]},
+    {"a":"cuu-chan","b":"tay-vinh","border":[]},
+    {"a":"nong-cong","b":"tay-vinh","border":[]},
+    {"a":"dien-chau","b":"tay-vinh","border":[]},
+    {"a":"hoan-chau","b":"tay-vinh","border":[]},
+    {"a":"phuc-loc","b":"tay-vinh","border":[]},
+    {"a":"phuc-loc","b":"tay-nam-vinh","border":[]},
+    {"a":"dong-bac-vinh","b":"bac-vinh","border":[[1007.3,492.6],[1115,605]]},
+    {"a":"dong-bac-vinh","b":"dong-vinh","border":[[1115,605],[1230,605]]},
+    {"a":"bac-vinh","b":"dong-vinh","border":[[1115,605],[1000,715]]},
+    {"a":"bac-vinh","b":"tay-bac-vinh","border":[[1000,715],[848,658]]},
+    {"a":"tay-bac-vinh","b":"dong-vinh","border":[[1000,715],[1020,800]]},
+    {"a":"tay-bac-vinh","b":"giua-vinh","border":[[1020,800],[885,845]]},
+    {"a":"tay-bac-vinh","b":"tay-vinh","border":[[885,845],[732.5,769.2]]},
+    {"a":"tay-vinh","b":"giua-vinh","border":[[885,845],[885,985]]},
+    {"a":"tay-vinh","b":"tay-nam-vinh","border":[[885,985],[765,1060.1]]},
+    {"a":"giua-vinh","b":"dong-vinh","border":[[1020,800],[1130,850]]},
+    {"a":"giua-vinh","b":"dong-nam-vinh","border":[[1130,850],[1045,1020]]},
+    {"a":"tay-nam-vinh","b":"giua-vinh","border":[[1045,1020],[885,985]]},
+    {"a":"dong-vinh","b":"dong-nam-vinh","border":[[1130,850],[1190,850]]},
+    {"a":"tay-nam-vinh","b":"dong-nam-vinh","border":[[1045,1020],[1000,1170]]}
+  ],
   "regions": [
     {"id":"dai-ly","code":2,"name":"Đại Lý","x":205.8,"y":170},
     {"id":"nam-han","code":3,"name":"Nam Hán","x":1047.7,"y":180},
@@ -192,7 +233,8 @@
   ],
   "tiles": [
     {"layer":"base","file":"base-0.u16.gz","x":-500,"y":-150,"w":2150,"h":3300,"cols":4300,"rows":6600},
-    {"layer":"provinces","file":"provinces-0.u16.gz","x":290,"y":52,"w":840,"h":1086,"cols":3360,"rows":4344}
+    {"layer":"provinces","file":"provinces-0.u16.gz","x":290,"y":52,"w":840,"h":1086,"cols":3360,"rows":4344},
+    {"layer":"seas","file":"seas-0.u16.gz","x":640,"y":400,"w":640,"h":780,"cols":1280,"rows":1560}
   ],
   "rivers": [
     {"name":"Tonle Sap","width":1.5,"lines":[[[315.7,2075.1],[327.2,2078.4],[403.3,2160.4],[416.3,2178.1]],[[416.3,2178.1],[411.7,2177.4],[404.8,2179.2],[398.9,2179.8]],[[416.3,2178.1],[419.2,2181.8],[449.9,2209.7],[455.4,2214],[460.6,2215.4],[468.4,2216.1],[470,2217.6],[471,2222.1],[474,2226.3],[478.9,2230.3],[484.4,2233.5],[487.5,2236.5],[488.8,2243.7]],[[416.4,2178.2],[416.3,2178.1]]]},

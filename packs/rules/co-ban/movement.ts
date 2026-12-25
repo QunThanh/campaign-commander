@@ -1,6 +1,7 @@
 import { friendly, hostile } from '../../../src/core/diplomacy.ts';
+import { hasPort, heldByFriend } from '../../../src/core/march.ts';
 import type { Rules } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, menOf } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, isSea, menOf } from '../../../src/core/state.ts';
 
 // Reasons to prefer one of several routes with the same number of provinces, in provinces.
 const PER_KM = 1e-4;
@@ -18,8 +19,15 @@ const movement: Rules['movement'] = {
     return corps.units.map((unit) => paceOf(unit.class)).filter(keepsUp).reduce((best, pace) => Math.max(best, pace), 1);
   },
   canPass(s, faction, province) {
+    // The sea is open to everybody.
+    if (isSea(s, province)) return true;
     const holder = holderOf(s, province);
     return holder > 0 && (friendly(s, faction, holder - 1) || hostile(s, faction, holder - 1));
+  },
+  canStep(w, s, faction, from, to, isLast) {
+    // Whoever lands on foreign land has to fight for it first.
+    if (isSea(s, from)) return isSea(s, to) || isLast || heldByFriend(s, faction, to);
+    return !isSea(s, to) || (hasPort(w, s, from) && heldByFriend(s, faction, from));
   },
   stepCost(w, s, corps, from, to) {
     const holder = holderOf(s, to);

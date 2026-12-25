@@ -10,19 +10,19 @@ void main() {
   gl_Position = vec4(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0, 0.0, 1.0);
 }`;
 
-/** First pass: writes the code under every pixel, base layer in red and provinces in green. */
+/** First pass: writes the code under every pixel, base layer in red, provinces and sea zones in green. */
 export const CODES_FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp usampler2D;
 uniform usampler2D uCodes;
-uniform bool uProvinces;
+uniform bool uPlaces;
 in vec2 vCell;
 out uvec4 outCodes;
 void main() {
   ivec2 size = textureSize(uCodes, 0);
   uint code = texelFetch(uCodes, clamp(ivec2(vCell * vec2(size)), ivec2(0), size - 1), 0).r;
-  if (uProvinces && code == 0u) discard;
+  if (uPlaces && code == 0u) discard;
   outCodes = uvec4(code, code, 0u, 0u);
 }`;
 
@@ -34,7 +34,7 @@ void main() {
 /**
  * Second pass: colours and borders. Borders are found by comparing neighbouring pixels of the first
  * pass, so it does not matter which tile a pixel came from.
- * Base codes: 0 sea, 1 land, 2 and up are neighbouring regions. Province codes: 0 none.
+ * Base codes: 0 sea, 1 land, 2 and up are neighbouring regions. Province codes: 0 none; those of sea zones carry flag 8.
  */
 export const MAP_FRAGMENT = `#version 300 es
 precision highp float;
@@ -113,7 +113,18 @@ vec3 provinceColor(uint code) {
   return mix(mix(color, uGlow, strength(rim)), uInk, strength(faction));
 }
 
+// A zone looks like any other sea, except while it is a target or selected.
+vec3 zoneColor(uint base, uint flags) {
+  vec3 color = baseColor(base);
+  if (base != 0u) return color;
+  if ((flags & 1u) != 0u) color = mix(color, uAttack, 0.35);
+  if ((flags & 2u) != 0u) color = mix(color, uMove, 0.35);
+  return (flags & 16u) != 0u ? mix(color, uGlow, 0.25) : color;
+}
+
 void main() {
   uvec2 codes = codesAt(vec2(0.0));
-  outColor = vec4(codes.g == 0u ? baseColor(codes.r) : provinceColor(codes.g), 1.0);
+  uint flags = stateOf(codes.g).b;
+  bool isLand = codes.g != 0u && (flags & 8u) == 0u;
+  outColor = vec4(isLand ? provinceColor(codes.g) : zoneColor(codes.r, flags), 1.0);
 }`;

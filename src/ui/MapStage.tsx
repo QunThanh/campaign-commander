@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
 import type { Box, Point } from '../core/packs/types.ts';
+import { placeAt } from '../core/places.ts';
 import { fit, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type View } from '../core/view.ts';
 import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
 import { MapLayer, type Marks } from '../render/mapLayer.ts';
@@ -110,12 +111,12 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     requestPaint();
   }, [requestPaint]);
 
-  /** Puts a province in the middle of what the panels leave free. */
+  /** Puts a province or sea zone in the middle of what the panels leave free. */
   const centreOn = useCallback((index: number) => {
-    const province = bundle.map.provinces[index];
+    const place = placeAt(bundle.map, index);
     const view = viewRef.current;
-    if (!province || view.w === 0) return;
-    const [x, y] = [province.x - (view.w + COVERED) / view.k / 2, province.y - view.h / view.k / 2];
+    if (!place || view.w === 0) return;
+    const [x, y] = [place.x - (view.w + COVERED) / view.k / 2, place.y - view.h / view.k / 2];
     moveTo(panBy({ ...view, x, y }, 0, 0, limits));
   }, [bundle, limits, moveTo]);
   useImperativeHandle(ref, () => ({ centreOn }), [centreOn]);
@@ -150,9 +151,9 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     const view = viewRef.current;
     if (lodOf(view.k, bundle.map.zoom) !== 'far') return corpsInBox(cardsRef.current, area);
     return game.state.corps.flatMap(({ id, faction, at }) => {
-      const province = bundle.map.provinces[at];
-      if (!province || faction !== game.state.player) return [];
-      const [sx, sy] = toScreen(view, province.x, province.y);
+      const place = placeAt(bundle.map, at);
+      if (!place || faction !== game.state.player) return [];
+      const [sx, sy] = toScreen(view, place.x, place.y);
       return sx >= area[0] && sy >= area[1] && sx <= area[2] && sy <= area[3] ? [id] : [];
     });
   }, [bundle, game]);
@@ -356,7 +357,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
         <nav>
           <Tool icon="minus" name={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)} />
           <Tool icon="plus" name={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)} />
-          <Tool icon="magnifying-glass" name={TEXT.map.province} isOff={selected === null} onClick={onShowProvince} />
+          <Tool icon="magnifying-glass" name={TEXT.map.province} isOff={!bundle.map.provinces[selected ?? -1]} onClick={onShowProvince} />
           <Tool icon="position-marker" name={TEXT.map.home} onClick={() => moveTo(fit(viewRef.current, bundle.map.home, limits))} />
           <Tool icon="world" name={TEXT.map.whole} onClick={() => moveTo(fit(viewRef.current, wholeMap, limits))} />
         </nav>

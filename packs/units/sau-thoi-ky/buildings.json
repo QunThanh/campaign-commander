@@ -11,7 +11,8 @@
     {"id":"thap","name":"Tháp canh","note":"+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh","showAt":"near"},
     {"id":"bay","name":"Sân bay","note":"Đóng phi đội, từ thời thuốc súng","showAt":"near"},
     {"id":"phao","name":"Pháo phòng không","note":"Bắn máy bay, khí cầu địch vào tỉnh","showAt":"near"},
-    {"id":"y","name":"Quân y","note":"Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%; dân tăng thêm 0,1% mỗi lượt","showAt":"near"}
+    {"id":"y","name":"Quân y","note":"Mỗi lượt hồi 40% số quân mất khi đánh nhau, thay vì 20%; dân tăng thêm 0,1% mỗi lượt","showAt":"near"},
+    {"id":"cang","name":"Cảng","note":"+100 tiền mỗi lượt, cho quân xuống biển","showAt":"near"}
   ],
   "retired": ["kho","ben"]
 }

@@ -22,9 +22,9 @@ const strength = (w: World, unit: Unit): number => unit.men * (1 - w.bundle.bala
 /** The difficulty makes every country of the computer stronger or weaker, allies too. The player's numbers never change. */
 const level = (w: World, s: GameState, faction: number): number => (faction === s.player ? 1 : w.bundle.balance.difficulty[s.difficulty].power);
 
-/** The province a corps attacks from: its own when next to the target, else the last one on its way. */
+/** The province or sea zone a corps attacks from: its own when next to the target, else the last one on its way. */
 function lastStop(w: World, s: GameState, corps: Corps, province: number): number {
-  if (corps.at === province || w.graph.neighbours[corps.at]?.includes(province)) return corps.at;
+  if (corps.at === province || w.graph.ways[corps.at]?.includes(province)) return corps.at;
   return routeOf(w, s, corps, province)?.at(-2) ?? corps.at;
 }
 

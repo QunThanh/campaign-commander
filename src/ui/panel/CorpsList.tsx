@@ -1,7 +1,7 @@
 import type { Game } from '../../core/game.ts';
 import { mostCorps } from '../../core/recruit.ts';
 import { menOf, type Corps } from '../../core/state.ts';
-import { numberWords, orderWords, provinceName, TEXT } from '../words.ts';
+import { numberWords, orderWords, placeName, TEXT } from '../words.ts';
 import { Face, Head, Panel, sideOf } from './parts.tsx';
 
 /** Own corps as lines to choose from. */
@@ -13,7 +13,7 @@ export function CorpsLines({ game, corps, onCorps }: { game: Game; corps: readon
         <li key={one.id}>
           <button type="button" onClick={() => onCorps(one.id)}>
             <Face className="soldiers" units={one.units} hasEngines={one.engines > 0} cloth={cloth} field={field} />
-            <span className="grow">{TEXT.corps.at(one.number, provinceName(game.bundle, one.at))}<small>{orderWords(game, one)}</small></span>
+            <span className="grow">{TEXT.corps.at(one.number, placeName(game.bundle, one.at))}<small>{orderWords(game, one)}</small></span>
             <b>{numberWords(menOf(one))}</b>
           </button>
         </li>

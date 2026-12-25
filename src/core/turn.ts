@@ -3,7 +3,7 @@ import { advanceAssimilation } from './assimilation.ts';
 import { ascending, assaults, clashes, destroy, dropOrder, loseForGood, type Turn } from './battle.ts';
 import { bombard, retreatEngines } from './bombard.ts';
 import { balanceBooks, growPeople } from './economy.ts';
-import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.ts';
+import { attackable, canCapture, enemyAt, heldByFriend, nextStop, routeOf } from './march.ts';
 import { eliminate, refuseCeasefire, settle } from './peace.ts';
 import { secede } from './rebels.ts';
 import { recoverCorps } from './recruit.ts';
@@ -11,7 +11,7 @@ import { advanceRelations, expireAlliances } from './relations.ts';
 import type { World } from './rules.ts';
 import { advanceStability, warnOfUnrest } from './stability.ts';
 import { advanceWorks } from './works.ts';
-import { addUnit, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
+import { addUnit, isSea, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 const FULL_WALL = 100;
 
@@ -29,16 +29,16 @@ function march(t: Turn, corps: Corps): void {
   const { order } = corps;
   if (order?.type !== 'attack' && order?.type !== 'move') return;
   const attacks = order.type === 'attack';
-  const sensible = attacks ? canCapture(w, corps) && attackable(s, corps.faction, order.to) : heldByFriend(s, corps.faction, order.to);
+  const sensible = attacks ? canCapture(w, corps) && attackable(s, corps.faction, order.to) : isSea(s, order.to) || heldByFriend(s, corps.faction, order.to);
   const path = sensible ? routeOf(w, s, corps, order.to) : null;
   if (!path) return cancelOrder(t, corps, order.to);
 
   const from = corps.at;
   const end = path.length - 1;
-  const speed = w.rules.movement.speed(w, corps);
+  const stop = nextStop(s, path, 0, w.rules.movement.speed(w, corps));
   corps.cameFrom = from;
   if (attacks && end === 0) arrived.add(corps.id);
-  for (let step = 1; step <= Math.min(speed, end); step++) {
+  for (let step = 1; step <= stop; step++) {
     if (attacks && step === end) {
       arrived.add(corps.id);
       break;

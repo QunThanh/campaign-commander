@@ -9,6 +9,7 @@ export const SELECTED_RING = '#ffd873';
 const GOLD = '#ffd34d';
 const TOP_RANK = 4; // three stars
 const TWO_TONES_FROM = 32; // frame size from which the ribbon has a lighter edge
+const PLANKS_FROM = 30; // frame size from which a ship shows its planks
 
 type Context = CanvasRenderingContext2D;
 interface Look { symbols: SymbolSet; style: SymbolStyle; dpr: number }
@@ -46,6 +47,62 @@ function ribbonPath({ x, w, cy }: CardBox, { bandH, notch }: CardLayout): Path2D
   trace(path, [[x, top], [right, top], [right - notch, cy], [right, bottom], [x, bottom], [x + notch, cy]]);
   path.closePath();
   return path;
+}
+
+/** Where the parts of the ship under a card at sea are. The bow is on the right. */
+interface Ship { stern: number; bow: number; deck: number; keel: number; s: number }
+const shipOf = ({ x, w, cy }: CardBox, { size: s, stern, bow }: CardLayout): Ship =>
+  ({ stern: x + stern + s * 0.04, bow: x + w - bow - s * 0.04, deck: cy + s * 0.4, keel: cy + s * 0.92, s });
+
+/** The edge of the ship from the stern to the bow, `down` lower than the rail. */
+function sheer(path: Path2D | Context, { stern, bow, deck, s }: Ship, down = 0): void {
+  path.moveTo(stern - s * 0.46, deck - s * 0.52 + down);
+  path.bezierCurveTo(stern - s * 0.3, deck - s * 0.12 + down, stern - s * 0.1, deck + down, stern + s * 0.22, deck + down);
+  path.lineTo(bow - s * 0.3, deck + down);
+  path.bezierCurveTo(bow + s * 0.12, deck + down, bow + s * 0.36, deck - s * 0.2 + down, bow + s * 0.6, deck - s * 0.72 + down);
+}
+
+function hullPath(ship: Ship): Path2D {
+  const { stern, bow, deck, keel, s } = ship;
+  const path = new Path2D();
+  sheer(path, ship);
+  // The stem runs back under the bow, the stern is steeper.
+  path.bezierCurveTo(bow + s * 0.6, deck - s * 0.1, bow + s * 0.3, keel - s * 0.02, bow - s * 0.22, keel);
+  path.lineTo(stern + s * 0.16, keel);
+  path.bezierCurveTo(stern - s * 0.24, keel, stern - s * 0.5, deck + s * 0.1, stern - s * 0.46, deck - s * 0.52);
+  path.closePath();
+  return path;
+}
+
+/** What stands on deck in place of the ribbon, without forked ends. */
+function platePath({ x, w, cy }: CardBox, { bandH, size: s, stern, bow }: CardLayout): Path2D {
+  const path = new Path2D();
+  path.roundRect(x + stern + s * 0.1, cy - bandH / 2, w - stern - bow - s * 0.2, bandH + s * 0.12, [s * 0.1, s * 0.1, 0, 0]);
+  return path;
+}
+
+/** Rail, planks and the strip at the water line, all inside the hull. */
+function drawPlanks(context: Context, ship: Ship, hull: Path2D, { frame, trim }: CardColors): void {
+  const { stern, bow, keel, s } = ship;
+  context.save();
+  context.clip(hull);
+  context.fillStyle = frame;
+  context.globalAlpha = 0.55;
+  context.fillRect(stern - s, keel - s * 0.13, bow - stern + s * 2, s * 0.2);
+  context.globalAlpha = 1;
+  context.strokeStyle = trim;
+  context.lineWidth = Math.max(2, s * 0.15);
+  context.beginPath();
+  sheer(context, ship);
+  context.stroke();
+  if (s > PLANKS_FROM) {
+    context.globalAlpha = 0.45;
+    context.lineWidth = Math.max(0.8, s * 0.028);
+    context.beginPath();
+    sheer(context, ship, s * 0.235);
+    context.stroke();
+  }
+  context.restore();
 }
 
 /** The tab above the frame that carries the name. */
@@ -151,15 +208,16 @@ function drawFrame(context: Context, box: CardBox, path: Path2D, layout: CardLay
   context.restore();
 }
 
-/** Draws a corps as one piece: the arm in the frame of its side, its name on top, its rank on the left, its size and men on the right. */
+/** Draws a corps as one piece: the arm in the frame of its side, its name on top, its rank on the left, its size and men on the right. At sea all of it stands on a ship. */
 export function drawCard(context: Context, box: CardBox, isSelected: boolean, { symbols, style, dpr }: Look): void {
   const { x, y, w, cx, cy, item } = box;
   const layout = cardLayout(box);
   const { size, line, frameW } = layout;
   const colors = cardColors(style, item.relation);
   const frame = framePath(item.relation, cx, cy, layout);
-  const ribbon = ribbonPath(box, layout);
-  const plates = layout.tabW > 0 ? [ribbon, tabPath(box, layout)] : [ribbon];
+  const ship = shipOf(box, layout);
+  const hull = item.atSea ? hullPath(ship) : null;
+  const plates = [...(hull ? [platePath(box, layout), hull] : [ribbonPath(box, layout)]), ...(layout.tabW > 0 ? [tabPath(box, layout)] : [])];
   context.save();
   context.textAlign = 'center';
   context.textBaseline = 'middle';
@@ -174,7 +232,8 @@ export function drawCard(context: Context, box: CardBox, isSelected: boolean, { 
   }
   context.fillStyle = colors.band;
   for (const path of plates) context.fill(path);
-  if (size > TWO_TONES_FROM) {
+  if (hull) drawPlanks(context, ship, hull, colors);
+  if (!hull && size > TWO_TONES_FROM) {
     context.fillStyle = colors.trim;
     context.globalAlpha = 0.28;
     context.fillRect(x + line, cy - layout.bandH / 2, w - line * 2, size * 0.07);

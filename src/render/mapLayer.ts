@@ -6,11 +6,11 @@ import { CODES_FRAGMENT, MAP_FRAGMENT, SCREEN_VERTEX, TILE_VERTEX } from './shad
 
 const STATE_SIZE = 256; // 256 x 256 covers every uint16 province number
 const COLOR_WIDTH = 256;
-const [ATTACK, MOVE, COUNTRY] = [1, 2, 4];
+const [ATTACK, MOVE, COUNTRY, SEA, CHOSEN] = [1, 2, 4, 8, 16]; // as in the shader
 const STRIPE_PERIOD = 10; // CSS pixels, as in the shader
 const BASE_CODES = 256;
 
-/** Provinces to point out: the selected one, those the next click may choose, those `chosen` so far, and all that belong to one `country`. */
+/** Provinces and sea zones to point out: the selected one, those the next click may choose, those `chosen` so far, and all that belong to one `country`. */
 export interface Marks { selected: number | null; targets: ReadonlySet<number>; tone: 'attack' | 'move'; chosen?: ReadonlySet<number> | undefined; country?: number | null }
 
 const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -164,7 +164,10 @@ export class MapLayer {
   private uploadState({ gl, state }: Resources, marks: Marks): void {
     const { revision, state: { owner, occupier }, bundle } = this.game;
     const { uploaded } = this;
-    if (uploaded?.revision === revision && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone && uploaded.marks.country === marks.country) return;
+    /** Provinces have a line around them when selected, zones another shade, which comes from here. */
+    const zoneOf = ({ selected }: Marks) => (selected !== null && selected >= owner.length ? selected : null);
+    const isSame = uploaded?.revision === revision && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone && uploaded.marks.country === marks.country;
+    if (isSame && zoneOf(uploaded.marks) === zoneOf(marks)) return;
     this.uploaded = { revision, marks };
     const target = marks.tone === 'attack' ? ATTACK : MOVE;
     const country = (marks.country ?? -1) + 1;
@@ -173,6 +176,10 @@ export class MapLayer {
       this.stateData[at] = owner[i] ?? 0;
       this.stateData[at + 1] = occupier[i] ?? 0;
       this.stateData[at + 2] = (marks.targets.has(i) ? target : 0) | (country > 0 && owner[i] === country ? COUNTRY : 0);
+    });
+    bundle.map.seas.forEach(({ px }, i) => {
+      const zone = owner.length + i;
+      this.stateData[px * 4 + 2] = SEA | (marks.targets.has(zone) ? target : 0) | (marks.selected === zone ? CHOSEN : 0);
     });
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, state);
@@ -194,10 +201,11 @@ export class MapLayer {
     gl.uniform3f(at('uView'), view.x, view.y, view.k);
     gl.uniform2f(at('uViewport'), view.w, view.h);
     gl.uniform1i(at('uCodes'), 0);
-    for (const layer of ['base', 'provinces'] as const) {
-      const isProvinces = layer === 'provinces';
-      gl.uniform1i(at('uProvinces'), isProvinces ? 1 : 0);
-      gl.colorMask(!isProvinces, isProvinces, false, false);
+    // Provinces last: at the coast they go before the zones.
+    for (const layer of ['base', 'seas', 'provinces'] as const) {
+      const isBase = layer === 'base';
+      gl.uniform1i(at('uPlaces'), isBase ? 0 : 1);
+      gl.colorMask(isBase, !isBase, false, false);
       for (const { raster: { tile }, texture } of tiles) {
         if (tile.layer !== layer) continue;
         gl.bindTexture(gl.TEXTURE_2D, texture);

@@ -1,6 +1,7 @@
 import { culturesOf } from './cultures.ts';
 import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
+import { placeAt } from './places.ts';
 import { pairKey, pairOf } from './relations.ts';
 import { menOf, type Assimilation, type Corps, type Effort, type Faction, type GameState, type Order, type Pact, type Stake, type Unit, type War, type Work } from './state.ts';
 
@@ -23,12 +24,14 @@ const packsOf = ({ campaign: { map, rules, units, symbols } }: Bundle) => ({ map
 /** Provinces and factions are written by id, so a game survives a new order of provinces in the map. */
 export function toSave(bundle: Bundle, s: GameState): string {
   const province = (index: number): string => bundle.map.provinces[index]?.id ?? '';
+  /** Where a corps may be: a province or a sea zone. */
+  const place = (index: number): string => placeAt(bundle.map, index)?.id ?? '';
   const faction = (index: number): string => s.factions[index]?.id ?? '';
   const power = (value: number | undefined): string | null => (value ? faction(value - 1) : null);
   const sides = (pair: [number, number]) => pair.map(faction);
   const pact = (one: Pact) => ({ sides: sides(one.sides), until: one.until });
   const stake = (one: Stake) => ({ ...one, capital: province(one.capital), land: Object.fromEntries(Object.entries(one.land).map(([index, points]) => [province(Number(index)), points])) });
-  const order = (one: Order | null) => (one && 'to' in one ? { ...one, to: province(one.to) } : one);
+  const order = (one: Order | null) => (one && 'to' in one ? { ...one, to: place(one.to) } : one);
 
   return JSON.stringify({
     format: FORMAT, campaign: bundle.manifest.id, packs: packsOf(bundle),
@@ -40,7 +43,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
       people: s.people[i] ?? 0, peak: s.peak[i] ?? 0, cultures: s.cultures[i] ?? {},
     }])),
     corps: s.corps.map((one) => ({
-      ...one, faction: faction(one.faction), at: province(one.at), cameFrom: one.cameFrom === null ? null : province(one.cameFrom), order: order(one.order),
+      ...one, faction: faction(one.faction), at: place(one.at), cameFrom: one.cameFrom === null ? null : place(one.cameFrom), order: order(one.order),
       homes: Object.fromEntries(Object.entries(one.homes).map(([index, weight]) => [province(Number(index)), weight])),
     })),
     nextCorpsId: s.nextCorpsId,
@@ -61,6 +64,8 @@ class Reader {
   /** For what the file and the packs disagree about, which is not the file's fault. */
   private readonly packs: Checker;
   private readonly provinces: Map<string, number>;
+  /** Provinces and sea zones. */
+  private readonly places: Map<string, number>;
   private readonly buildings: Set<string>;
   private readonly retired: Set<string>;
   private readonly classes: Set<string>;
@@ -81,6 +86,7 @@ class Reader {
     this.population = bundle.campaign.population;
     this.provinceCultures = bundle.campaign.provinceCultures;
     this.provinces = new Map(bundle.map.provinces.map(({ id }, i) => [id, i]));
+    this.places = new Map([...bundle.map.provinces, ...bundle.map.seas].map(({ id }, i) => [id, i]));
     this.cultures = new Set(bundle.campaign.cultures.map(({ id }) => id));
     this.buildings = new Set(bundle.units.buildings.map(({ id }) => id));
     this.retired = new Set(bundle.units.retired);
@@ -95,6 +101,7 @@ class Reader {
   }
 
   private readonly province = (value: unknown, path: string): number => this.indexIn(this.provinces, value, path, this.packs);
+  private readonly place = (value: unknown, path: string): number => this.indexIn(this.places, value, path, this.packs);
   private readonly faction = (value: unknown, path: string): number => this.indexIn(this.factions, value, path, this.check);
   private readonly count = (value: unknown, path: string): number => this.check.integer(value, path, 0, WHOLE);
   private readonly amount = (value: unknown, path: string): number => this.check.amount(value, path);
@@ -158,7 +165,10 @@ class Reader {
     const type = this.check.oneOf(json.type, `${path}.type`, ORDERS);
     if (type === 'defend') return { type };
     if (type === 'merge') return { type, into: this.count(json.into, `${path}.into`) };
-    return { type, to: this.province(json.to, `${path}.to`) };
+    const to = this.place(json.to, `${path}.to`);
+    // Only provinces can be fought for.
+    if (type !== 'move' && to >= this.provinces.size) this.check.error(`${path}.to`, 'not a province');
+    return { type, to };
   }
 
   private readonly unit = (value: unknown, path: string): Unit => {
@@ -202,7 +212,7 @@ class Reader {
     const full = json.full === undefined ? menOf({ units }) : this.count(json.full, `${path}.full`);
     return {
       id: this.count(json.id, `${path}.id`), faction, number: this.check.integer(json.number, `${path}.number`, 1, WHOLE),
-      at: this.province(json.at, `${path}.at`), cameFrom: json.cameFrom === null ? null : this.province(json.cameFrom, `${path}.cameFrom`),
+      at: this.place(json.at, `${path}.at`), cameFrom: json.cameFrom === null ? null : this.place(json.cameFrom, `${path}.cameFrom`),
       units, order, engaged, resting: this.flag(json.resting, `${path}.resting`), cutOffTurns: this.count(json.cutOffTurns, `${path}.cutOffTurns`),
       // Games saved before there was experience do not have it.
       wins: json.wins === undefined ? 0 : this.amount(json.wins, `${path}.wins`),

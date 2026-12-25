@@ -2,7 +2,7 @@ import { warBetween } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import { Banner } from '../art.tsx';
 import { toggleProvince, type Draft, type DraftView } from '../demand.ts';
-import { numberWords, PROBLEM_WORDS, provinceName, TEXT } from '../words.ts';
+import { numberWords, PROBLEM_WORDS, placeName, TEXT } from '../words.ts';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 
 interface Props {
@@ -47,7 +47,7 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
               <li key={province}>
                 <label>
                   <input type="checkbox" checked={isChosen} disabled={isLocked || (!isChosen && !view.addable.has(province))} onChange={() => onDraft(toggleProvince(world, state, draft, province))} />
-                  <span>{provinceName(bundle, province)}{state.occupier[province] === state.player + 1 && <small>{TEXT.peace.occupied}</small>}</span>
+                  <span>{placeName(bundle, province)}{state.occupier[province] === state.player + 1 && <small>{TEXT.peace.occupied}</small>}</span>
                   <strong>{points(world.rules.peace.landPrice(world, war, draft.from, province))}</strong>
                 </label>
               </li>

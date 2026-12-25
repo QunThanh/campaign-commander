@@ -21,6 +21,17 @@ const twoCultures = (campaign: any, inA: unknown): void => {
   campaign.provinceCultures = { a: inA, b: 'xuoi', c: 'nui', d: 'xuoi' };
 };
 
+/** The tiny map with the sea to its right cut into two zones. */
+const withSea = (files: Files, change: (map: any) => void = () => {}): Files => {
+  const changed = editJson(files, MAP, (m) => {
+    m.seas = [{ id: 'vung', name: 'Vũng', px: 101, x: 22, y: 5 }, { id: 'khoi', name: 'Khơi', px: 102, x: 22, y: 15 }];
+    m.seaLinks = [{ a: 'b', b: 'vung', border: [] }, { a: 'vung', b: 'khoi', border: [[20, 10], [25, 10]] }];
+    m.tiles.push({ layer: 'seas', file: 'seas-0.u16.gz', x: 20, y: 0, w: 5, h: 20, cols: 5, rows: 20 });
+    change(m);
+  });
+  return { ...changed, 'maps/ti-hon/seas-0.u16.gz': raster(5, 20, (_, r) => (r < 10 ? 101 : 102)) };
+};
+
 test('loads a complete campaign without issues', async () => {
   const { bundle, issues } = await load(tinyPacks());
   expect(issues).toEqual([]);
@@ -120,6 +131,8 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['a building that takes no time', 'balance.json', 'construction.trai.turns', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.turns = 0))],
   ['a building that takes half a turn more', 'balance.json', 'construction.trai.turns', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.turns = 1.5))],
   ['a building without a time', 'balance.json', 'construction.trai.turns', (f) => editJson(f, BALANCE, (b) => delete b.construction.trai.turns)],
+  ['a building that earns less than nothing', 'balance.json', 'construction.trai.money', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.money = -1))],
+  ['a coast that is neither yes nor no', 'balance.json', 'construction.trai.coast', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.coast = 'yes'))],
   ['no growth for a kind of land', 'balance.json', 'economy.growth.hills', (f) => editJson(f, BALANCE, (b) => delete b.economy.growth.hills)],
   ['a level of taxes that is missing', 'balance.json', 'taxLevels.high', (f) => editJson(f, BALANCE, (b) => delete b.taxLevels.high)],
   ['a level of taxes that takes less than nothing', 'balance.json', 'taxLevels.low.rate', (f) => editJson(f, BALANCE, (b) => (b.taxLevels.low.rate = -1))],
@@ -127,6 +140,11 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['duplicate px', 'map.json', 'provinces[1].px', (f) => editJson(f, MAP, (m) => (m.provinces[1].px = 1))],
   ['duplicate province', 'map.json', 'provinces[1].id', (f) => editJson(f, MAP, (m) => (m.provinces[1].id = 'a'))],
   ['link to unknown province', 'map.json', 'links[0].b', (f) => editJson(f, MAP, (m) => (m.links[0].b = 'z'))],
+  ['a sea zone with the id of a province', 'map.json', 'seas[0].id', (f) => withSea(f, (m) => (m.seas[0].id = 'a'))],
+  ['a sea zone with the px of a province', 'map.json', 'seas[0].px', (f) => withSea(f, (m) => (m.seas[0].px = 1))],
+  ['two sea zones with the same px', 'map.json', 'seas[1].px', (f) => withSea(f, (m) => (m.seas[1].px = 101))],
+  ['a way over the sea between two provinces', 'map.json', 'seaLinks[0]', (f) => withSea(f, (m) => (m.seaLinks[0].b = 'b'))],
+  ['a way to an unknown sea zone', 'map.json', 'seaLinks[0].b', (f) => withSea(f, (m) => (m.seaLinks[0].b = 'z'))],
   ['raster of the wrong size', 'provinces-0.u16.gz', '', (f) => ({ ...f, 'maps/ti-hon/provinces-0.u16.gz': raster(10, 19, () => 1) })],
   ['raster that is not gzip', 'provinces-0.u16.gz', '', (f) => ({ ...f, 'maps/ti-hon/provinces-0.u16.gz': new Uint8Array([1, 2, 3]) })],
   ['zero-sized bounds', 'map.json', 'bounds', (f) => editJson(f, MAP, (m) => (m.bounds = [0, 0, 0, 0]))],
@@ -233,4 +251,20 @@ test('a province may have several cultures', async () => {
   const { bundle, issues } = await load(files);
   expect(issues.filter((issue) => issue.level === 'error')).toEqual([]);
   expect(bundle?.campaign.provinceCultures).toEqual({ a: { nui: 0.3, xuoi: 0.7 }, b: 'xuoi', c: 'nui', d: 'xuoi' });
+});
+
+test('a map may have sea zones, and one without them is complete', async () => {
+  const plain = await load(tinyPacks());
+  expect([plain.bundle?.map.seas, plain.bundle?.map.seaLinks]).toEqual([[], []]);
+  const { bundle, issues } = await load(withSea(tinyPacks()));
+  expect(issues).toEqual([]);
+  expect(bundle?.map.seas.map(({ id, px }) => [id, px])).toEqual([['vung', 101], ['khoi', 102]]);
+  expect(bundle?.map.seaLinks).toHaveLength(2);
+});
+
+test('a sea zone nobody can click and a code nobody declared are only reported', async () => {
+  const files = { ...withSea(tinyPacks()), 'maps/ti-hon/seas-0.u16.gz': raster(5, 20, (_, r) => (r < 10 ? 101 : 103)) };
+  const { bundle, issues } = await load(files);
+  expect(bundle).not.toBeNull();
+  expect(issues.map(({ path, level }) => [path, level])).toEqual([['seas[1].px', 'warning'], ['seas', 'warning']]);
 });

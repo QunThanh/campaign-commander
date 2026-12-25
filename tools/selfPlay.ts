@@ -18,7 +18,7 @@ import { canDeclareWar } from '../src/core/peace.ts';
 import { isHated } from '../src/core/relations.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
-import { holderOf, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent } from '../src/core/state.ts';
+import { holderOf, isSea, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent } from '../src/core/state.ts';
 import { runTurn } from '../src/core/turn.ts';
 import { bestDemand, taxFor } from '../packs/rules/co-ban/ai.ts';
 import { affordable, buildingPlans, purses, RESERVE_TURNS, type Purse } from '../packs/rules/co-ban/lib/budget.ts';
@@ -291,11 +291,12 @@ class Player {
 // ---------- Checks and numbers ----------
 
 function broken(w: World, s: GameState): string | null {
-  const provinces = w.bundle.map.provinces.length;
+  const { provinces, seas } = w.bundle.map;
+  const places = provinces.length + seas.length;
   for (const corps of s.corps) {
     const name = `corps ${corps.id} of ${s.factions[corps.faction]?.name}`;
     if (!corps.units.every((unit) => Number.isInteger(unit.men) && unit.men >= 0)) return `${name} has impossible men`;
-    if (!(corps.at >= 0 && corps.at < provinces)) return `${name} is nowhere`;
+    if (!(corps.at >= 0 && corps.at < places)) return `${name} is nowhere`;
     if (!s.factions[corps.faction]?.alive) return `${name} belongs to a dead faction`;
   }
   if (!s.stability.every((one) => one >= 0 && one <= 100)) return 'impossible stability';
@@ -306,7 +307,7 @@ function broken(w: World, s: GameState): string | null {
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: { player: number; computer: number }; seceded: { player: number; computer: number } }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: { player: number; computer: number }; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number }
 
 /** What a lord has at one of the turns that are looked at. */
 interface Books { turn: number; isPlayer: boolean; saved: number; men: number; income: number; wageShare: number }
@@ -345,6 +346,9 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   const deserted = { player: 0, computer: 0 };
   /** Countries founded by rebels, by who lost the land. */
   const seceded = { player: 0, computer: 0 };
+  /** Landings of the computer, fights at sea, and the most turns one of its corps was at sea without any fight. */
+  let [landings, seaFights, longestIdle] = [0, 0, 0];
+  const afloat = new Map<number, number>();
   while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
     const { turn } = game.s;
     const sizes = game.s.factions.map((_, i) => game.s.owner.filter((owner) => owner === i + 1).length);
@@ -356,11 +360,21 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     for (const event of game.events) {
       if (event.type === 'deserted') deserted[event.faction === game.s.player ? 'player' : 'computer'] += event.men;
       if (event.type === 'seceded') seceded[event.from.includes(game.s.player) ? 'player' : 'computer']++;
+      if (event.type === 'assault' && event.landed && event.attacker !== game.s.player) landings++;
+      if (event.type === 'clash' && isSea(game.s, event.province)) seaFights++;
       if (event.type === 'warDeclared') wars.set(event.by === game.s.player ? event.on : event.by, { size: sizes[event.by === game.s.player ? event.on : event.by] ?? 0, turn });
       if (event.type === 'warDeclared' && event.on === game.s.player) attacked++;
       if (event.type !== 'peace' || event.winner !== game.s.player) continue;
       const war = wars.get(event.loser);
       if (war) conquests.push({ size: war.size, turns: turn - war.turn, taken: event.provinces.length });
+    }
+    for (const { id, at, faction, engaged, resting } of game.s.corps) {
+      if (!isSea(game.s, at) || engaged || resting || faction === game.s.player) {
+        afloat.delete(id);
+        continue;
+      }
+      afloat.set(id, (afloat.get(id) ?? 0) + 1);
+      longestIdle = Math.max(longestIdle, afloat.get(id) ?? 0);
     }
     for (const corps of game.s.corps) {
       const list = corps.faction === game.s.player ? ranks.player : ranks.computer;
@@ -371,7 +385,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, seceded, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, seceded, landings, seaFights, longestIdle, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -406,6 +420,7 @@ function printRow(difficulty: Difficulty, results: Result[]): void {
     NAMES[difficulty], share('won'), share('lost'), share('late'), `${of('stuck').length} ván`, mean(of('won').map((result) => result.turns)),
     perSize((conquest) => conquest.turns), perSize((conquest) => conquest.taken), mean(results.map((result) => result.attacked)),
     (['computer', 'player'] as const).map((side) => mean(results.map((result) => result.seceded[side]))).join(' / '),
+    mean(results.map((result) => result.landings)), mean(results.map((result) => result.seaFights)), String(Math.max(...results.map((result) => result.longestIdle))),
   ];
   console.log(`| ${cells.join(' | ')} |`);
 }
@@ -441,8 +456,8 @@ async function printTable(): Promise<void> {
   const all = await Promise.all(DIFFICULTIES.map(async (difficulty) =>
     ({ difficulty, results: (await Promise.all(threads.map((first) => run({ difficulty, first, step: THREADS_EACH })))).flat().sort((a, b) => a.game - b.game) })));
   console.log(`${GAMES} ván mỗi độ khó, tối đa ${MAX_TURNS} lượt, lần lượt mỗi phe làm người chơi.\n`);
-  console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván | Ly khai mỗi ván (máy / người chơi) |');
-  console.log('|---|---|---|---|---|---|---|---|---|---|');
+  console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván | Ly khai mỗi ván (máy / người chơi) | Máy đổ bộ mỗi ván | Trận trên biển mỗi ván | Lượt lênh đênh lâu nhất |');
+  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printRow(difficulty, results);
   const names = ['Chưa có', ...(await loadWorld()).bundle.balance.ranks.map(({ name }) => name)];
   console.log(`\n| Quân đoàn theo cấp (${names.join(' / ')}) | Người chơi | Máy |\n|---|---|---|`);

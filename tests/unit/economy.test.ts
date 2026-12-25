@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { booksAt, booksOf, taxWait } from '../../src/core/economy.ts';
+import { booksAt, booksOf, gainOf, taxWait } from '../../src/core/economy.ts';
 import { booksAfterRaise } from '../../src/core/recruit.ts';
 import { TAX_LEVELS, type TaxLevel } from '../../src/core/packs/types.ts';
 import { totalOf } from '../../src/core/rules.ts';
@@ -14,7 +14,7 @@ const wageOf = (game: TestGame, faction: string, at: string, unitClass = 'foot')
 describe('income', () => {
   test('taxes, buildings and friends', () => {
     const game = testGame({ links: 'a-b b-x', factions: { me: 'a b', x: 'x' }, buildings: { a: ['city', 'market'] } });
-    expect(incomes(game)[0]).toEqual({ tax: 200, buildings: 50, trade: 0 });
+    expect(incomes(game)[0]).toEqual({ tax: 200, buildings: 50, ports: 0, trade: 0 });
     game.s.opinions = { '0-1': 30 };
     expect(incomes(game)[0]!.trade).toBeCloseTo(12.5);
     expect(totalOf(incomes(game)[0]!)).toBe(263);
@@ -31,7 +31,7 @@ describe('income', () => {
       return [tax, buildings].map((n) => Math.round(n * 1000) / 1000);
     };
     expect(TAX_LEVELS.map(at)).toEqual([[140, 42], [200, 60], [260, 78], [320, 96]]);
-    expect(game.w.rules.economy.provinceIncome(game.w, game.s, 1)).toEqual({ tax: 200, buildings: 60 });
+    expect(game.w.rules.economy.provinceIncome(game.w, game.s, 1)).toEqual({ tax: 200, buildings: 60, ports: 0 });
     game.s.opinions = { '0-1': 30 };
     game.s.factions[0]!.taxLevel = 'high';
     expect(incomes(game).map(({ trade }) => Math.round(trade * 1000) / 1000)).toEqual([16.9, 13]);
@@ -69,7 +69,48 @@ describe('income', () => {
 
   test('nothing comes from provinces that were attacked, nor to chieftains', () => {
     const game = testGame({ links: 'a-b b-c', factions: { me: 'a b', chief: 'c' }, chieftains: ['chief'] });
-    expect(incomes(game, new Set([game.p('a')]))).toEqual([{ tax: 100, buildings: 0, trade: 0 }, { tax: 0, buildings: 0, trade: 0 }]);
+    expect(incomes(game, new Set([game.p('a')]))).toEqual([{ tax: 100, buildings: 0, ports: 0, trade: 0 }, { tax: 0, buildings: 0, ports: 0, trade: 0 }]);
+  });
+});
+
+describe('ports', () => {
+  const harbour = (more: Partial<Setup> = {}) => testGame({
+    links: 'a-b b-x x-y', factions: { me: 'a b', foe: 'x', other: 'y' }, wars: ['me-foe'], seas: 'bay gulf', seaLinks: 'a-bay a-gulf bay-gulf', buildings: { a: ['port'] }, ...more,
+  });
+  const portsOf = (game: TestGame) => game.w.rules.economy.provinceIncome(game.w, game.s, game.p('a')).ports;
+
+  test('a port earns the same at every level of the taxes', () => {
+    const game = harbour();
+    const at = (level: TaxLevel) => {
+      game.s.factions[0]!.taxLevel = level;
+      return portsOf(game);
+    };
+    expect(TAX_LEVELS.map(at)).toEqual([100, 100, 100, 100]);
+    expect(incomes(game)[0]).toEqual({ tax: 320, buildings: 0, ports: 100, trade: 0 });
+    expect(totalOf(incomes(game)[0]!)).toBe(420);
+  });
+
+  test('nothing while the people riot or the province is attacked', () => {
+    const game = harbour();
+    expect(incomes(game, new Set([game.p('a')]))[0]!.ports).toBe(0);
+    game.s.stability[game.p('a')] = 50;
+    expect(portsOf(game)).toBe(0);
+  });
+
+  test('an enemy corps in any zone next to it closes it, a stranger does not', () => {
+    const game = harbour();
+    game.corps('other', 'gulf', 1000);
+    expect(portsOf(game)).toBe(100);
+    game.corps('foe', 'gulf', 1000);
+    expect(portsOf(game)).toBe(0);
+  });
+
+  test('friends trade with ports too, and a new one brings its money', () => {
+    const game = harbour({ people: { a: 0, b: 0 } });
+    game.s.opinions = { '0-2': 30 };
+    expect(incomes(game)[0]!.trade).toBeCloseTo(5);
+    game.s.buildings[game.p('a')] = [];
+    expect(gainOf(game.w, game.s, game.p('a'), 'port')).toEqual({ money: 100, people: 0 });
   });
 });
 

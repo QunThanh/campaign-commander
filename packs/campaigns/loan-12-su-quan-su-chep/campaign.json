@@ -31,7 +31,7 @@
     "binh-kieu": ["thanh","tuong","trai","cho"],
     "hoa-lu": ["thanh","tuong","hao","trai","ren"],
     "dang-chau": ["thanh","tuong","trai","cho"],
-    "bo-hai-khau": ["thanh","tuong","trai","cho"],
+    "bo-hai-khau": ["thanh","tuong","trai","cho","cang"],
     "do-dong": ["thanh","tuong","trai","cho","hao"],
     "duong-lam": ["thanh","tuong","trai","cho"],
     "tay-phu-liet": ["thanh","tuong","trai","cho"],

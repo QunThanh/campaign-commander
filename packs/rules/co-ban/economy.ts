@@ -1,19 +1,26 @@
+import { hostile } from '../../../src/core/diplomacy.ts';
 import { heldByFriend } from '../../../src/core/march.ts';
 import { friendlyPairs } from '../../../src/core/relations.ts';
 import type { Income, Rules, World } from '../../../src/core/rules.ts';
-import { holderOf, type GameState } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, isSea, type GameState } from '../../../src/core/state.ts';
 
 /** Keeps inexact sums from costing one more coin. */
 const ALMOST = 1e-6;
-const NOTHING: Readonly<Income> = { tax: 0, buildings: 0, trade: 0 };
+const NOTHING: Readonly<Income> = { tax: 0, buildings: 0, ports: 0, trade: 0 };
 
 /** What the buildings of a province add up to. */
-const sumOf = (w: World, s: GameState, province: number, field: 'tax' | 'growth'): number =>
+const sumOf = (w: World, s: GameState, province: number, field: 'tax' | 'growth' | 'money'): number =>
   (s.buildings[province] ?? []).reduce((sum, id) => sum + (w.bundle.balance.construction[id]?.[field] ?? 0), 0);
 
 const isChieftain = (s: GameState, faction: number): boolean => s.factions[faction]?.kind === 'chieftain';
 
 const hasCamp = (w: World, s: GameState, province: number): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings.barracks) ?? false;
+
+/** Whether an enemy of whoever owns the province keeps its ships in port. */
+const isBlockaded = (w: World, s: GameState, province: number): boolean => {
+  const owner = (s.owner[province] ?? 0) - 1;
+  return (w.graph.coasts[province] ?? []).some((zone) => corpsAt(s, zone).some((corps) => hostile(s, corps.faction, owner)));
+};
 
 /** How many lords every lord trades with. */
 function tradingPartners(w: World, s: GameState): number[] {
@@ -36,26 +43,29 @@ const economy: Rules['economy'] = {
       if (owner === 0 || holderOf(s, province) !== owner || closed?.has(province) || isChieftain(s, owner - 1)) return;
       const income = incomes[owner - 1];
       if (!income) return;
-      const { tax, buildings } = economy.provinceIncome(w, s, province);
+      const { tax, buildings, ports } = economy.provinceIncome(w, s, province);
       income.tax += tax;
       income.buildings += buildings;
+      income.ports += ports;
     });
     const partners = tradingPartners(w, s);
-    return incomes.map((income, faction) => ({ ...income, trade: (income.tax + income.buildings) * Math.min(tradeMax, tradePerFriend * (partners[faction] ?? 0)) }));
+    return incomes.map((income, faction) => ({ ...income, trade: (income.tax + income.buildings + income.ports) * Math.min(tradeMax, tradePerFriend * (partners[faction] ?? 0)) }));
   },
 
   provinceIncome(w, s, province) {
-    if (w.rules.stability.isRioting(w, s, province)) return { tax: 0, buildings: 0 };
+    if (w.rules.stability.isRioting(w, s, province)) return { tax: 0, buildings: 0, ports: 0 };
     const { economy: { taxPerThousand }, taxLevels } = w.bundle.balance;
     const level = s.factions[(s.owner[province] ?? 0) - 1]?.taxLevel ?? 'normal';
     const tax = ((s.people[province] ?? 0) * taxPerThousand * taxLevels[level].rate) / 1000;
-    return { tax, buildings: tax * sumOf(w, s, province, 'tax') };
+    const money = sumOf(w, s, province, 'money');
+    return { tax, buildings: tax * sumOf(w, s, province, 'tax'), ports: money > 0 && !isBlockaded(w, s, province) ? money : 0 };
   },
 
   wage(w, s, corps) {
     if (isChieftain(s, corps.faction)) return 0;
-    const { wages, campWage } = w.bundle.balance.economy;
+    const { wages, campWage, seaWage } = w.bundle.balance.economy;
     const full = corps.units.reduce((sum, unit) => sum + (unit.men * (wages[unit.class] ?? 0)) / 1000, 0);
+    if (isSea(s, corps.at)) return full * seaWage;
     return full * (hasCamp(w, s, corps.at) && heldByFriend(s, corps.faction, corps.at) ? campWage : 1);
   },
 

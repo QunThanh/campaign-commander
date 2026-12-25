@@ -15,7 +15,7 @@ test('no province, faction, building or map from packs/ is named in the code', (
   const campaign = json('campaigns/loan-12-su-quan/campaign.json');
   const { buildings } = json('units/sau-thoi-ky/buildings.json');
   const { classes, eras } = json('units/sau-thoi-ky/units.json');
-  const places: { id: string; name: string }[] = [...map.provinces, ...map.regions, ...campaign.factions];
+  const places: { id: string; name: string }[] = [...map.provinces, ...map.seas, ...map.regions, ...campaign.factions];
   const things: { id: string; name: string }[] = [...buildings, ...classes, ...eras];
   const ids = new Set([...places, ...things].map((item) => item.id).concat('bac-bo', 'co-ban', 'sau-thoi-ky', 'ban-do-tac-chien', 'loan-12-su-quan'));
 

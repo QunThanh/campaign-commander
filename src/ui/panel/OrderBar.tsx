@@ -3,7 +3,7 @@ import { orderProblem, type Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
 import { canCapture } from '../../core/march.ts';
 import { isHome, roomIn } from '../../core/recruit.ts';
-import type { Corps } from '../../core/state.ts';
+import { isSea, type Corps } from '../../core/state.ts';
 import type { SendAction } from '../../core/targets.ts';
 import { Icon, SiegeIcon } from '../art.tsx';
 import { groupOrder, isTogether, mergeCommands } from '../group.ts';
@@ -51,6 +51,7 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, 
   const hasOrder = corps.some(({ order }) => order);
   const [first] = corps;
   const room = first && !isGroup && isHome(game.state, game.state.player, first.at) ? roomIn(first) : null;
+  const isAtSea = first !== undefined && isSea(game.state, first.at);
   const choose = (id: Selection['action']) => onAction(action === id ? null : id);
   const isAttackOff = isOff || isTooSmall || !canUse.attack;
   useKey('KeyA', isAttackOff ? null : () => choose('attack'));
@@ -73,7 +74,7 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, 
       {withEngines > 0 && <p className="muted">{TEXT.orders.engines(siege)}</p>}
       {merging && withEngines > 0 && withEngines < corps.length && <p className="muted">{TEXT.orders.mergeEngines(siege)}</p>}
       {room !== null && <Act name={TEXT.corps.reinforce} note={room > 0 ? TEXT.corps.reinforceNote(numberWords(room)) : PROBLEM_WORDS.fullCorps} icon="team-upgrade" isOff={isOff || room === 0} onClick={onReinforce} />}
-      {!isGroup && <Act name={TEXT.orders.disband} note={TEXT.orders.disbandNote} icon="three-friends" isOff={isOff} onClick={onDisband} />}
+      {!isGroup && <Act name={TEXT.orders.disband} note={isAtSea ? PROBLEM_WORDS.atSea : TEXT.orders.disbandNote} icon="three-friends" isOff={isOff || isAtSea} onClick={onDisband} />}
     </section>
   );
 }

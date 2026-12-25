@@ -9,9 +9,10 @@ import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/
 import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
 import type { TaxLevel } from '../../../src/core/packs/types.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
 import { construct } from '../../../src/core/works.ts';
 import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, wageOfNew, type Purse } from './lib/budget.ts';
+import { embarks, fleetRoom, landingFor, portsOf, seaOrder } from './lib/fleet.ts';
 import { meansOf, strengthOf } from './peace.ts';
 
 // How much stronger than the defence an attacker wants to be.
@@ -127,6 +128,32 @@ function fillUp(w: World, s: GameState, money: readonly Purse[], fits: (faction:
   }
 }
 
+/** Who may still go to sea this turn. */
+interface Fleet {
+  hasRoom: (faction: number) => boolean;
+  /** Lets a corps embark only while there is room for it, and counts it. Everybody else gets the order as it is. */
+  keep: (corps: Corps, order: Order) => Order;
+}
+
+/** An enemy coast that can be taken over the sea. */
+function goAshore(w: World, s: GameState, corps: Corps, fleet: Fleet): Order | null {
+  const landing = fleet.hasRoom(corps.faction) ? landingFor(w, s, corps) : null;
+  return landing && { type: 'attack', to: landing.province };
+}
+
+function fleetOf(w: World, s: GameState): Fleet {
+  const [room, ports] = [fleetRoom(w, s), portsOf(w, s)];
+  const hasRoom = (faction: number) => ports[faction] === true && (room[faction] ?? 0) > 0;
+  const keep = (corps: Corps, order: Order): Order => {
+    const { faction } = corps;
+    if (!ports[faction] || !embarks(w, s, corps, order)) return order;
+    if (!hasRoom(faction)) return { ...DEFEND };
+    room[faction] = (room[faction] ?? 0) - 1;
+    return order;
+  };
+  return { hasRoom, keep };
+}
+
 const countOf = (list: readonly number[]): Map<number, number> => list.reduce((counted, one) => counted.set(one, (counted.get(one) ?? 0) + 1), new Map<number, number>());
 
 function takeUnowned(w: World, s: GameState, corps: Corps): Order | null {
@@ -195,7 +222,7 @@ function roomMakers(w: World, s: GameState, guarding: ReadonlySet<number>, facti
   for (const [faction, { province, men }] of sources) {
     const purse = money[faction];
     if (!purse || men < WORTH_MERGING || affordable(w, s, purse, province, 'infantry', WAGE_SHARE) < WORTH_MERGING) continue;
-    const [small, large] = s.corps.filter((one) => one.faction === faction && one.engines === 0 && !one.engaged && !guarding.has(one.id)).sort((a, b) => menOf(a) - menOf(b) || b.id - a.id);
+    const [small, large] = s.corps.filter((one) => one.faction === faction && one.engines === 0 && !one.engaged && !guarding.has(one.id) && !isSea(s, one.at)).sort((a, b) => menOf(a) - menOf(b) || b.id - a.id);
     if (!small || !large || isThreatened(w, s, small) || isThreatened(w, s, large) || !isHome(s, faction, large.at)) continue;
     if (small.at !== large.at && !routeOf(w, s, small, large.at)) continue;
     orders.set(large.id, { ...DEFEND });
@@ -204,7 +231,8 @@ function roomMakers(w: World, s: GameState, guarding: ReadonlySet<number>, facti
   return orders;
 }
 
-function lordOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Order {
+function lordOrder(w: World, s: GameState, corps: Corps, isGuard: boolean, fleet: Fleet): Order {
+  if (isSea(s, corps.at)) return seaOrder(w, s, corps);
   if (s.factions[corps.faction]?.kind === 'chieftain') return { ...DEFEND };
   const needs = ownNeeds(w, s, corps);
   if (needs) return needs;
@@ -213,14 +241,16 @@ function lordOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Orde
   if (prey) return prey.at === corps.at ? { ...DEFEND } : { type: 'move', to: prey.at };
   const target = easiest(w, s, corps, (province) => holderOf(s, province) !== 0);
   if (target && target.odds > AGAINST_ENEMY && random(s) < ATTACK_CHANCE) return { type: 'attack', to: target.province };
-  return batter(w, s, corps) ?? (target ? null : takeUnowned(w, s, corps)) ?? { ...DEFEND };
+  return batter(w, s, corps) ?? goAshore(w, s, corps, fleet) ?? (target ? null : takeUnowned(w, s, corps)) ?? { ...DEFEND };
 }
 
 /** Player corps and others of its side that reach a province this turn to attack it. */
 const attackersOf = (w: World, s: GameState, province: number): Corps[] =>
   s.corps.filter((corps) => corps.order?.type === 'attack' && corps.order.to === province && friendly(s, corps.faction, s.player) && planOf(w, s, corps)?.turns === 1);
 
-function allyOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Order {
+/** `before` is what the corps was told last: at sea it goes on with that. */
+function allyOrder(w: World, s: GameState, corps: Corps, isGuard: boolean, fleet: Fleet, before: Order | null): Order {
+  if (isSea(s, corps.at)) return seaOrder(w, s, { ...corps, order: before });
   if (s.factions[corps.faction]?.kind === 'chieftain') return { ...DEFEND };
   const needs = ownNeeds(w, s, corps);
   if (needs) return needs;
@@ -233,7 +263,7 @@ function allyOrder(w: World, s: GameState, corps: Corps, isGuard: boolean): Orde
   if (isGuard) return guardOrder(w, s, corps);
   const alone = fronts.find((province) => odds(w, s, [corps], province) > ALLY_ALONE);
   if (alone !== undefined) return { type: 'attack', to: alone };
-  return batter(w, s, corps) ?? (fronts.length === 0 ? takeUnowned(w, s, corps) : null) ?? { ...DEFEND };
+  return batter(w, s, corps) ?? goAshore(w, s, corps, fleet) ?? (fronts.length === 0 ? takeUnowned(w, s, corps) : null) ?? { ...DEFEND };
 }
 
 /** Ids of the corps with the lowest number of every faction, without those that have engines. */
@@ -341,9 +371,10 @@ const ai: Rules['ai'] = {
       const guarding = guards(s);
       const others = s.factions.flatMap((faction, i) => (faction.alive && !friendly(s, i, s.player) ? [i] : []));
       const room = roomMakers(w, s, guarding, others);
+      const fleet = fleetOf(w, s);
       for (const corps of s.corps) {
         if (corps.engaged || friendly(s, corps.faction, s.player)) continue;
-        corps.order = room.get(corps.id) ?? lordOrder(w, s, corps, guarding.has(corps.id));
+        corps.order = fleet.keep(corps, room.get(corps.id) ?? lordOrder(w, s, corps, guarding.has(corps.id), fleet));
       }
       ai.joinPlayer(w, s);
     });
@@ -356,9 +387,11 @@ const ai: Rules['ai'] = {
       const guarding = guards(s);
       const free = s.corps.filter((corps) => allies.includes(corps.faction) && !corps.engaged);
       // Earlier choices are dropped first, so the result does not depend on how often this runs.
+      const before = new Map(free.map(({ id, order }) => [id, order]));
       for (const corps of free) corps.order = null;
       const room = roomMakers(w, s, guarding, allies);
-      for (const corps of free) corps.order = room.get(corps.id) ?? allyOrder(w, s, corps, guarding.has(corps.id));
+      const fleet = fleetOf(w, s);
+      for (const corps of free) corps.order = fleet.keep(corps, room.get(corps.id) ?? allyOrder(w, s, corps, guarding.has(corps.id), fleet, before.get(corps.id) ?? null));
     });
   },
 

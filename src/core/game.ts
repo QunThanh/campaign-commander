@@ -1,5 +1,5 @@
 import { applyCommand, type Command, type Problem } from './commands.ts';
-import type { Bundle } from './packs/types.ts';
+import type { Bundle, Tile } from './packs/types.ts';
 import type { World } from './rules.ts';
 import type { GameState, TurnEvent } from './state.ts';
 
@@ -24,7 +24,8 @@ export class Game {
     this.world = world;
     this.current = state;
     this.runTurn = runTurn;
-    world.bundle.map.provinces.forEach((province, i) => (this.indexByPx[province.px] = i));
+    const { provinces, seas } = world.bundle.map;
+    [...provinces, ...seas].forEach((place, i) => (this.indexByPx[place.px] = i));
   }
 
   get bundle(): Bundle { return this.world.bundle; }
@@ -62,17 +63,11 @@ export class Game {
 
   /**
    * Province under a point in world units. When there is none, the nearest centre within `reach`
-   * is used, so seats on small islands can still be picked.
+   * is used, so seats on small islands can still be picked, and after that the sea zone there.
    */
   provinceAt(x: number, y: number, reach: number): number | null {
-    for (const { tile, data } of this.bundle.rasters) {
-      if (tile.layer !== 'provinces') continue;
-      const col = Math.floor(((x - tile.x) / tile.w) * tile.cols);
-      const row = Math.floor(((y - tile.y) / tile.h) * tile.rows);
-      if (!(col >= 0 && row >= 0 && col < tile.cols && row < tile.rows)) continue;
-      const index = this.indexByPx[data[row * tile.cols + col] ?? 0] ?? -1;
-      if (index >= 0) return index;
-    }
+    const province = this.drawnAt('provinces', x, y);
+    if (province !== null) return province;
     let best: number | null = null;
     let bestDistance = reach;
     this.bundle.map.provinces.forEach((province, i) => {
@@ -82,7 +77,20 @@ export class Game {
       best = i;
       bestDistance = distance;
     });
-    return best;
+    return best ?? this.drawnAt('seas', x, y);
+  }
+
+  /** What the code images of a layer show at a point. */
+  private drawnAt(layer: Tile['layer'], x: number, y: number): number | null {
+    for (const { tile, data } of this.bundle.rasters) {
+      if (tile.layer !== layer) continue;
+      const col = Math.floor(((x - tile.x) / tile.w) * tile.cols);
+      const row = Math.floor(((y - tile.y) / tile.h) * tile.rows);
+      if (!(col >= 0 && row >= 0 && col < tile.cols && row < tile.rows)) continue;
+      const index = this.indexByPx[data[row * tile.cols + col] ?? 0] ?? -1;
+      if (index >= 0) return index;
+    }
+    return null;
   }
 
   subscribe(listener: () => void): () => void {

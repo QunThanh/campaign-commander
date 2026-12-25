@@ -1,4 +1,5 @@
 import type { Game } from '../core/game.ts';
+import { placeAt } from '../core/places.ts';
 import { holderOf } from '../core/state.ts';
 import { lodOf, toScreen, type Lod, type View } from '../core/view.ts';
 import { FONT, placeCards, symbolRadius, type CardBox } from './cards.ts';
@@ -20,6 +21,7 @@ const MARGIN = 120; // CSS pixels around the window that still count as visible
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const CHOSEN_LINE = 3.5; // CSS pixels
 const MARK_SIZES = [15, 32] as const; // smallest and largest, CSS pixels
+const ZONE_LINE = { width: 1.4, dash: [7, 6] }; // CSS pixels
 const FAR_MARK = 6; // side of the squares that stand for corps on the whole map
 
 /** Everything drawn above the map with the 2D canvas: rivers, mountains, symbols and names. */
@@ -31,6 +33,8 @@ export class Overlay {
   private readonly edges: EdgeLayer;
   private readonly crossings: Crossings;
   private readonly rivers: { path: Path2D; width: number }[];
+  /** Borders between sea zones. */
+  private readonly zoneLines = new Path2D();
   private capitalOf = new Map<number, number>();
   private scene: Scene | null = null;
   private sceneAt = -1;
@@ -51,6 +55,7 @@ export class Overlay {
     this.edges = new EdgeLayer(game.bundle);
     this.crossings = new Crossings(map);
     this.showAt = new Map(units.buildings.map((building) => [building.id, building.showAt]));
+    for (const { border } of map.seaLinks) border.forEach(([x, y], i) => (i === 0 ? this.zoneLines.moveTo(x, y) : this.zoneLines.lineTo(x, y)));
     this.rivers = map.rivers.map(({ lines, width }) => {
       const path = new Path2D();
       for (const line of lines) line.forEach(([x, y], i) => (i === 0 ? path.moveTo(x, y) : path.lineTo(x, y)));
@@ -80,6 +85,7 @@ export class Overlay {
 
     const lod = lodOf(view.k, game.bundle.map.zoom);
     if (lod !== 'far') {
+      this.drawZoneLines(view, dpr);
       this.drawRivers(view, dpr);
       this.drawMountains(view);
     }
@@ -96,6 +102,7 @@ export class Overlay {
       if (x < -MARGIN || y < -MARGIN || x > view.w + MARGIN || y > view.h + MARGIN) return;
       this.drawProvince(i, x, y, view.k, lod, labels, signs, scene);
     });
+    if (lod === 'near') labels.push(...this.zoneLabels(view));
     const fights = lod === 'far' ? [] : drawMarks(context, view, scene, map, style);
     const taken = [...fights, ...signs, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
     for (const label of placeLabels(labels, taken)) this.drawText(label);
@@ -120,10 +127,10 @@ export class Overlay {
     context.strokeStyle = '#fff';
     context.lineWidth = 1.2;
     for (const [index, items] of scene.cards) {
-      const province = map.provinces[index];
+      const place = placeAt(map, index);
       const relations = new Set(items.flatMap(({ men, relation }) => (men === null ? [] : [relation])));
-      if (!province || relations.size === 0) continue;
-      const [x, y] = toScreen(view, province.x, province.y);
+      if (!place || relations.size === 0) continue;
+      const [x, y] = toScreen(view, place.x, place.y);
       if (x < 0 || y < 0 || x > view.w || y > view.h) continue;
       [...relations].forEach((relation, i) => {
         context.fillStyle = colorOf(style, relation);
@@ -160,6 +167,17 @@ export class Overlay {
     }
     this.outlines.set(index, path);
     return path;
+  }
+
+  private drawZoneLines(view: View, dpr: number): void {
+    const { context, game } = this;
+    context.save();
+    context.setTransform(view.k * dpr, 0, 0, view.k * dpr, -view.x * view.k * dpr, -view.y * view.k * dpr);
+    context.strokeStyle = game.bundle.style.coast;
+    context.lineWidth = ZONE_LINE.width / view.k;
+    context.setLineDash(ZONE_LINE.dash.map((length) => length / view.k));
+    context.stroke(this.zoneLines);
+    context.restore();
   }
 
   private drawRivers(view: View, dpr: number): void {
@@ -209,6 +227,14 @@ export class Overlay {
       add(label.text, label.x, label.y, label.kind === 'sea' ? SEA_TEXT : MUTED_TEXT);
     }
     return labels;
+  }
+
+  /** Names of the sea zones, which give way to everything else. */
+  private zoneLabels(view: View): LabelItem[] {
+    return this.game.bundle.map.seas.map(({ name, x, y }) => {
+      const [sx, sy] = toScreen(view, x, y);
+      return this.label(name, sx, sy + 12, 17, 0, SEA_TEXT);
+    });
   }
 
   private drawProvince(index: number, x: number, y: number, k: number, lod: Lod, labels: LabelItem[], signs: Taken[], scene: Scene): void {

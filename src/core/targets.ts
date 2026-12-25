@@ -3,18 +3,18 @@ import { friendly } from './diplomacy.ts';
 import { attackable, canCapture, heldByFriend, planOf, reachable } from './march.ts';
 import { canDeclareWar } from './peace.ts';
 import type { World } from './rules.ts';
-import { holderOf, menOf, type Corps, type GameState } from './state.ts';
+import { holderOf, isSea, menOf, type Corps, type GameState } from './state.ts';
 
-/** Orders that need a province. */
+/** Orders that need a place to go to or fire at. */
 export type SendAction = 'attack' | 'move' | 'bombard';
 
-/** Provinces a corps can be sent to. Attacks include countries that would need a declaration of war first. */
+/** Places a corps can be sent to; only a move may end at sea. Attacks include countries that would need a declaration of war first. */
 export function targetsOf(w: World, s: GameState, corps: Corps, action: SendAction): number[] {
   if (corps.engaged) return [];
   if (action === 'bombard') return bombardTargets(w, s, corps);
   if (action === 'attack' && (corps.engines > 0 || !canCapture(w, corps))) return [];
   const places = reachable(w, s, corps);
-  if (action === 'move') return places.filter((province) => province !== corps.at && heldByFriend(s, corps.faction, province));
+  if (action === 'move') return places.filter((province) => province !== corps.at && (isSea(s, province) || heldByFriend(s, corps.faction, province)));
   return places.filter((province) => !heldByFriend(s, corps.faction, province)
     && (attackable(s, corps.faction, province) || canDeclareWar(s, corps.faction, holderOf(s, province) - 1)));
 }

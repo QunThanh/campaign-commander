@@ -1,4 +1,5 @@
 import type { Bundle, MapPack, Point, SymbolStyle } from '../core/packs/types.ts';
+import { placeAt } from '../core/places.ts';
 import { toScreen, type View } from '../core/view.ts';
 import { FONT, symbolRadius } from './cards.ts';
 import { mix } from './colors.ts';
@@ -232,8 +233,8 @@ export function drawMarks(context: Context, view: View, { orders, fights }: Scen
   const radius = symbolRadius(view.k);
   const taken: Taken[] = [];
   const place = (index: number): Point | null => {
-    const province = map.provinces[index];
-    const [x, y] = province ? toScreen(view, province.x, province.y) : [NaN, NaN];
+    const found = placeAt(map, index);
+    const [x, y] = found ? toScreen(view, found.x, found.y) : [NaN, NaN];
     return x > -VISIBLE_MARGIN && y > -VISIBLE_MARGIN && x < view.w + VISIBLE_MARGIN && y < view.h + VISIBLE_MARGIN ? [x, y] : null;
   };
   const numbered = new Set<string>();

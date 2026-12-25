@@ -77,6 +77,12 @@ export class Checker {
     return number;
   }
 
+  yesNo(value: unknown, path: string): boolean {
+    if (typeof value === 'boolean') return value;
+    this.error(path, `Cần true hoặc false, ${show(value)}.`);
+    return false;
+  }
+
   integer(value: unknown, path: string, min: number, max: number): number {
     if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) return value;
     this.error(path, `Cần số nguyên từ ${min} tới ${max}, ${show(value)}.`);

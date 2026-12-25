@@ -1,10 +1,11 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DIFFICULTIES } from '../../src/core/packs/types.ts';
 import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { TERRAIN_NAMES, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { hasCoast } from '../../src/core/works.ts';
 import { testGame } from '../helpers/world.ts';
 
 test('difficulties are described by the strength in the rules', () => {
@@ -111,8 +112,10 @@ test('trouble with supplies is told with what it costs', () => {
 const MINE: [TurnEvent, string][] = [
   [{ type: 'clash', province: 1, winner: 0, loser: 1, factions: [0, 1], winnerLost: 1100, loserLost: 2000 }, 'Bạn thắng enemy khi chạm trán ở NEXT. Bạn mất 1.100 quân, enemy mất 2.000 quân.'],
   [{ type: 'clash', province: 1, winner: 1, loser: 0, factions: [1, 0], winnerLost: 5, loserLost: 6 }, 'enemy thắng bạn khi chạm trán ở NEXT. enemy mất 5 quân, bạn mất 6 quân.'],
-  [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: true, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0 }, 'Bạn đánh thắng ở NEXT. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
-  [{ type: 'assault', province: 0, attacker: 1, defender: 0, factions: [1, 0], won: false, attackersLost: 10, defendersLost: 20, wall: 40, joint: 0.05 }, 'enemy đánh HOME nhưng chưa hạ được, có hiệp đồng +5%. Bên đánh mất 10 quân, bên giữ mất 20 quân. Tường còn 40 máu.'],
+  [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: true, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0, landed: false }, 'Bạn đánh thắng ở NEXT. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
+  [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: true, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0, landed: true }, 'Bạn đổ bộ thành công vào NEXT. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
+  [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: false, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0, landed: true }, 'Bạn đổ bộ vào NEXT nhưng chưa hạ được. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
+  [{ type: 'assault', province: 0, attacker: 1, defender: 0, factions: [1, 0], won: false, attackersLost: 10, defendersLost: 20, wall: 40, joint: 0.05, landed: false }, 'enemy đánh HOME nhưng chưa hạ được, có hiệp đồng +5%. Bên đánh mất 10 quân, bên giữ mất 20 quân. Tường còn 40 máu.'],
   [{ type: 'bombarded', province: 1, by: 0, factions: [0, 1], damage: 15, wall: 85 }, 'Bạn bắn phá tường NEXT: tường mất 15 máu, còn 85.'],
   [{ type: 'captured', province: 3, by: 0, from: null }, 'Bạn chiếm được OTHER của Nobody.'],
   [{ type: 'captured', province: 0, by: 1, from: 0 }, 'enemy chiếm được HOME của bạn.'],
@@ -164,7 +167,7 @@ test('what others do among themselves stays unknown, news about countries travel
   const hidden: TurnEvent[] = [
     { type: 'marched', corps: 1, faction: 0, from: 0, to: 1 },
     { type: 'clash', province: 2, winner: 1, loser: 2, factions: [1, 2], winnerLost: 1, loserLost: 1 },
-    { type: 'assault', province: 3, attacker: 1, defender: 2, factions: [1, 2], won: true, attackersLost: 1, defendersLost: 1, wall: 0, joint: 0 },
+    { type: 'assault', province: 3, attacker: 1, defender: 2, factions: [1, 2], won: true, attackersLost: 1, defendersLost: 1, wall: 0, joint: 0, landed: true },
     { type: 'bombarded', province: 3, by: 1, factions: [1, 2], damage: 5, wall: 50 },
     { type: 'captured', province: 3, by: 1, from: 2 }, { type: 'occupied', province: 3, by: 1, from: 2 }, { type: 'liberated', province: 3, owner: 2, by: 2 },
     { type: 'merged', corps: 8, into: 9, faction: 1, province: 1 }, { type: 'attrition', corps: 8, faction: 1, province: 1, lost: 9, cutOff: true, surrounded: false },
@@ -239,6 +242,12 @@ test('a building is told by what it would do in this very province', () => {
   expect(buildingWords(w, s, p('b'), 'city')).toBe('+20 tiền mỗi lượt, 100 lượt hoàn vốn, +25 dân mỗi lượt');
 });
 
+test('a port is told by its money and by what it opens', () => {
+  const { w, s, p } = testGame({ links: 'a-b', factions: { me: 'a b' }, seas: 'bay', seaLinks: 'a-bay' });
+  expect(buildingWords(w, s, p('a'), 'port')).toBe('+100 tiền mỗi lượt, 15 lượt hoàn vốn. Cho quân xuống biển');
+  expect([hasCoast(w, s, 0), hasCoast(w, { ...s, owner: [0, 1] }, 0)]).toEqual([true, false]);
+});
+
 test('what a building or a corps still needs is named', () => {
   const { w, s, p } = testGame({ links: 'a-b', factions: { me: 'a b' }, money: { me: 100 } });
   w.bundle.units.buildings = w.bundle.units.buildings.map((one) => ({ ...one, name: { city: 'Thành', stable: 'Chuồng ngựa' }[one.id] ?? one.id }));
@@ -255,12 +264,13 @@ test('the treasury is told with what the next turn brings, item by item', () => 
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, people: { a: 50_000 }, buildings: { a: ['market'] }, money: { me: 2340 } });
   g.corps('me', 'a', 4000);
   const books = booksOf(g.w, g.s, 0);
-  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, trade: 0, wages: 140, assimilation: 0, change: 510, isShort: false, isPaused: false });
+  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, ports: 0, trade: 0, wages: 140, assimilation: 0, change: 510, isShort: false, isPaused: false });
   expect(moneyWords({ ...books, assimilation: 25, change: 485 })).toMatchObject({ value: '2.340 (+485)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140'], ['Đồng hóa', '−25']] });
   expect(moneyWords({ ...books, isPaused: true }).warning).toBe('Lượt tới không đủ tiền nên đồng hóa tạm dừng.');
   expect(moneyWords(books)).toEqual({
     value: '2.340 (+510)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140']], warning: null,
   });
+  expect(moneyWords({ ...books, ports: 100, change: 610 }).lines).toContainEqual(['Tiền cảng', '+100']);
   g.s.factions[0]!.money = 0;
   g.corps('me', 'a', 20_000);
   expect(moneyWords(booksOf(g.w, g.s, 0))).toMatchObject({ value: '0 (−190)', warning: 'Lượt tới không đủ trả lương, quân sẽ đào ngũ.' });
@@ -275,11 +285,57 @@ test('disbanding tells who goes where, and which of the places are lost', () => 
 });
 
 test('raising a corps tells its wages, and warns when the next turn cannot pay them', () => {
-  const books = { tax: 300, buildings: 0, trade: 0, money: 100, wages: 50, assimilation: 0, change: 250, isShort: false, isPaused: false };
+  const books = { tax: 300, buildings: 0, ports: 0, trade: 0, money: 100, wages: 50, assimilation: 0, change: 250, isShort: false, isPaused: false };
   expect(upkeepWords(books, { ...books, wages: 383, change: -83 })).toEqual({ text: 'Thêm 333 lương mỗi lượt.', warning: null });
   expect(upkeepWords(books, { ...books, money: 0, wages: 1383, change: -1083, isShort: true })).toEqual({ text: 'Thêm 1.333 lương mỗi lượt.', warning: 'Lượt tới thiếu 1.083 tiền trả lương, quân sẽ đào ngũ.' });
 });
 
 test('the names of the terrain are those of the rules', () => {
   expect(TERRAIN_NAMES).toEqual({ plain: 'Đồng bằng', hills: 'Trung du, ven biển', mountain: 'Miền núi' });
+});
+
+describe('what going by sea means', () => {
+  const invasion = () => testGame({
+    links: 'inland-port beach-hill', factions: { me: 'port inland', foe: 'beach hill' }, wars: ['me-foe'],
+    seas: 'bay gulf', seaLinks: 'port-bay bay-gulf gulf-beach', buildings: { port: ['port'] },
+  });
+
+  test('an attack from the sea', () => {
+    const { w, s, p, corps } = invasion();
+    expect(sailQuestion(w, s, [corps('me', 'port', 3000)], 'attack', p('beach'))).toEqual({
+      title: 'Đi đường biển tới BEACH?',
+      text: 'Đi đường biển mất 3 lượt, trong đó 2 lượt ở trên biển. Lương hai lượt đó là 420 tiền, gấp đôi trên cạn. Chưa chiếm được thì quân ở lại trên biển và vẫn trả lương gấp đôi.',
+    });
+  });
+
+  test('a move to a province, and one to a zone', () => {
+    const { w, s, p, corps } = invasion();
+    s.occupier[p('beach')] = 1;
+    const mine = corps('me', 'port', 3000);
+    expect(sailQuestion(w, s, [mine], 'move', p('beach'))?.text).toBe('Đi đường biển mất 3 lượt, trong đó 2 lượt ở trên biển. Lương hai lượt đó là 420 tiền, gấp đôi trên cạn.');
+    expect(sailQuestion(w, s, [mine], 'move', p('bay'))?.text).toBe('Đi đường biển mất 1 lượt, trong đó 1 lượt ở trên biển. Lương lượt đó là 210 tiền, gấp đôi trên cạn. Quân ở lại đó thì mỗi lượt vẫn trả lương gấp đôi.');
+  });
+
+  test('of a group only those who go by sea count', () => {
+    const { w, s, p, corps } = invasion();
+    s.occupier[p('beach')] = 1;
+    const group = [corps('me', 'port', 3000), corps('me', 'beach', 9000)];
+    expect(sailQuestion(w, s, group, 'attack', p('hill'))?.text).toMatch(/^1 trong 2 quân đoàn đi đường biển\. Đi đường biển mất 4 lượt, trong đó 2 lượt ở trên biển\. Lương hai lượt đó là 420 tiền/);
+    const both = [group[0]!, corps('me', 'port', 1000)];
+    expect(sailQuestion(w, s, both, 'move', p('beach'))?.text).toMatch(/^Cả 2 quân đoàn đi đường biển\. .* là 560 tiền/);
+    // Engines take no part in an attack, so they pay nothing.
+    group.push(corps('me', 'port', 3000, { engines: 2 }));
+    expect(sailQuestion(w, s, group, 'attack', p('hill'))?.text).toMatch(/^1 trong 2 .* là 420 tiền/);
+  });
+
+  test('nobody is asked who stays on land, or is at sea already', () => {
+    const { w, s, p, corps } = invasion();
+    expect(sailQuestion(w, s, [corps('me', 'port', 3000)], 'move', p('inland'))).toBeNull();
+    expect(sailQuestion(w, s, [corps('me', 'bay', 3000)], 'attack', p('beach'))).toBeNull();
+  });
+
+  test('a zone out of sight says how to see it', () => {
+    const { w, s, p } = invasion();
+    expect(hiddenWords(w, s, p('gulf'))).toBe('Không có quân hay tỉnh nào của bạn ở gần để nhìn thấy vùng này.');
+  });
 });

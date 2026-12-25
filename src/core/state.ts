@@ -12,6 +12,7 @@ export interface Corps {
   /** Faction index. */
   faction: number;
   number: number;
+  /** Where it stands: a province, or a sea zone (see places.ts). */
   at: number;
   cameFrom: number | null;
   units: Unit[];
@@ -113,7 +114,7 @@ export interface GameState {
 export type TurnEvent =
   | { type: 'marched'; corps: number; faction: number; from: number; to: number }
   | { type: 'clash'; province: number; winner: number; loser: number; factions: number[]; winnerLost: number; loserLost: number }
-  | { type: 'assault'; province: number; attacker: number; defender: number | null; factions: number[]; won: boolean; attackersLost: number; defendersLost: number; wall: number; joint: number }
+  | { type: 'assault'; province: number; attacker: number; defender: number | null; factions: number[]; won: boolean; attackersLost: number; defendersLost: number; wall: number; joint: number; /** Some of them came from the sea. */ landed: boolean }
   | { type: 'bombarded'; province: number; by: number; factions: number[]; damage: number; wall: number }
   | { type: 'captured'; province: number; by: number; from: number | null }
   | { type: 'occupied'; province: number; by: number; from: number }
@@ -151,6 +152,9 @@ export type TurnEvent =
 export const menOf = (corps: Pick<Corps, 'units'>): number => corps.units.reduce((sum, unit) => sum + unit.men, 0);
 /** Who controls a province now: the occupier when there is one, else the owner. Same numbering as `owner`. */
 export const holderOf = (s: GameState, province: number): number => s.occupier[province] || (s.owner[province] ?? 0);
+
+/** Whether a place is a sea zone: they come after the provinces, and only provinces have an owner. */
+export const isSea = (s: Pick<GameState, 'owner'>, place: number): boolean => place >= s.owner.length;
 
 /**
  * The only way land changes its owner or occupier once a game runs (numbers as in `owner`).

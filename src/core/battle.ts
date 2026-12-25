@@ -4,7 +4,7 @@ import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
-import { addUnit, changeHands, corpsAt, freeNumber, holderOf, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
+import { addUnit, changeHands, corpsAt, freeNumber, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 /** Notes for one turn, shared by its steps. */
 export interface Turn {
@@ -87,6 +87,19 @@ function refuge({ w, s }: Turn, corps: Corps, avoid: ReadonlySet<number>): numbe
   return (w.graph.neighbours[corps.at] ?? []).filter((next) => heldByFriend(s, corps.faction, next)).sort((a, b) => score(a) - score(b) || a - b)[0];
 }
 
+/** Whether a corps can go to a place without a fight. */
+const isSafe = (s: GameState, faction: number, place: number): boolean =>
+  !enemyAt(s, faction, place) && (isSea(s, place) || heldByFriend(s, faction, place));
+
+/** Where a corps beaten at sea goes: back, else to a friendly coast, else to a free zone, rather not one the winners came from. */
+function seaRefuge({ w, s }: Turn, corps: Corps, winners: readonly Corps[]): number | undefined {
+  const { at, cameFrom, faction } = corps;
+  const near = (w.graph.ways[at] ?? []).filter((place) => isSafe(s, faction, place));
+  if (cameFrom !== null && near.includes(cameFrom)) return cameFrom;
+  const zones = near.filter((place) => isSea(s, place));
+  return near.find((place) => !isSea(s, place)) ?? zones.find((zone) => winners.every((one) => one.cameFrom !== zone)) ?? zones[0];
+}
+
 /** Losses of one side in a battle, per corps, credited to the enemy's war. */
 function sufferLosses({ s, weakened, fought }: Turn, side: readonly Corps[], share: number, by: number | null): number {
   let lost = 0;
@@ -154,7 +167,13 @@ function clashAt(t: Turn, province: number): void {
   creditWin(winners, winWorth(w, ratio));
   if (won || !walls) for (const corps of winners) corps.resting = true;
   for (const corps of losers) {
-    const wayBack = !won && corps.cameFrom !== null && corps.cameFrom !== province ? corps.cameFrom : undefined;
+    if (isSea(s, province)) {
+      fallBack(t, corps, seaRefuge(t, corps, winners), winner);
+      continue;
+    }
+    // Nobody embarks into the arms of an enemy.
+    const canGoBack = corps.cameFrom !== null && corps.cameFrom !== province && !(isSea(s, corps.cameFrom) && enemyAt(s, corps.faction, corps.cameFrom));
+    const wayBack = !won && canGoBack ? (corps.cameFrom ?? undefined) : undefined;
     fallBack(t, corps, wayBack ?? refuge(t, corps, road), winner);
   }
 }
@@ -277,13 +296,14 @@ function assaultAt(t: Turn, plan: Assault): void {
   const wall = s.wall[province] ?? 0;
   if (wall > 0) s.wall[province] = Math.max(0, Math.round(wall - combat.wallDamage(w, side, won)));
 
+  const landed = side.some((corps) => isSea(s, corps.at));
   const ratio = Math.min(attack, defence) / Math.max(attack, defence, 1);
   const kept = combat.assaultLosses(w, ratio, won);
   const attackersLost = sufferLosses(t, side, kept.attackers, defender);
   const garrison = s.garrison[province] ?? 0;
   s.garrison[province] = won ? 0 : Math.round(garrison * kept.defenders);
   const defendersLost = sufferLosses(t, defenders, kept.defenders, attacker) + garrison - (s.garrison[province] ?? 0);
-  events.push({ type: 'assault', province, attacker, defender, factions: partiesOf([...side, ...defenders], defender), won, attackersLost, defendersLost, wall: s.wall[province] ?? 0, joint });
+  events.push({ type: 'assault', province, attacker, defender, factions: partiesOf([...side, ...defenders], defender), won, attackersLost, defendersLost, wall: s.wall[province] ?? 0, joint, landed });
   // Marching into a province that no corps holds teaches nobody anything.
   if (won && defenders.length > 0) creditWin(side, combat.winWorth(w, ratio));
   if (!won) {

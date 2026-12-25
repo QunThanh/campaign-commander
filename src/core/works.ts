@@ -8,10 +8,24 @@ export type WorkProblem = 'notYours' | 'notBuildable' | 'alreadyBuilt' | 'busyBu
 
 const FULL_WALL = 100;
 
+/** Some buildings need the sea. */
+const canStand = ({ bundle, graph }: World, province: number, building: string): boolean =>
+  !bundle.balance.construction[building]?.coast || (graph.coasts[province] ?? []).length > 0;
+
+/** Whether a country owns land at the sea. */
+export const hasCoast = ({ graph }: World, s: GameState, faction: number): boolean =>
+  graph.coasts.some((zones, province) => zones.length > 0 && s.owner[province] === faction + 1);
+
+function isBuildable(w: World, s: GameState, faction: number, province: number, building: string): boolean {
+  if (holderOf(s, province) !== faction + 1) return false;
+  const { buildable, buildableOccupied } = w.bundle.balance;
+  return (isHome(s, faction, province) ? buildable : buildableOccupied).includes(building) && canStand(w, province, building);
+}
+
 /** What a country may build in a province, whether or not it stands there already. */
-export function buildableAt({ bundle: { balance } }: World, s: GameState, faction: number, province: number): string[] {
-  if (holderOf(s, province) !== faction + 1) return [];
-  return isHome(s, faction, province) ? balance.buildable : balance.buildableOccupied;
+export function buildableAt(w: World, s: GameState, faction: number, province: number): string[] {
+  const { buildable, buildableOccupied } = w.bundle.balance;
+  return [...new Set([...buildable, ...buildableOccupied])].filter((building) => isBuildable(w, s, faction, province, building));
 }
 
 /** Why a country cannot build something in a province, or null. */
@@ -20,7 +34,7 @@ export function buildProblem(w: World, s: GameState, faction: number, province: 
   const country = s.factions[faction];
   if (!present || !country || holderOf(s, province) !== faction + 1) return 'notYours';
   const plan = w.bundle.balance.construction[building];
-  if (!plan || !buildableAt(w, s, faction, province).includes(building)) return 'notBuildable';
+  if (!plan || !isBuildable(w, s, faction, province, building)) return 'notBuildable';
   if (present.includes(building)) return 'alreadyBuilt';
   if (s.works[province]) return 'busyBuilding';
   if (plan.needs !== null && !present.includes(plan.needs)) return 'needsBuilding';
@@ -52,7 +66,7 @@ export function cancelWork(s: GameState, faction: number, province: number): Wor
 
 /** The provinces of a country that may have a building and do not, those with most people first. In some it may be on its way. */
 export function lacking(w: World, s: GameState, faction: number, building: string): number[] {
-  const sites = s.owner.flatMap((_, province) => (buildableAt(w, s, faction, province).includes(building) && !s.buildings[province]?.includes(building) ? [province] : []));
+  const sites = s.owner.flatMap((_, province) => (isBuildable(w, s, faction, province, building) && !s.buildings[province]?.includes(building) ? [province] : []));
   return sites.sort((a, b) => (s.people[b] ?? 0) - (s.people[a] ?? 0) || a - b);
 }
 

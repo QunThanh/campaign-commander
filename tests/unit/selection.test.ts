@@ -237,3 +237,36 @@ test('giving up a building is asked about until something else is picked or the 
   s.works[0] = null;
   expect(select(asked, { type: 'stateChanged', state: s }).cancelling).toBeNull();
 });
+
+describe('the question about going by sea', () => {
+  const asked = () => select(some({ province: 0, corps: [1], action: 'move' }), { type: 'askSail', action: 'move', to: 3 });
+
+  test('Escape closes it first and keeps the corps and the order that is being given', () => {
+    expect(asked()).toEqual(some({ province: 0, corps: [1], action: 'move', confirmSail: { action: 'move', to: 3 } }));
+    expect(select(asked(), { type: 'escape' })).toEqual(some({ province: 0, corps: [1], action: 'move' }));
+    expect(select(asked(), { type: 'done' })).toEqual(some({ province: 0, corps: [1] }));
+  });
+
+  test('takes the place of the one about war, and goes when something else is chosen', () => {
+    const war = some({ province: 0, corps: [1], action: 'attack', confirmWar: { on: 1, attack: 3 } });
+    expect(select(war, { type: 'askSail', action: 'attack', to: 3 })).toEqual(some({ province: 0, corps: [1], action: 'attack', confirmSail: { action: 'attack', to: 3 } }));
+    expect(select(asked(), { type: 'action', action: null })).toEqual(some({ province: 0, corps: [1] }));
+    expect(select(asked(), { type: 'openFaction', faction: 1 }).confirmSail).toBeNull();
+  });
+
+  test('goes when no corps is left to send, or the one there is has to fight', () => {
+    const { s, corps } = game();
+    const mine = corps('me', 'a', 1000);
+    const open = { ...asked(), corps: [mine.id] };
+    expect(select(open, { type: 'stateChanged', state: s })).toBe(open);
+    mine.engaged = true;
+    expect(select(open, { type: 'stateChanged', state: s }).confirmSail).toBeNull();
+    s.corps = [];
+    expect(select(open, { type: 'stateChanged', state: s })).toEqual(some({ province: 0 }));
+  });
+});
+
+test('a zone has no pages', () => {
+  const { s, p } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, seas: 'bay', seaLinks: 'a-bay' });
+  expect(select(some({ province: p('bay'), page: 'raise' }), { type: 'stateChanged', state: s })).toEqual(some({ province: p('bay') }));
+});

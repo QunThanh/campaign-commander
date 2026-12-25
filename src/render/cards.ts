@@ -1,5 +1,6 @@
 import type { Relation } from '../core/diplomacy.ts';
 import type { Box, Bundle, Point, SizeMark } from '../core/packs/types.ts';
+import { placeAt } from '../core/places.ts';
 import { lodOf, toScreen, type View } from '../core/view.ts';
 import type { Crossings } from './crossings.ts';
 import type { CardItem, Scene } from './scene.ts';
@@ -36,6 +37,8 @@ const PAD = 0.14;
 const TAIL = 0.13;
 const LEFT_END = 0.24;
 const RANK_WIDTH = 0.42;
+/** How far a ship reaches beyond its plate: behind it, before it, and from the middle of the frame down to the keel. */
+const SHIP = { stern: 0.44, bow: 0.58, keel: 0.96 };
 
 export interface CardLayout {
   size: number; line: number; frameW: number; frameH: number; imageSize: number; bandH: number; notch: number;
@@ -46,6 +49,8 @@ export interface CardLayout {
   /** From the left side of the frame to the middle of the rank. */
   rankAt: number;
   left: number; right: number;
+  /** What the ship adds behind and before the plate and below the frame; 0 on land. */
+  stern: number; bow: number; keel: number;
 }
 
 /** Sizes of all parts of a card. */
@@ -53,11 +58,13 @@ export function cardLayout({ size, tabW, menW, item }: Pick<CardBox, 'size' | 't
   const { w, h, image, tuck } = FRAMES[item.relation];
   const textH = textHeight(size);
   const strengthW = Math.max(menW, textH * 1.7);
+  const [stern, bow, keel] = item.atSea ? [size * SHIP.stern, size * SHIP.bow, size * (SHIP.keel - h / 2)] : [0, 0, 0];
   return {
     size, line: Math.max(1.5, size * 0.05), frameW: size * w, frameH: size * h, imageSize: size * image, bandH: size * 0.74, notch: size * 0.15,
     name: nameOf(item), nameSize: nameHeight(size), tabW, tabH: tabW > 0 ? nameHeight(size) : 0,
     men: menText(item), menSize: textH * 1.35, textH, strengthAt: size * (PAD - tuck) + strengthW / 2,
-    rankAt: size * RANK_WIDTH / 2, left: size * (w / 2 + (item.rank > 0 ? RANK_WIDTH + TAIL : LEFT_END)), right: size * (w / 2 - tuck + PAD * 2 + TAIL) + strengthW,
+    rankAt: size * RANK_WIDTH / 2, stern, bow, keel,
+    left: size * (w / 2 + (item.rank > 0 ? RANK_WIDTH + TAIL : LEFT_END)) + stern, right: size * (w / 2 - tuck + PAD * 2 + TAIL) + strengthW + bow,
   };
 }
 
@@ -89,12 +96,12 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
       size, item, menW: item.men === null ? textHeight(size) * 0.9 : widthOf(menText(item), textHeight(size) * 1.35),
       tabW: name ? widthOf(name, nameHeight(size)) + size * 0.36 : 0,
     };
-    const { left, right, frameH, tabH } = cardLayout(scale);
-    return { scale, left, right, frameH, h: frameH + tabH };
+    const { left, right, frameH, tabH, keel } = cardLayout(scale);
+    return { scale, left, right, frameH, keel, h: frameH + tabH + keel };
   };
   /** Puts a card with the middle of its frame at `cx`, and returns where the next one above it ends. */
-  const put = ({ scale, left, right, frameH, h }: ReturnType<typeof measure>, cx: number, bottom: number): number => {
-    const box = { ...scale, corps: scale.item.corps, province: scale.item.province, x: cx - left, y: bottom - h, w: left + right, h, cx, cy: bottom - frameH / 2 };
+  const put = ({ scale, left, right, frameH, keel, h }: ReturnType<typeof measure>, cx: number, bottom: number): number => {
+    const box = { ...scale, corps: scale.item.corps, province: scale.item.province, x: cx - left, y: bottom - h, w: left + right, h, cx, cy: bottom - keel - frameH / 2 };
     if (box.x <= view.w && box.x + box.w >= 0 && box.y <= view.h && box.y + h >= 0) boxes.push(box);
     return bottom - h - GAP;
   };
@@ -110,9 +117,9 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
       roads.set(place.road, road);
       return false;
     });
-    const province = bundle.map.provinces[index];
-    if (!province) continue;
-    const [cx, y] = toScreen(view, province.x, province.y);
+    const place = placeAt(bundle.map, index);
+    if (!place) continue;
+    const [cx, y] = toScreen(view, place.x, place.y);
     if (cx < -MARGIN || y < -MARGIN || cx > view.w + MARGIN || y > view.h + 2 * MARGIN) continue;
     let bottom = y - (scene.raised.has(index) ? symbolRadius(view.k) * 1.1 : 2) - GAP;
     for (const item of staying) if (!item.far || lod === 'near') bottom = put(measure(item), cx, bottom);

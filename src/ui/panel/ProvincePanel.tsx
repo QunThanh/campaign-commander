@@ -52,8 +52,8 @@ export function ProvincePanel(props: Props) {
   const wall = built.includes(balance.buildings.wall) ? (state.wall[index] ?? 0) : null;
   const cultures = state.cultures[index] ?? {};
   // Occupied land gives its owner nothing and nobody is born there.
-  const { tax, buildings: earned } = world.rules.economy.provinceIncome(world, state, index);
-  const [income, growth] = holder === owner ? [tax + earned, world.rules.economy.growth(world, state, index)] : [0, 0];
+  const { tax, buildings: earned, ports } = world.rules.economy.provinceIncome(world, state, index);
+  const [income, growth] = holder === owner ? [tax + earned + ports, world.rules.economy.growth(world, state, index)] : [0, 0];
 
   if (page === 'raise' && isMine) return <RaisePage key={index} game={game} province={index} isLocked={isLocked} onCommand={onCommand} onBack={() => onPage(null)} onClose={onClose} />;
   if (page === 'build' && !work && buildable.length > 0) return <BuildPage {...props} name={province.name} color={onDark(color)} buildings={buildable.flatMap(known)} />;
@@ -165,7 +165,8 @@ function BuildPage({ game, province, name, color, buildings, isLocked, onCommand
   );
 }
 
-function Troops({ game, province, onCorps }: { game: Game; province: number; onCorps: (corps: number) => void }) {
+/** Who stands in a province or a sea zone, as far as the player can tell. */
+export function Troops({ game, province, onCorps }: { game: Game; province: number; onCorps: (corps: number) => void }) {
   const { world, state, bundle } = game;
   const here = corpsAt(state, province);
   const ours = here.filter((corps) => friendly(state, corps.faction, state.player));

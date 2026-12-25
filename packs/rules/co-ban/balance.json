@@ -3,7 +3,7 @@
   "jointAttackBonus": [0,0,0.05,0.15,0.25,0.35],
   "attack": {"chinh-quy":1.1,"quan-dan":0.7,"co-dong":1.25,"cong-pha":0,"tren-khong":1.3},
   "defence": {"chinh-quy":1.3,"quan-dan":0.9,"co-dong":0.8,"cong-pha":0,"tren-khong":1},
-  "buildings": {"wall":"tuong","moat":"hao","barracks":"trai","stable":"ngua","forge":"ren","tower":"thap","medic":"y"},
+  "buildings": {"wall":"tuong","moat":"hao","barracks":"trai","stable":"ngua","forge":"ren","tower":"thap","medic":"y","port":"cang"},
   "siegeClass": "cong-pha",
   "regularClass": "chinh-quy",
   "levyClass": "quan-dan",
@@ -46,7 +46,8 @@
     "ren": {"price":1200,"turns":2,"needs":null,"tax":0,"growth":0},
     "hao": {"price":500,"turns":2,"needs":null,"tax":0,"growth":0},
     "thap": {"price":300,"turns":1,"needs":null,"tax":0,"growth":0},
-    "y": {"price":600,"turns":1,"needs":null,"tax":0,"growth":0.001}
+    "y": {"price":600,"turns":1,"needs":null,"tax":0,"growth":0.001},
+    "cang": {"price":1500,"turns":3,"needs":null,"tax":0,"growth":0,"money":100,"coast":true}
   },
   "economy": {
     "startMoney": 1500,
@@ -60,6 +61,7 @@
     "campPrice": 0.75,
     "enginePrice": 120,
     "moneyPerPoint": 300,
+    "seaWage": 2,
     "wages": {"chinh-quy":35,"quan-dan":25,"co-dong":60,"cong-pha":0,"tren-khong":60},
     "prices": {"chinh-quy":150,"quan-dan":150,"co-dong":300,"cong-pha":0,"tren-khong":300}
   },
@@ -71,7 +73,7 @@
   },
   "stability": {"riotAt":50,"guardMen":1000,"guard":4,"foreign":-3,"assimilating":-1,"warnTurns":5,"rebelShare":0.15,"rebelMin":500,"rebelMoney":500},
   "assimilation": {"turns":30,"minShare":0.2,"costPerThousand":5},
-  "buildable": ["thanh","tuong","cho","ruong","trai","ngua","ren","hao","thap","y"],
+  "buildable": ["thanh","tuong","cho","ruong","trai","ngua","ren","hao","thap","y","cang"],
   "buildableOccupied": ["hao","thap"],
   "maxAllies": 2,
   "relations": {"start":10,"friend":30,"ally":60,"hatred":-60,"driftTurns":5,"effortTurns":30,"maxEfforts":2,"improve":2,"provoke":-5,"warTarget":-50,"warFriends":-20,"warHaters":15,"unjustWar":-10,"landTaken":-20,"allianceTurns":35,"allianceKept":10,"allianceBroken":-40,"allianceBrokenOthers":-10,"breakTruce":5,"allianceRetry":5},

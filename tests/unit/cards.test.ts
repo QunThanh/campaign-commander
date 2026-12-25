@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Bundle } from '../../src/core/packs/types.ts';
 import type { View } from '../../src/core/view.ts';
-import { cardAt, corpsInBox, markOf, placeCards, type CardBox } from '../../src/render/cards.ts';
+import { cardAt, cardLayout, corpsInBox, markOf, placeCards, type CardBox } from '../../src/render/cards.ts';
 import { Crossings } from '../../src/render/crossings.ts';
 import { sceneOf, type Scene } from '../../src/render/scene.ts';
 import { testGame } from '../helpers/world.ts';
@@ -136,4 +136,42 @@ test('corps that fire from afar, defend or are foreign stay where they are', () 
   guard.order = { type: 'defend' };
   foe.order = { type: 'attack', to: p('home') };
   expect(cards().map(({ x, y }) => [x, y])).toEqual(before);
+});
+
+/** The same corps on land and on a ship. */
+const afloat = () => {
+  const g = testGame({ links: 'home', factions: { me: 'home', enemy: '' }, wars: ['me-enemy'], seas: 'bay gulf', seaLinks: 'home-bay bay-gulf' });
+  const boxesAt = (...at: string[]) => {
+    g.s.corps = [];
+    for (const place of at) g.corps('me', place, 5000);
+    return place(sceneOf(g.w, g.s, []), g.w.bundle, view(1.5)).filter((box) => box.corps !== null);
+  };
+  return { ...g, boxesAt };
+};
+
+test('a corps on a ship has a larger card, which can be hit at the bow, the stern and the keel', () => {
+  const { boxesAt } = afloat();
+  const [ship] = boxesAt('bay');
+  const [plain] = boxesAt('home');
+  expect(ship!.w).toBeGreaterThan(plain!.w);
+  expect(ship!.h).toBeGreaterThan(plain!.h);
+  const layout = cardLayout(ship!);
+  const [bow, stern, keel] = [ship!.cx + layout.right, ship!.cx - layout.left, ship!.cy + layout.frameH / 2 + layout.keel];
+  expect([ship!.x + ship!.w, ship!.x, ship!.y + ship!.h].map(Math.round)).toEqual([bow, stern, keel].map(Math.round));
+  expect(cardAt([ship!], bow - 1, ship!.cy)).toBe(ship);
+  expect(cardAt([ship!], stern + 1, ship!.cy)).toBe(ship);
+  expect(cardAt([ship!], ship!.cx, keel - 1)).toBe(ship);
+});
+
+test('ships in one zone do not cover each other', () => {
+  const [one, two] = afloat().boxesAt('bay', 'bay');
+  expect(overlap(one!, two!)).toBe(false);
+});
+
+test('a corps that sails on is shown between the two zones', () => {
+  const g = afloat();
+  const ship = g.corps('me', 'bay', 5000, { order: { type: 'move', to: g.p('gulf') } });
+  const [box] = place(sceneOf(g.w, g.s, []), g.w.bundle, view(1.5)).filter(({ corps }) => corps === ship.id);
+  // The zones lie at 0 and 10, seen from -50 with 1.5 pixels per unit.
+  expect(box!.x + box!.w / 2).toBeCloseTo(82.5);
 });

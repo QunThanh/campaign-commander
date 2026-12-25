@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { planOf, reachable, routeOf } from '../../src/core/march.ts';
 import { startGame } from '../../src/core/setup.ts';
 import { LORDS, mockup, toMockup } from '../helpers/mockup.ts';
-import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
+import { landOnly, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 import { testGame } from '../helpers/world.ts';
 
 test('a corps rides two provinces only when more than half of it is cavalry and it has no siege engines', () => {
@@ -15,7 +15,8 @@ test('a corps rides two provinces only when more than half of it is cavalry and 
 });
 
 test('routes match the mockup while fighting one enemy', async () => {
-  const w = (await realWorlds())[SU_CHEP]!;
+  // The mockup has no sea.
+  const w = landOnly((await realWorlds())[SU_CHEP]!);
   const s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 3 });
   // The mockup knows no chieftains; without them their land is ordinary unowned land.
   s.owner = s.owner.map((owner) => (owner > LORDS.length ? 0 : owner));

@@ -4,7 +4,7 @@ export const tinyBalance = {
   jointAttackBonus: [0, 0, 0.05],
   attack: { linh: 1 },
   defence: { linh: 1.1 },
-  buildings: { wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai' },
+  buildings: { wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai', port: 'trai' },
   siegeClass: 'linh', regularClass: 'linh', levyClass: 'linh', cavalryClass: 'linh',
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.1, wallBonus: 0.35, moatBonus: 0.2, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
@@ -27,9 +27,9 @@ export const tinyBalance = {
   recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 },
   cultureMix: 0.2,
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
-  construction: { thanh: { price: 1000, turns: 4, needs: null, tax: 0.2, growth: 0.0025 }, trai: { price: 800, turns: 2, needs: null, tax: 0, growth: 0 } },
+  construction: { thanh: { price: 1000, turns: 4, needs: null, tax: 0.2, growth: 0.0025, money: 0, coast: false }, trai: { price: 800, turns: 2, needs: null, tax: 0, growth: 0, money: 0, coast: false } },
   economy: {
-    startMoney: 1500, taxPerThousand: 10, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300,
+    startMoney: 1500, taxPerThousand: 10, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
     wages: { linh: 35 }, prices: { linh: 150 },
   },
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },

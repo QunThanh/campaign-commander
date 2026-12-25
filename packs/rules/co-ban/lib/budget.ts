@@ -98,7 +98,7 @@ export function buildingPlans(w: World, s: GameState, faction: number, purse: Pu
     const { tax } = w.rules.economy.provinceIncome(w, s, province);
     const people = (w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0) * WORTH_OF_A_PERSON;
     return Object.entries(construction).flatMap(([building, plan]) => {
-      const gain = tax * plan.tax + people * plan.growth;
+      const gain = tax * plan.tax + people * plan.growth + plan.money;
       return gain > 0 && !has(province, building) ? [{ province, building, turns: plan.price / gain }] : [];
     });
   });

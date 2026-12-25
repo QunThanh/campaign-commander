@@ -3,7 +3,7 @@ import type { Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
 import { holderOf } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
-import { assimilateAllWords, cultureWords, numberWords, provinceName, stabilityWords, TEXT, turnsWords } from '../words.ts';
+import { assimilateAllWords, cultureWords, numberWords, placeName, stabilityWords, TEXT, turnsWords } from '../words.ts';
 import { Act, Head, Panel } from './parts.tsx';
 
 interface Props { game: Game; isLocked: boolean; onRun: (command: Command) => void; onShow: (province: number) => void; onBack: () => void; onClose: () => void }
@@ -32,7 +32,7 @@ export function CulturePage({ game, isLocked, onRun, onShow, onBack, onClose }: 
         {land.map(({ province }) => {
           const going = state.assimilation[province];
           const isOff = !going && assimilationProblem(world, state, player, province) !== null;
-          const name = provinceName(bundle, province);
+          const name = placeName(bundle, province);
           const holder = holderOf(state, province) - 1;
           const cost = numberWords(world.rules.economy.assimilationCost(world, state, province));
           const notes = [

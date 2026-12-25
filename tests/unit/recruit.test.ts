@@ -160,6 +160,12 @@ describe('raising a corps', () => {
     expect([raise(attacked, 'a', 500).problem, raise(attacked, 'c', 500).problem]).toEqual([null, 'besieged']);
   });
 
+  test('nor where an enemy has begun to land', () => {
+    const attacked = testGame({ links: 'a-c x', factions: { me: 'a c', enemy: 'x' }, wars: ['me-enemy'], seas: 'bay', seaLinks: 'c-bay bay-x' });
+    attacked.corps('enemy', 'bay', 1000, { order: { type: 'attack', to: attacked.p('c') }, engaged: true });
+    expect([raise(attacked, 'a', 500).problem, raise(attacked, 'c', 500).problem]).toEqual([null, 'besieged']);
+  });
+
   test('lords of the computer raise corps too, but not without end; chieftains only when they have none', () => {
     const game = testGame({
       links: 'a-b b-c c-d d-e e-f', factions: { me: 'a', lord: 'b c', chief: 'd e' }, chieftains: ['chief'], buildings: { d: ['barracks'], b: ['barracks'] }, thinking: true,

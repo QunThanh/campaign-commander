@@ -6,11 +6,13 @@ import { ruleModules } from '../../src/ruleModules.ts';
 import { tinyBalance } from './tinyBalance.ts';
 
 const CLASSES = { foot: 1, levy: 1, horse: 2, siege: 1 };
+const PLAIN = { money: 0, coast: false };
 const CONSTRUCTION: Balance['construction'] = {
-  city: { price: 2000, turns: 4, needs: null, tax: 0.2, growth: 0.0025 }, wall: { price: 1000, turns: 3, needs: 'city', tax: 0, growth: 0 },
-  market: { price: 1200, turns: 2, needs: null, tax: 0.3, growth: 0 }, farm: { price: 800, turns: 2, needs: null, tax: 0, growth: 0.005 },
-  barracks: { price: 800, turns: 2, needs: null, tax: 0, growth: 0 }, stable: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0 }, forge: { price: 1200, turns: 2, needs: null, tax: 0, growth: 0 },
-  moat: { price: 500, turns: 2, needs: null, tax: 0, growth: 0 }, tower: { price: 300, turns: 1, needs: null, tax: 0, growth: 0 }, medic: { price: 600, turns: 1, needs: null, tax: 0, growth: 0 },
+  city: { price: 2000, turns: 4, needs: null, tax: 0.2, growth: 0.0025, ...PLAIN }, wall: { price: 1000, turns: 3, needs: 'city', tax: 0, growth: 0, ...PLAIN },
+  market: { price: 1200, turns: 2, needs: null, tax: 0.3, growth: 0, ...PLAIN }, farm: { price: 800, turns: 2, needs: null, tax: 0, growth: 0.005, ...PLAIN },
+  barracks: { price: 800, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN }, stable: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN }, forge: { price: 1200, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN },
+  moat: { price: 500, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN }, tower: { price: 300, turns: 1, needs: null, tax: 0, growth: 0, ...PLAIN }, medic: { price: 600, turns: 1, needs: null, tax: 0, growth: 0, ...PLAIN },
+  port: { price: 1500, turns: 3, needs: null, tax: 0, growth: 0, money: 100, coast: true },
 };
 const BUILDINGS = Object.keys(CONSTRUCTION);
 
@@ -19,7 +21,7 @@ export const testBalance = (): Balance => ({
   marchSpeed: CLASSES,
   attack: { foot: 1, levy: 0.7, horse: 1.35, siege: 0 },
   defence: { foot: 1.1, levy: 0.9, horse: 0.9, siege: 0 },
-  buildings: { wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', forge: 'forge', tower: 'tower', medic: 'medic' },
+  buildings: { wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', forge: 'forge', tower: 'tower', medic: 'medic', port: 'port' },
   regularClass: 'foot', levyClass: 'levy', cavalryClass: 'horse', siegeClass: 'siege',
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   start: { ...structuredClone(tinyBalance.start), mixes: [[{ class: 'foot', lag: 0, share: 1 }]] },
@@ -41,6 +43,9 @@ const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: (
 export interface Setup {
   /** "a-b b-c": provinces are created in order of appearance, 10 km apart on a line. */
   links: string;
+  /** Sea zones: "bay gulf", and what they touch: "port-bay bay-gulf". p('bay') gives the place of a zone. */
+  seas?: string;
+  seaLinks?: string;
   /** Faction id -> its provinces, the capital first, or '' for none. The first faction is the player. */
   factions: Record<string, string>;
   chieftains?: string[];
@@ -70,23 +75,27 @@ export interface TestGame {
   corps: (faction: string, at: string, men: number, more?: Partial<Corps> & { class?: string }) => Corps;
 }
 
-function mapOf(links: string, terrain: Setup['terrain'] = {}): MapPack {
-  const pairs = links.split(/\s+/).filter(Boolean).map((pair) => pair.split('-') as [string, string?]);
+const words = (text = ''): string[] => text.split(/\s+/).filter(Boolean);
+
+function mapOf({ links, terrain = {}, seas, seaLinks }: Setup): MapPack {
+  const pairs = words(links).map((pair) => pair.split('-') as [string, string?]);
   const ids = [...new Set(pairs.flat().filter((id) => id !== undefined))];
   return {
     unitKm: 1, home: [0, 0, 1, 1], bounds: [0, 0, 1, 1], zoom: { max: 3, mid: 1, near: 2 },
     provinces: ids.map((id, i) => ({ id, name: id.toUpperCase(), modern: '', px: i + 1, x: i * 10, y: 0, terrain: terrain[id] ?? 'plain' })),
     links: pairs.flatMap(([a, b]) => (b === undefined ? [] : [{ a, b, border: [] }])),
+    seas: words(seas).map((id, i) => ({ id, name: id.toUpperCase(), px: 1001 + i, x: i * 10, y: 10 })),
+    seaLinks: words(seaLinks).map((pair) => { const [a = '', b = ''] = pair.split('-'); return { a, b, border: [] }; }),
     regions: [], tiles: [], rivers: [], mountains: [], labels: [],
   };
 }
 
 /** A small world and an empty board, built without startGame() so rules can be tested one by one. */
 export function testGame(setup: Setup): TestGame {
-  const map = mapOf(setup.links, setup.terrain);
+  const map = mapOf(setup);
   const p = (id: string) => {
-    const index = map.provinces.findIndex((province) => province.id === id);
-    if (index < 0) throw new Error(`no province ${id}`);
+    const index = [...map.provinces, ...map.seas].findIndex((place) => place.id === id);
+    if (index < 0) throw new Error(`no place ${id}`);
     return index;
   };
   const names = Object.keys(setup.factions);
@@ -136,7 +145,7 @@ export function testGame(setup: Setup): TestGame {
     const strength = units.reduce((sum, unit) => sum + unit.men, 0);
     const made: Corps = {
       id, faction: f(faction), number: s.corps.filter((c) => c.faction === f(faction)).length + 1, at: p(at), cameFrom: null,
-      units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: strength, raised: Math.max(strength, rest.full ?? 0), lost: 0, homes: { [p(at)]: men || 1 }, ...rest,
+      units, order: null, engaged: false, resting: false, cutOffTurns: 0, wins: 0, engines: 0, full: strength, raised: Math.max(strength, rest.full ?? 0), lost: 0, homes: { [p(at) < owner.length ? p(at) : 0]: men || 1 }, ...rest,
     };
     s.corps.push(made);
     return made;

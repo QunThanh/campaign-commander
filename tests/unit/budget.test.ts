@@ -87,6 +87,13 @@ describe('what a lord builds', () => {
     expect(plansOf(game)).toEqual([['d', 'farm'], ['b', 'medic']]);
   });
 
+  test('a port where it pays back soonest, and none without a coast', () => {
+    // Its money comes back after 15 turns; a market brings 60 a turn for 1,200 where 20,000 people live.
+    const sea = { seas: 'bay', seaLinks: 'd-bay', people: { b: 10_000, c: 10_000, d: 20_000 }, buildings: { b: ['barracks'], c: ['farm'], d: ['farm'] } };
+    expect(best(board(sea))).toEqual(['d', 'port']);
+    expect(plansOf(board({ ...sea, seas: '', seaLinks: '' })).some(([, building]) => building === 'port')).toBe(false);
+  });
+
   test('a forge when an enemy has walls, and it saves for it', () => {
     expect(best(board(walled))).toEqual(['c', 'forge']);
     expect(best(board({ ...walled, money: { lord: 1199 } }))).toBeNull();

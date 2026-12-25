@@ -9,7 +9,8 @@ const has = (w: World, s: GameState, province: number, role: 'barracks' | 'medic
 
 const isBesieged = (w: World, s: GameState, province: number): boolean => {
   const holder = holderOf(s, province) - 1;
-  return [province, ...(w.graph.neighbours[province] ?? [])].some((place) =>
+  // Whoever is landing fights from the sea.
+  return [province, ...(w.graph.ways[province] ?? [])].some((place) =>
     corpsAt(s, place).some((other) => other.engaged && other.order?.type === 'attack' && other.order.to === province && hostile(s, other.faction, holder)));
 };
 

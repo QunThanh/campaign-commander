@@ -121,3 +121,14 @@ test('provinceAt falls back to a centre within reach', () => {
   expect(game.provinceAt(x, y, 0)).toBeNull();
   expect(game.provinceAt(x + 3, y, 14)).toBe(index);
 });
+
+test('provinceAt finds a sea zone only where there is neither land nor the seat of a small island', () => {
+  const game = gameOf(real);
+  const { provinces, seas } = real.map;
+  expect(seas.map(({ x, y }) => game.provinceAt(x, y, 0))).toEqual(seas.map((_, i) => provinces.length + i));
+  // Its seat lies outside the code image, above a zone.
+  const island = provinces.findIndex((p) => p.id === 'van-don');
+  const { x, y } = provinces[island]!;
+  expect(game.provinceAt(x, y, 14)).toBe(island);
+  expect(game.provinceAt(-400, 3000, 0)).toBeNull();
+});

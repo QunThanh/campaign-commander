@@ -1,4 +1,5 @@
 import type { MapPack, Point } from '../core/packs/types.ts';
+import { placeAt } from '../core/places.ts';
 import type { OrderItem } from './scene.ts';
 import { smooth, walk } from './shapes.ts';
 
@@ -10,7 +11,7 @@ export class Crossings {
 
   constructor(map: MapPack) {
     this.map = map;
-    for (const { a, b, border } of map.links) {
+    for (const { a, b, border } of [...map.links, ...map.seaLinks]) {
       const { length, at } = walk(border);
       if (!(length > 0)) continue;
       const { x, y } = at(length / 2);
@@ -19,30 +20,30 @@ export class Crossings {
     }
   }
 
-  /** World points an order runs through: middles of provinces, and of the borders in between. */
+  /** World points an order runs through: middles of provinces and sea zones, and of the borders in between. */
   routeOf(order: OrderItem): Point[] {
     const known = this.routes.get(order);
     if (known) return known;
-    const provinces = order.path.flatMap((index) => this.map.provinces[index] ?? []);
-    const route = provinces.flatMap((province, i): Point[] => {
-      const crossing = i === 0 ? undefined : this.middles.get(`${provinces[i - 1]?.id}/${province.id}`);
-      return crossing ? [crossing, [province.x, province.y]] : [[province.x, province.y]];
+    const places = order.path.flatMap((index) => placeAt(this.map, index) ?? []);
+    const route = places.flatMap((place, i): Point[] => {
+      const crossing = i === 0 ? undefined : this.middles.get(`${places[i - 1]?.id}/${place.id}`);
+      return crossing ? [crossing, [place.x, place.y]] : [[place.x, place.y]];
     });
     this.routes.set(order, route);
     return route;
   }
 
-  /** The part of the route up to the province before the target, and the rest. */
+  /** The part of the route up to the last place before the target, and the rest. */
   split(order: OrderItem): { march: Point[]; last: Point[] } {
     const route = this.routeOf(order);
-    const from = order.path.length < 2 ? undefined : this.map.provinces[order.path.at(-2) ?? -1];
+    const from = order.path.length < 2 ? undefined : placeAt(this.map, order.path.at(-2) ?? -1);
     const at = route.findIndex(([x, y]) => x === from?.x && y === from.y);
     return at < 0 ? { march: route, last: [] } : { march: route.slice(0, at + 1), last: route.slice(at) };
   }
 
-  /** Half way along the part of an order up to the next province, on the curve its arrow follows. Null when it leads nowhere. */
+  /** Half way along the part of an order up to the next place, on the curve its arrow follows. Null when it leads nowhere. */
   middleOf(order: OrderItem): Point | null {
-    const next = this.map.provinces[order.path[1] ?? -1];
+    const next = placeAt(this.map, order.path[1] ?? -1);
     const route = this.routeOf(order);
     const end = next ? route.findIndex(([x, y]) => x === next.x && y === next.y) : -1;
     if (end < 1) return null;

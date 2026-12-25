@@ -5,7 +5,7 @@ import type { Game } from '../../core/game.ts';
 import { afterReinforce, mostToJoin, reinforceProblem, type ReinforceKind } from '../../core/recruit.ts';
 import type { Corps } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
-import { joinLimitWords, kindName, numberWords, provinceName, raiseRefusal, rankAfterWords, TEXT, unitsWords, upkeepWords } from '../words.ts';
+import { joinLimitWords, kindName, numberWords, placeName, raiseRefusal, rankAfterWords, TEXT, unitsWords, upkeepWords } from '../words.ts';
 import { Face, Head, Panel, sideOf } from './parts.tsx';
 
 interface Props { game: Game; corps: Corps; isLocked: boolean; onCommand: (command: Command) => void; onBack: () => void; onClose: () => void }
@@ -41,7 +41,7 @@ export function ReinforcePage({ game, corps, isLocked, onCommand, onBack, onClos
 
   return (
     <Panel place="details" name={TEXT.corps.reinforce} about={corps.id}>
-      <Head title={TEXT.corps.reinforce} note={TEXT.corps.at(corps.number, provinceName(bundle, at))} onBack={onBack} onClose={onClose} />
+      <Head title={TEXT.corps.reinforce} note={TEXT.corps.at(corps.number, placeName(bundle, at))} onBack={onBack} onClose={onClose} />
       <div className="body">
         <div className="men" style={{ '--part': `${Math.min(100, (men / Math.max(1, limit.men)) * 100)}%` } as CSSProperties}>
           <input type="range" min={1} max={Math.max(1, limit.men)} value={Math.min(men, limit.men)} aria-label={TEXT.province.menSlider} disabled={isOff} onChange={(event) => onMen(event.target.value)} />
