@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import type { Command } from '../core/commands.ts';
+import { realmCommand, type Command } from '../core/commands.ts';
 import { Game } from '../core/game.ts';
 import type { World } from '../core/rules.ts';
 import { toSave } from '../core/save.ts';
@@ -30,6 +30,7 @@ import { Act, Ask } from './panel/parts.tsx';
 import { PeaceTable } from './panel/PeaceTable.tsx';
 import { ProvincePanel } from './panel/ProvincePanel.tsx';
 import { Rail } from './panel/Rail.tsx';
+import { RealmQuestion } from './panel/RealmQuestion.tsx';
 import { ReinforcePage } from './panel/ReinforcePage.tsx';
 import { SailQuestion } from './panel/SailQuestion.tsx';
 import { SeaPanel } from './panel/SeaPanel.tsx';
@@ -80,7 +81,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [autosave, game, world]);
 
   const { state, revision } = game;
-  const { action, confirmWar, confirmSail, draft, faction } = selection;
+  const { action, confirmWar, confirmSail, draft, faction, realm } = selection;
   const corps = state.corps.filter(({ id }) => selection.corps.includes(id));
   const isOwn = corps.length > 0 && corps.every((one) => one.faction === state.player);
   const isDrafting = draft !== null;
@@ -197,7 +198,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [game, save]);
 
   /** A question comes first: Space must not end the turn behind it. */
-  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null;
+  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null || selection.realm !== null;
   const onSpace = useCallback(() => {
     if (!isLocked && !isAsking) void onEndTurn();
   }, [isAsking, isLocked, onEndTurn]);
@@ -209,7 +210,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [autosave, onExit, world]);
 
   useEffect(() => close, [close]);
-  useEffect(() => game.subscribe(() => send({ type: 'stateChanged', state: game.state })), [game]);
+  useEffect(() => game.subscribe(() => send({ type: 'stateChanged', world, state: game.state })), [game, world]);
   // A new game is on disk before its first turn.
   useEffect(save, [save]);
 
@@ -229,7 +230,7 @@ export function GameScreen({ world, start, onExit }: Props) {
       return (
         <PeaceTable
           game={game} draft={draft} view={demand} isLocked={isLocked} onDraft={onDraft} onCancel={onEscape}
-          onSign={() => onCommand({ type: 'demandPeace', from: draft.from, demand: { provinces: draft.provinces, men: draft.men, money: draft.money } })}
+          onSign={() => onCommand({ type: 'demandPeace', from: draft.from, demand: { provinces: draft.provinces, men: draft.men, money: draft.money, vassal: draft.vassal } })}
         />
       );
     }
@@ -247,7 +248,8 @@ export function GameScreen({ world, start, onExit }: Props) {
       return (
         <FactionPanel
           game={game} faction={faction} isLeaving={selection.leaving === faction} isLocked={isLocked} onCommand={onCommand} onLeaving={(isAsked) => send({ type: 'askLeave', faction: isAsked ? faction : null })} onFaction={onFaction} onClose={onCloseCountry}
-          onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0, money: 0 })}
+          onRealm={(act) => { setProblem(''); send({ type: 'askRealm', act, on: faction }); }}
+          onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0, money: 0, vassal: false })}
         />
       );
     }
@@ -287,6 +289,7 @@ export function GameScreen({ world, start, onExit }: Props) {
             {hasFailed && <p className="notice bad" role="alert">{TEXT.game.turnFailed}</p>}
             {problem && <p className="notice bad" role="alert">{problem}</p>}
             {confirmWar && <WarQuestion game={game} on={confirmWar.on} onYes={onDeclareWar} onNo={onEscape} />}
+            {realm && <RealmQuestion game={game} act={realm.act} on={realm.on} isLocked={isLocked} onYes={() => onCommand(realmCommand(realm.act, realm.on))} onNo={onEscape} />}
             {confirmSail && sailing && <SailQuestion question={sailing} onYes={() => sendCorps(confirmSail.action, confirmSail.to, true)} onNo={onEscape} />}
             {selection.isDisbanding && isOwn && corps[0] && <DisbandQuestion game={game} corps={corps[0]} onYes={() => onCommand({ type: 'disband', corps: corps[0]?.id ?? -1 })} onNo={onEscape} />}
             {!confirmWar && !sailing && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}

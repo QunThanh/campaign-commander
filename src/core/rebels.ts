@@ -50,7 +50,7 @@ function countryOf({ w, s }: Turn, provinces: readonly number[], place: number):
   return {
     id: `rebels-${number}`, name: rebels.name.replace('{province}', () => w.bundle.map.provinces[capital]?.name ?? ''),
     color: rebels.colors.find((color) => !colors.has(color)) ?? rebels.colors[number % rebels.colors.length] ?? '#cccccc',
-    kind: 'major', capital, alive: true, culture: cultureOf(s, provinces), money: w.bundle.balance.stability.rebelMoney, taxLevel: 'normal', taxed: { level: 'normal', turns: w.bundle.balance.economy.taxTurns }, isRebel: true,
+    kind: 'major', capital, alive: true, culture: cultureOf(s, provinces), money: w.bundle.balance.stability.rebelMoney, taxLevel: 'normal', taxed: { level: 'normal', turns: w.bundle.balance.economy.taxTurns }, isRebel: true, lord: null, restless: 0,
   };
 }
 

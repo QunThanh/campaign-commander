@@ -2,17 +2,23 @@ import type { Rules, World } from '../../../src/core/rules.ts';
 import { holderOf, menOf, type GameState } from '../../../src/core/state.ts';
 
 /** Everything a country can throw into a war: the land it holds and its men, in points. */
-export function strengthOf(w: World, s: GameState, faction: number): number {
-  const capital = s.factions[faction]?.capital;
-  const land = s.owner.reduce((sum, _, province) => (holderOf(s, province) === faction + 1 ? sum + peace.provincePoints(w, s, province, province === capital) : sum), 0);
-  const men = s.corps.reduce((sum, corps) => (corps.faction === faction ? sum + menOf(corps) : sum), 0);
-  return land + men / peace.menPerPoint(w);
-}
+export const strengthOf = (w: World, s: GameState, faction: number): number => peace.strengths(w, s)[faction] ?? 0;
 
 /** What counts when a ceasefire is considered: who has money can go on fighting. */
 export const meansOf = (w: World, s: GameState, faction: number): number => strengthOf(w, s, faction) + (s.factions[faction]?.money ?? 0) / peace.moneyPerPoint(w);
 
 const peace: Rules['peace'] = {
+  strengths(w, s) {
+    const land = s.factions.map(() => 0);
+    const men = s.factions.map(() => 0);
+    s.owner.forEach((_, province) => {
+      const holder = holderOf(s, province) - 1;
+      if (holder >= 0) land[holder] = (land[holder] ?? 0) + peace.provincePoints(w, s, province, province === s.factions[holder]?.capital);
+    });
+    for (const corps of s.corps) men[corps.faction] = (men[corps.faction] ?? 0) + menOf(corps);
+    return land.map((points, i) => points + (men[i] ?? 0) / peace.menPerPoint(w));
+  },
+
   provincePoints(w, s, province, isCapital) {
     const { capitalBase, provinceBase, perBuilding, maxBuildings } = w.bundle.balance.peace;
     return (isCapital ? capitalBase : provinceBase) + perBuilding * Math.min(maxBuildings, s.buildings[province]?.length ?? 0);
@@ -50,6 +56,7 @@ const peace: Rules['peace'] = {
 
   menPerPoint: (w) => w.bundle.balance.peace.menPerPoint,
   moneyPerPoint: (w) => w.bundle.balance.economy.moneyPerPoint,
+  vassalPrice: (w, points) => w.bundle.balance.vassals.peaceShare * points,
 
   ceasefireChance(w, s, proposer, other) {
     const { ceasefireMin, ceasefireMax } = w.bundle.balance.peace;

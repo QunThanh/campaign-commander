@@ -4,8 +4,9 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, vassalProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
 import { hasCoast } from '../../src/core/works.ts';
+import { annexOffer } from '../../src/core/annex.ts';
 import { testGame } from '../helpers/world.ts';
 
 test('difficulties are described by the strength in the rules', () => {
@@ -94,6 +95,91 @@ test('a war is asked about with its reason or its price', () => {
   expect(warQuestion(w, s, 2).text).toBe('Hai bên đang thù ghét nhau nên đây là cuộc chiến hợp lý.');
 });
 
+test('a war is asked about with whom else it brings', () => {
+  const { w, s } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', prey: 'b', lord: 'c', chief: 'd' }, chieftains: ['chief'], vassals: ['lord-prey'] });
+  expect(warQuestion(w, s, 1).text).toBe('Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm 10 thân thiện. Bạn cũng sẽ phải đánh lord.');
+  expect(warQuestion(w, s, 3).text).not.toContain('phải đánh');
+  s.annexations = [{ by: 0, of: 3, left: 3, perTurn: 5 }];
+  s.opinions['0-3'] = 60;
+  expect(warQuestion(w, s, 3).text).toContain(' Việc nhập đất của chief sẽ dừng, tiền đã trả mất.');
+});
+
+test('a country that fights for an enemy is an enemy, and says whose war it is', () => {
+  const { w, s } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', x: 'b', v: 'c', z: 'd' }, vassals: ['x-v'], wars: ['me-x'] });
+  expect(opinionWords(w, s, 2).label).toBe('Kẻ thù');
+  expect(warQuestion(w, s, 2).text).toBe('Họ đang cùng phe với kẻ thù của bạn nên đây là cuộc chiến hợp lý.');
+  expect(hostilityWords(s, 2)).toBe('Họ là kẻ thù vì chiến tranh giữa bạn và x. Muốn đòi đất của họ thì phải tuyên chiến riêng.');
+  expect([hostilityWords(s, 1), hostilityWords(s, 3)]).toEqual([null, null]);
+});
+
+describe('vassals and purchases', () => {
+  const realm = () => testGame({ links: 'a-b b-c c-d', factions: { me: 'a', vassal: 'b', ally: 'c', foe: 'd' }, vassals: ['me-vassal'], alliances: ['me-ally'], money: { me: 0 } });
+
+  test('asking an ally tells the chance and that it does not count as a win', () => {
+    const { w, s } = realm();
+    const chance = percentWords(w.rules.relations.vassalChance(w, s, 0, 2));
+    expect(realmQuestion(w, s, 'askVassal', 2)).toEqual({ title: 'Mời ally làm chư hầu?', text: `Họ nhận lời ${chance}. Chư hầu không tính là đã thắng, phải nhập đất xong mới tính.`, warning: null });
+  });
+
+  test('buying tells the whole price, and what is missing', () => {
+    const { w, s } = realm();
+    const { total, perTurn, missing } = annexOffer(w, s, 0, 1);
+    expect(missing).toBeGreaterThan(0);
+    expect(realmQuestion(w, s, 'annex', 1)).toEqual({
+      title: 'Nhập đất của vassal?',
+      text: `Tổng ${numberWords(total)} tiền trong 8 lượt, mỗi lượt ${numberWords(perTurn)}. Thiếu tiền giữa chừng, hoặc thân thiện xuống dưới 60, thì việc nhập dừng và tiền đã trả mất.`,
+      warning: `Kho và số thu hiện nay còn thiếu khoảng ${numberWords(missing)} tiền.`,
+    });
+    s.factions[0]!.money = 1_000_000;
+    expect(realmQuestion(w, s, 'annex', 1).warning).toBeNull();
+  });
+
+  test('stopping and letting go tell what is lost', () => {
+    const { w, s } = realm();
+    expect(realmQuestion(w, s, 'stopAnnex', 1)).toEqual({ title: 'Dừng nhập đất của vassal?', text: 'Tiền đã trả sẽ mất.', warning: null });
+    expect(realmQuestion(w, s, 'releaseVassal', 1)).toEqual({ title: 'Thả vassal?', text: 'vassal sẽ giảm 40 thân thiện với bạn, mọi nước khác giảm 10.', warning: null });
+    s.annexations = [{ by: 0, of: 1, left: 3, perTurn: 5 }];
+    expect(realmQuestion(w, s, 'releaseVassal', 1).text).toContain('Việc nhập đất của vassal sẽ dừng, tiền đã trả mất.');
+  });
+
+  test('a purchase that an unfriendly act would end is named', () => {
+    const { w, s } = testGame({ links: 'a-b a-c a-d a-e', factions: { me: 'a', vassal: 'b', prey: 'c', second: 'd', friend: 'e' }, vassals: ['me-vassal', 'me-second'], alliances: ['me-friend'] });
+    s.annexations = [{ by: 0, of: 1, left: 1, perTurn: 5 }];
+    s.opinions = { '0-1': 60 };
+    const words = 'Việc nhập đất của vassal sẽ dừng, tiền đã trả mất.';
+    const texts = () => [warQuestion(w, s, 2).text, realmQuestion(w, s, 'releaseVassal', 2).text, realmQuestion(w, s, 'releaseVassal', 3).text, breakQuestion(w, s, 4)].map((text) => text.includes(words));
+    expect(texts()).toEqual([true, false, true, true]);
+    s.opinions = { '0-1': 100 };
+    expect(texts()).toEqual([false, false, false, false]);
+  });
+
+  test('the strength is told of an ally only', () => {
+    const g = realm();
+    g.corps('ally', 'c', 60_000);
+    const [mine, , theirs] = g.w.rules.peace.strengths(g.w, g.s).map(Math.round);
+    expect(vassalProblemWords(g.w, g.s, 2, 'notWeaker')).toBe(`Nước này chưa yếu hơn bạn (sức ${theirs} so với ${mine}).`);
+    expect(vassalProblemWords(g.w, g.s, 3, 'notWeaker')).toBe('Nước này chưa yếu hơn bạn.');
+    expect(vassalProblemWords(g.w, g.s, 2, 'tooSoon')).not.toContain('sức');
+  });
+
+  test('how a purchase and a vassal are doing, in a line', () => {
+    const { w, s } = realm();
+    const lines = () => realmLineWords(w, s, 1);
+    expect([lines(), realmLineWords(w, s, 2)]).toEqual([[], []]);
+    s.annexations = [{ by: 0, of: 1, left: 5, perTurn: 1125 }];
+    expect(lines()).toEqual([{ short: 'nhập đất còn 5 lượt', long: 'Đang nhập đất, còn 5 lượt, mỗi lượt 1.125 tiền.', isBad: false }]);
+    s.wars = testGame({ links: 'a-b', factions: { me: 'a', vassal: 'b', ally: '', foe: '' }, wars: ['foe-vassal'] }).s.wars;
+    const waiting = { short: 'nhập đất tạm dừng', long: 'Việc nhập đất tạm dừng vì họ đang có chiến tranh, còn 5 lượt.', isBad: false };
+    expect(lines()).toEqual([waiting]);
+    s.factions[1]!.restless = 2;
+    expect(lines()).toEqual([{ short: 'sắp bỏ đi', long: 'Họ muốn bỏ bạn, còn 3 lượt.', isBad: true }, waiting]);
+    s.annexations = [{ by: 3, of: 1, left: 5, perTurn: 1125 }];
+    s.factions[1]!.restless = 0;
+    expect(lines()).toEqual([]);
+    expect(opinionWords(w, s, 1).label).toBe('Chư hầu của bạn');
+  });
+});
+
 test('soldiers have the name of their own era', () => {
   const { w } = board();
   w.bundle.units.eras = [{ id: 'old', name: '' }, { id: 'now', name: '' }];
@@ -138,11 +224,30 @@ const MINE: [TurnEvent, string][] = [
   [{ type: 'effortEnded', by: 2, on: 0, kind: 'provoke' }, 'third đã thôi gây thù với bạn.'],
   [{ type: 'allied', by: 0, with: 2, accepted: true }, 'Bạn và third đã liên minh.'],
   [{ type: 'allied', by: 0, with: 2, accepted: false }, 'third từ chối liên minh với bạn.'],
+  [{ type: 'sworn', lord: 0, vassal: 2, isForced: false, left: [1] }, 'third nhận làm chư hầu của bạn.'],
+  [{ type: 'sworn', lord: 1, vassal: 2, isForced: false, left: [0] }, 'third thành chư hầu của enemy. Liên minh với bạn chấm dứt.'],
+  [{ type: 'sworn', lord: 1, vassal: 2, isForced: false, left: [] }, 'third thành chư hầu của enemy.'],
+  [{ type: 'vassalRefused', lord: 0, by: 2 }, 'third từ chối làm chư hầu của bạn.'],
+  [{ type: 'vassalRestless', lord: 0, vassal: 2, why: 'strong', left: 4 }, 'third muốn bỏ bạn vì đã mạnh hơn, còn 4 lượt.'],
+  [{ type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 1 }, 'third muốn bỏ bạn vì bất mãn, còn 1 lượt.'],
+  [{ type: 'vassalLeft', lord: 0, vassal: 2, why: 'released' }, 'Bạn thả third.'],
+  [{ type: 'vassalLeft', lord: 0, vassal: 2, why: 'strong' }, 'third bỏ bạn vì đã mạnh hơn.'],
+  [{ type: 'vassalLeft', lord: 1, vassal: 2, why: 'cold' }, 'third bỏ enemy vì bất mãn.'],
+  [{ type: 'becameEnemy', faction: 2, ours: 0, theirs: 1 }, 'third thành kẻ thù của bạn vì chiến tranh giữa bạn và enemy.'],
+  [{ type: 'vassalLeft', lord: 1, vassal: 2, why: 'lordGone' }, 'third được tự do vì enemy không còn làm nước chủ.'],
+  [{ type: 'annexStarted', by: 0, of: 2 }, 'Bạn bắt đầu nhập đất của third.'],
+  [{ type: 'annexStarted', by: 1, of: 2 }, 'enemy bắt đầu nhập đất của third.'],
+  [{ type: 'annexStopped', by: 0, of: 2, why: 'money' }, 'Việc nhập đất của third dừng vì không đủ tiền. Tiền đã trả mất.'],
+  [{ type: 'annexStopped', by: 1, of: 2, why: 'money' }, 'enemy thôi nhập đất của third.'],
+  [{ type: 'annexed', by: 0, of: 2, provinces: [2, 3], men: 1200 }, 'Bạn đã nhập đất của third: 2 tỉnh và 1.200 quân.'],
+  [{ type: 'annexed', by: 1, of: 2, provinces: [2], men: 1200 }, 'enemy đã nhập đất của third: 1 tỉnh.'],
   [{ type: 'ceasefireOffered', by: 1, to: 0, refused: false }, 'enemy xin ngưng chiến với bạn.'],
   [{ type: 'ceasefireOffered', by: 0, to: 1, refused: true }, 'enemy từ chối ngưng chiến với bạn.'],
   [{ type: 'ceasefire', sides: [1, 0] }, 'enemy và bạn đã ngưng chiến.'],
   [{ type: 'peace', winner: 0, loser: 1, provinces: [1, 2], men: 1000, money: 0 }, 'Bạn thắng enemy và ký hòa bình, nhận NEXT, FAR và 1.000 quân.'],
   [{ type: 'peace', winner: 0, loser: 1, provinces: [1, 2], men: 1000, money: 2400 }, 'Bạn thắng enemy và ký hòa bình, nhận NEXT, FAR, 1.000 quân và 2.400 tiền.'],
+  [{ type: 'peace', winner: 0, loser: 1, provinces: [1], men: 0, money: 0, vassal: true }, 'Bạn thắng enemy và ký hòa bình, nhận NEXT và enemy làm chư hầu.'],
+  [{ type: 'peace', winner: 0, loser: 1, provinces: [], men: 0, money: 0, vassal: true }, 'Bạn thắng enemy và ký hòa bình, nhận enemy làm chư hầu.'],
   [{ type: 'peace', winner: 0, loser: 1, provinces: [], men: 0, money: 300 }, 'Bạn thắng enemy và ký hòa bình, nhận 300 tiền.'],
   [{ type: 'peace', winner: 1, loser: 0, provinces: [], men: 0, money: 0 }, 'enemy thắng bạn và ký hòa bình, không đòi gì.'],
   [{ type: 'eliminated', faction: 1 }, 'enemy đã mất nước.'],
@@ -172,7 +277,8 @@ test('what others do among themselves stays unknown, news about countries travel
     { type: 'captured', province: 3, by: 1, from: 2 }, { type: 'occupied', province: 3, by: 1, from: 2 }, { type: 'liberated', province: 3, owner: 2, by: 2 },
     { type: 'merged', corps: 8, into: 9, faction: 1, province: 1 }, { type: 'attrition', corps: 8, faction: 1, province: 1, lost: 9, cutOff: true, surrounded: false },
     { type: 'assimilated', province: 1 }, { type: 'riot', province: 1 }, { type: 'calmed', province: 1 }, { type: 'deserted', faction: 1, men: 500 }, { type: 'destroyed', corps: 8, faction: 1, province: 1 }, { type: 'wallRepaired', province: 1 }, { type: 'built', province: 1, building: 'market', by: 1 }, { type: 'orderCancelled', corps: 8, faction: 1, province: 0 },
-    { type: 'effortEnded', by: 1, on: 2, kind: 'improve' }, { type: 'allied', by: 1, with: 2, accepted: false }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true },
+    { type: 'effortEnded', by: 1, on: 2, kind: 'improve' }, { type: 'allied', by: 1, with: 2, accepted: false }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true }, { type: 'vassalRefused', lord: 1, by: 2 },
+    { type: 'sworn', lord: 0, vassal: 1, isForced: true, left: [] }, { type: 'vassalRestless', lord: 1, vassal: 2, why: 'cold', left: 3 },
   ];
   expect(hidden.map((event) => eventWords(game, event))).toEqual(hidden.map(() => null));
   const news: TurnEvent[] = [
@@ -264,13 +370,16 @@ test('the treasury is told with what the next turn brings, item by item', () => 
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, people: { a: 50_000 }, buildings: { a: ['market'] }, money: { me: 2340 } });
   g.corps('me', 'a', 4000);
   const books = booksOf(g.w, g.s, 0);
-  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, ports: 0, trade: 0, wages: 140, assimilation: 0, change: 510, isShort: false, isPaused: false });
+  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, ports: 0, trade: 0, tribute: 0, wages: 140, assimilation: 0, annexation: 0, stopsAnnexing: false, change: 510, isShort: false, isPaused: false });
   expect(moneyWords({ ...books, assimilation: 25, change: 485 })).toMatchObject({ value: '2.340 (+485)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140'], ['Đồng hóa', '−25']] });
   expect(moneyWords({ ...books, isPaused: true }).warning).toBe('Lượt tới không đủ tiền nên đồng hóa tạm dừng.');
   expect(moneyWords(books)).toEqual({
     value: '2.340 (+510)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140']], warning: null,
   });
   expect(moneyWords({ ...books, ports: 100, change: 610 }).lines).toContainEqual(['Tiền cảng', '+100']);
+  expect(moneyWords({ ...books, annexation: 450, change: 60 }).lines).toContainEqual(['Nhập đất', '−450']);
+  expect(moneyWords({ ...books, stopsAnnexing: true }).warning).toBe('Lượt tới không đủ tiền nên việc nhập đất sẽ dừng.');
+  expect(moneyWords({ ...books, tribute: 40, change: 550 }).lines).toContainEqual(['Tiền cống', '+40']);
   g.s.factions[0]!.money = 0;
   g.corps('me', 'a', 20_000);
   expect(moneyWords(booksOf(g.w, g.s, 0))).toMatchObject({ value: '0 (−190)', warning: 'Lượt tới không đủ trả lương, quân sẽ đào ngũ.' });
@@ -285,7 +394,7 @@ test('disbanding tells who goes where, and which of the places are lost', () => 
 });
 
 test('raising a corps tells its wages, and warns when the next turn cannot pay them', () => {
-  const books = { tax: 300, buildings: 0, ports: 0, trade: 0, money: 100, wages: 50, assimilation: 0, change: 250, isShort: false, isPaused: false };
+  const books = { tax: 300, buildings: 0, ports: 0, trade: 0, tribute: 0, money: 100, wages: 50, assimilation: 0, annexation: 0, stopsAnnexing: false, change: 250, isShort: false, isPaused: false };
   expect(upkeepWords(books, { ...books, wages: 383, change: -83 })).toEqual({ text: 'Thêm 333 lương mỗi lượt.', warning: null });
   expect(upkeepWords(books, { ...books, money: 0, wages: 1383, change: -1083, isShort: true })).toEqual({ text: 'Thêm 1.333 lương mỗi lượt.', warning: 'Lượt tới thiếu 1.083 tiền trả lương, quân sẽ đào ngũ.' });
 });

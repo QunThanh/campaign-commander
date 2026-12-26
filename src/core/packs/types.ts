@@ -74,6 +74,13 @@ export const RELATION_NUMBERS = [
 export const ALLIANCE_NUMBERS = [
   'base', 'perPoint', 'sameCulture', 'otherCulture', 'commonEnemy', 'warOnFriend', 'alliedWithHated', 'weak', 'weakBelow', 'min', 'max',
 ] as const;
+/**
+ * The chance that a weaker ally becomes a vassal, the share of a peace that forces one, what a vassal pays its lord, after how many
+ * turns on end a discontent one leaves, and the price of annexing: money for a point of strength, but at least a share of the income.
+ */
+export const VASSAL_NUMBERS = [
+  'chanceFactor', 'chanceMin', 'chanceMax', 'retry', 'peaceShare', 'tribute', 'restlessTurns', 'annexTurns', 'annexAt', 'annexPerPoint', 'annexIncomeShare',
+] as const;
 export const DIFFICULTIES = ['easy', 'normal', 'hard', 'extreme'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 /** How hard a country taxes its land. `rate` multiplies what its provinces pay. */
@@ -135,6 +142,7 @@ export interface Balance {
   maxAllies: number;
   relations: Numbers<typeof RELATION_NUMBERS>;
   alliance: Numbers<typeof ALLIANCE_NUMBERS>;
+  vassals: Numbers<typeof VASSAL_NUMBERS>;
 }
 
 /** A building together with everything it needs, what is needed first. */

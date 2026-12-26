@@ -2,7 +2,7 @@ import { warBetween } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import { Banner } from '../art.tsx';
 import { toggleProvince, type Draft, type DraftView } from '../demand.ts';
-import { numberWords, PROBLEM_WORDS, placeName, TEXT } from '../words.ts';
+import { foesWords, numberWords, PROBLEM_WORDS, placeName, TEXT } from '../words.ts';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 
 interface Props {
@@ -23,6 +23,7 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
   const loser = state.factions[draft.from];
   if (!war || !loser) return null;
   const { minMen } = bundle.balance.combat;
+  const foes = draft.vassal ? foesWords(state, draft.from) : null;
   const theirs = state.owner.flatMap((owner, province) => (owner === draft.from + 1 || draft.provinces.includes(province) ? [province] : []));
 
   const foot = (
@@ -41,6 +42,15 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
       <div className="body">
         <p className="muted">{TEXT.peace.how} {TEXT.peace.returned}</p>
         <ul className="demands">
+          {loser.kind === 'major' && (
+            <li>
+              <label>
+                <input type="checkbox" checked={draft.vassal} disabled={isLocked || (!draft.vassal && !view.canObey)} onChange={() => onDraft({ ...draft, vassal: !draft.vassal })} />
+                <span>{TEXT.peace.vassal}<small>{view.canObey ? TEXT.peace.vassalNote : PROBLEM_WORDS.notWeaker}</small>{foes && <small className="problem">{foes}</small>}{view.outgrows && <small className="problem">{TEXT.peace.outgrows(bundle.balance.vassals.restlessTurns)}</small>}</span>
+                <strong>{points(view.vassalPrice)}</strong>
+              </label>
+            </li>
+          )}
           {theirs.map((province) => {
             const isChosen = draft.provinces.includes(province);
             return (

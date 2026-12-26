@@ -1,4 +1,5 @@
 import { loseForGood, type Turn } from './battle.ts';
+import { enemiesOf } from './diplomacy.ts';
 import type { TaxLevel } from './packs/types.ts';
 import { totalOf, type Income, type World } from './rules.ts';
 import { menOf, type GameState } from './state.ts';
@@ -16,6 +17,9 @@ export interface Books extends Income {
   wages: number;
   /** What it pays to assimilate people: nothing when the wages do not leave enough for it, and then it `isPaused`. */
   assimilation: number;
+  /** What it pays for countries it is annexing. When the money is not enough for all of them, `stopsAnnexing` is true and the youngest end. */
+  annexation: number;
+  stopsAnnexing: boolean;
   change: number;
   /** Not enough for the wages. */
   isShort: boolean;
@@ -33,13 +37,17 @@ export function assimilationCosts(w: World, s: GameState): number[] {
 }
 
 export function booksOf(w: World, s: GameState, faction: number): Books {
-  const income = w.rules.economy.incomes(w, s)[faction] ?? { tax: 0, buildings: 0, ports: 0, trade: 0 };
+  const income = w.rules.economy.incomes(w, s)[faction] ?? { tax: 0, buildings: 0, ports: 0, trade: 0, tribute: 0 };
   const [money, wages] = [s.factions[faction]?.money ?? 0, wagesOf(w, s)[faction] ?? 0];
   const cost = assimilationCosts(w, s)[faction] ?? 0;
   const left = money + totalOf(income) - wages;
   const isPaused = cost > Math.max(0, left);
   const assimilation = isPaused ? 0 : cost;
-  return { ...income, money, wages, assimilation, change: totalOf(income) - wages - assimilation, isShort: left < 0, isPaused };
+  const due = s.annexations.filter((one) => one.by === faction && enemiesOf(s, one.of).length === 0);
+  let annexation = 0;
+  for (const { perTurn } of due) if (annexation + perTurn <= Math.max(0, left) - assimilation) annexation += perTurn;
+  const stopsAnnexing = annexation < due.reduce((sum, { perTurn }) => sum + perTurn, 0);
+  return { ...income, money, wages, assimilation, annexation, stopsAnnexing, change: totalOf(income) - wages - assimilation - annexation, isShort: left < 0, isPaused };
 }
 
 /** The state as it would be if a country had another level of taxes. */

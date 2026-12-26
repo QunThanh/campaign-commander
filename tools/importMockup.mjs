@@ -272,6 +272,10 @@ json('rules/co-ban/balance.json', {
     base: 0.4, perPoint: 0.01, sameCulture: 0.2, otherCulture: -0.2, commonEnemy: 0.2, warOnFriend: -0.3, alliedWithHated: -0.3, weak: -0.15, weakBelow: 0.5,
     min: 0.05, max: 0.95,
   },
+  vassals: {
+    chanceFactor: 2, chanceMin: 0.05, chanceMax: 0.95, retry: 5, peaceShare: 0.5, tribute: 0.2, restlessTurns: 5,
+    annexTurns: 8, annexAt: 60, annexPerPoint: 300, annexIncomeShare: 0.4,
+  },
 });
 
 // ---------- Symbols ----------

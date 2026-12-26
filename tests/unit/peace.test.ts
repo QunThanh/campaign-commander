@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { truceBetween, warBetween } from '../../src/core/diplomacy.ts';
+import { hostile, lordOf, truceBetween, warBetween } from '../../src/core/diplomacy.ts';
 import { connectedOf, declareWar, demandProblem, eliminate, priceOf, proposeCeasefire, settle, signPeace, type Demand } from '../../src/core/peace.ts';
+import { opinionOf } from '../../src/core/relations.ts';
 import { menOf, type War } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
@@ -270,6 +271,16 @@ describe('signing peace', () => {
   });
 });
 
+test('a player that lost its capital plays on from another province, and has lost only without any land', () => {
+  const { w, s, p } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a b c', foe: 'd' } });
+  s.owner[p('a')] = 2;
+  s.owner[p('b')] = 2;
+  const after = runTurn(w, s).state;
+  expect([after.outcome, after.factions[0]!.alive]).toEqual([null, true]);
+  after.owner[p('c')] = 2;
+  expect(runTurn(w, after).state.outcome).toBe('lost');
+});
+
 test('eliminate removes alliances', () => {
   const { s } = testGame({ links: 'a-b', factions: { me: 'a', ally: 'b' }, alliances: ['me-ally'] });
   eliminate(s, 1);
@@ -442,5 +453,57 @@ describe('peace over the sea', () => {
     const corps = game.corps('me', 'foreign', 1000);
     settle(game.w, game.s);
     expect(corps.at).toBe(game.p('far'));
+  });
+});
+
+describe('making a beaten country a vassal', () => {
+  /** 49 points, as in the example. */
+  const beaten = () => {
+    const game = example();
+    game.take('cap', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6');
+    game.war.stakes[1].killed = 5000;
+    const demand = (...ids: string[]): Demand => ({ provinces: ids.map(game.p), men: 0, money: 0, vassal: true });
+    return { ...game, demand, problem: (...ids: string[]) => demandProblem(game.w, game.s, game.war, 0, demand(...ids)) };
+  };
+
+  test('it costs half of the points, the other half still buys land', () => {
+    const { w, s, war, demand, problem } = beaten();
+    expect(priceOf(w, s, war, 0, demand())).toBeCloseTo(24.5, 9);
+    expect([problem(), problem('cap', 'p1'), problem('cap', 'p1', 'p2')]).toEqual([null, null, 'points']);
+  });
+
+  test('only a weaker country, never all of its land, and no chieftain', () => {
+    const strong = beaten();
+    strong.corps('enemy', 'p9', 40_000);
+    expect(strong.problem()).toBe('notWeaker');
+    expect(beaten().problem(...LAND)).toBe('landLeft');
+    const small = beaten();
+    small.s.factions[1]!.kind = 'chieftain';
+    expect(small.problem()).toBe('badTarget');
+    const early = beaten();
+    early.s.occupier.fill(0);
+    expect(early.problem()).toBe('progress');
+  });
+
+  test('it signs and obeys', () => {
+    const { w, s, p, war, demand } = beaten();
+    const events = signPeace(w, s, war, 0, demand('cap'));
+    expect(events.map(({ type }) => type)).toEqual(['peace', 'sworn']);
+    expect(events[0]).toMatchObject({ winner: 0, loser: 1, provinces: [p('cap')], vassal: true });
+    expect([lordOf(s, 1), opinionOf(w, s, 0, 1), s.wars, s.truces]).toEqual([0, 10, [], []]);
+    expect(['cap', 'p1', 'p9'].map((id) => [s.owner[p(id)], s.occupier[p(id)]])).toEqual([[1, 0], [2, 0], [2, 0]]);
+  });
+
+  test('the vassal of another country changes its lord, and wars it still has become mine', () => {
+    const game = testGame({ links: 'home-a a-b b-x x-y y-z', factions: { me: 'home', enemy: 'a b', x: 'x', y: 'y', z: 'z' }, vassals: ['x-enemy'], wars: ['y-enemy'] });
+    const { w, s, p } = game;
+    game.corps('me', 'home', 5000);
+    declareWar(w, s, 0, 1);
+    s.occupier[p('a')] = 1;
+    s.occupier[p('b')] = 1;
+    const war = warBetween(s, 0, 1)!;
+    expect(demandProblem(w, s, war, 0, { provinces: [], men: 0, money: 0, vassal: true })).toBeNull();
+    signPeace(w, s, war, 0, { provinces: [], men: 0, money: 0, vassal: true });
+    expect([lordOf(s, 1), hostile(s, 0, 2), hostile(s, 0, 3), hostile(s, 2, 3)]).toEqual([0, false, true, false]);
   });
 });

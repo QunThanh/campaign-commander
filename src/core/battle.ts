@@ -4,7 +4,7 @@ import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
-import { addUnit, changeHands, corpsAt, freeNumber, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
+import { addUnit, changeHands, corpsAt, handOver, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 /** Notes for one turn, shared by its steps. */
 export interface Turn {
@@ -203,7 +203,6 @@ function strongestSide({ w, s }: Turn, attackers: Corps[], province: number): Co
 function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): void {
   const { w, s, events } = t;
   const provinces = s.owner.flatMap((owner, province) => (owner === chieftain + 1 ? [province] : []));
-  for (const province of provinces) changeHands(s, province, { owner: to + 1 });
   const left = s.corps.filter((corps) => corps.faction === chieftain);
   events.push({ type: 'chieftainJoined', faction: chieftain, by: to, provinces, men: totalMen(left) });
   const host = [...side].sort((a, b) => Number(b.faction === to) - Number(a.faction === to) || menOf(b) - menOf(a) || a.id - b.id)[0];
@@ -217,12 +216,10 @@ function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): 
         host.raised += corps.raised;
       }
       removeCorps(s, corps);
-      continue;
     }
-    corps.number = freeNumber(s, to);
-    Object.assign(corps, { faction: to, resting: false, cutOffTurns: 0, cameFrom: null });
   }
-  eliminate(s, chieftain);
+  handOver(s, chieftain, to);
+  events.push(...eliminate(s, chieftain));
 }
 
 /** Changes owner or occupier after a won assault. */

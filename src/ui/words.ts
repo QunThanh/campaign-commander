@@ -1,5 +1,6 @@
-import { orderProblem, type Problem } from '../core/commands.ts';
-import { allied, warBetween } from '../core/diplomacy.ts';
+import { annexOffer, isWaiting } from '../core/annex.ts';
+import { orderProblem, purchasesEnded, realmCommand, type Command, type Problem, type RealmAct } from '../core/commands.ts';
+import { allied, drawnIn, foesGained, lordOf, relationOf, truceBetween, warBetween, warsBehind } from '../core/diplomacy.ts';
 import { gainOf, type Books } from '../core/economy.ts';
 import { eraBehind } from '../core/eras.ts';
 import type { Game } from '../core/game.ts';
@@ -8,9 +9,9 @@ import { planOf, voyageOf } from '../core/march.ts';
 import type { Bundle, Difficulty, TaxLevel, Terrain } from '../core/packs/types.ts';
 import { placeAt } from '../core/places.ts';
 import type { mostToJoin } from '../core/recruit.ts';
-import { isFriend, isHated, opinionOf } from '../core/relations.ts';
+import { isFriend, isHated, isJustWar, opinionOf } from '../core/relations.ts';
 import type { AllianceReason, Strain, World } from '../core/rules.ts';
-import { holderOf, homecoming, isSea, menOf, type Corps, type CorpsKind, type Effort, type GameState, type TurnEvent, type Unit, type Work } from '../core/state.ts';
+import { holderOf, homecoming, isSea, menOf, type AnnexStop, type Corps, type CorpsKind, type Effort, type GameState, type TurnEvent, type Unit, type Work } from '../core/state.ts';
 import type { standingOf } from '../core/standing.ts';
 import type { SendAction } from '../core/targets.ts';
 import type { assimilateEverywhere } from '../core/assimilation.ts';
@@ -91,6 +92,17 @@ export const PROBLEM_WORDS: Record<Problem | 'busy', string> = {
   alreadyAllied: 'Hai bên đang là đồng minh.',
   notAllied: 'Hai bên không phải đồng minh.',
   maxAllies: 'Bạn đã có đủ số đồng minh tối đa.',
+  theyAreFull: 'Họ đã đủ đồng minh.',
+  ownVassal: 'Nước này là chư hầu của bạn.',
+  isVassal: 'Nước này đang là chư hầu của nước khác.',
+  notVassal: 'Nước này chưa là chư hầu của bạn.',
+  alreadyAnnexing: 'Nước này đang được nhập đất rồi.',
+  notAnnexing: 'Bạn không đang nhập đất của nước này.',
+  theyAreAtWar: 'Họ đang có chiến tranh, phải đợi xong.',
+  tooDistant: 'Nước này không giáp đất của bạn, đồng minh hay chư hầu.',
+  landLeft: 'Phải để lại cho họ ít nhất một tỉnh.',
+  notWeaker: 'Nước này chưa yếu hơn bạn.',
+  allysVassal: 'Nước này là chư hầu của đồng minh bạn.',
   alreadyActing: 'Đang có một việc với nước này rồi.',
   maxEfforts: 'Đang làm đủ số việc ngoại giao tối đa cùng lúc.',
   notActing: 'Không có việc nào đang làm với nước này.',
@@ -135,11 +147,11 @@ export function unitName(bundle: Bundle, unit: Unit): string {
 // ---------- Money ----------
 
 /** What a country has and what the next turn does to it, item by item. */
-export function moneyWords({ money, tax, buildings, ports, trade, wages, assimilation, change, isShort, isPaused }: Books): { value: string; lines: [string, string][]; warning: string | null } {
+export function moneyWords({ money, tax, buildings, ports, trade, tribute, wages, assimilation, annexation, stopsAnnexing, change, isShort, isPaused }: Books): { value: string; lines: [string, string][]; warning: string | null } {
   return {
     value: `${numberWords(money)} (${changeWords(change)})`,
-    lines: [['Thuế', changeWords(tax)], ['Công trình', changeWords(buildings)], ...(ports > 0 ? [['Tiền cảng', changeWords(ports)] as [string, string]] : []), ['Giao thương', changeWords(trade)], ['Lương', changeWords(-wages)], ...(assimilation > 0 ? [['Đồng hóa', changeWords(-assimilation)] as [string, string]] : [])],
-    warning: isShort ? 'Lượt tới không đủ trả lương, quân sẽ đào ngũ.' : isPaused ? 'Lượt tới không đủ tiền nên đồng hóa tạm dừng.' : null,
+    lines: [['Thuế', changeWords(tax)], ['Công trình', changeWords(buildings)], ...(ports > 0 ? [['Tiền cảng', changeWords(ports)] as [string, string]] : []), ['Giao thương', changeWords(trade)], ...(tribute !== 0 ? [['Tiền cống', changeWords(tribute)] as [string, string]] : []), ['Lương', changeWords(-wages)], ...(assimilation > 0 ? [['Đồng hóa', changeWords(-assimilation)] as [string, string]] : []), ...(annexation > 0 ? [['Nhập đất', changeWords(-annexation)] as [string, string]] : [])],
+    warning: isShort ? 'Lượt tới không đủ trả lương, quân sẽ đào ngũ.' : isPaused ? 'Lượt tới không đủ tiền nên đồng hóa tạm dừng.' : stopsAnnexing ? 'Lượt tới không đủ tiền nên việc nhập đất sẽ dừng.' : null,
   };
 }
 
@@ -292,8 +304,88 @@ export function experienceWords({ bundle: { balance } }: World, corps: Corps): {
 
 export function warQuestion(world: World, state: GameState, on: number): { title: string; text: string } {
   const title = `Tuyên chiến với ${state.factions[on]?.name ?? '?'}?`;
-  if (isHated(world, state, state.player, on)) return { title, text: 'Hai bên đang thù ghét nhau nên đây là cuộc chiến hợp lý.' };
-  return { title, text: `Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm ${-world.bundle.balance.relations.unjustWar} thân thiện.` };
+  const others = drawnIn(state, state.player, on);
+  const reason = () => {
+    if (isHated(world, state, state.player, on)) return 'Hai bên đang thù ghét nhau nên đây là cuộc chiến hợp lý.';
+    if (isJustWar(world, state, state.player, on)) return 'Họ đang cùng phe với kẻ thù của bạn nên đây là cuộc chiến hợp lý.';
+    return `Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm ${-world.bundle.balance.relations.unjustWar} thân thiện.`;
+  };
+  const parts = [
+    reason(),
+    ...(others.length > 0 ? [`Bạn cũng sẽ phải đánh ${namesOf(state, others)}.`] : []),
+    ...purchaseWords(world, state, { type: 'declareWar', on }),
+  ];
+  return { title, text: parts.join(' ') };
+}
+
+/** Which purchases a command would end, as a sentence, or nothing. */
+function purchaseWords(world: World, state: GameState, command: Command): string[] {
+  const ended = purchasesEnded(world, state, command);
+  return ended.length > 0 ? [`Việc nhập đất của ${namesOf(state, ended)} sẽ dừng, tiền đã trả mất.`] : [];
+}
+
+/** Whose war makes a country an enemy of the player that has no war with it, or null. */
+export function hostilityWords(state: GameState, faction: number): string | null {
+  const [war] = warBetween(state, state.player, faction) ? [] : warsBehind(state, state.player, faction);
+  if (!war) return null;
+  const nameOf = (one: number) => (one === state.player ? 'bạn' : (state.factions[one]?.name ?? '?'));
+  return `Họ là kẻ thù vì chiến tranh giữa ${nameOf(war.ours)} và ${nameOf(war.theirs)}. Muốn đòi đất của họ thì phải tuyên chiến riêng.`;
+}
+
+const namesOf = (state: GameState, factions: readonly number[]): string => factions.map((one) => state.factions[one]?.name ?? '?').join(', ');
+
+/** What the player should know before it asks a country to obey, lets it go, or begins or stops to annex it. */
+export function realmQuestion(world: World, state: GameState, act: RealmAct, on: number): { title: string; text: string; warning: string | null } {
+  const name = state.factions[on]?.name ?? '?';
+  const { player } = state;
+  const { allianceBroken, allianceBrokenOthers } = world.bundle.balance.relations;
+  switch (act) {
+    case 'askVassal': {
+      const chance = percentWords(world.rules.relations.vassalChance(world, state, player, on));
+      return { title: `Mời ${name} làm chư hầu?`, text: `Họ nhận lời ${chance}. Chư hầu không tính là đã thắng, phải nhập đất xong mới tính.`, warning: foesWords(state, on) };
+    }
+    case 'annex': {
+      const { total, perTurn, turns, missing } = annexOffer(world, state, player, on);
+      return {
+        title: `Nhập đất của ${name}?`,
+        text: `Tổng ${numberWords(total)} tiền trong ${turns} lượt, mỗi lượt ${numberWords(perTurn)}. Thiếu tiền giữa chừng, hoặc thân thiện xuống dưới ${world.bundle.balance.vassals.annexAt}, thì việc nhập dừng và tiền đã trả mất.`,
+        warning: missing > 0 ? `Kho và số thu hiện nay còn thiếu khoảng ${numberWords(missing)} tiền.` : null,
+      };
+    }
+    case 'stopAnnex': return { title: `Dừng nhập đất của ${name}?`, text: 'Tiền đã trả sẽ mất.', warning: null };
+    case 'releaseVassal': {
+      const text = `${name} sẽ giảm ${-allianceBroken} thân thiện với bạn, mọi nước khác giảm ${-allianceBrokenOthers}.`;
+      return { title: `Thả ${name}?`, text: [text, ...purchaseWords(world, state, realmCommand(act, on))].join(' '), warning: null };
+    }
+  }
+}
+
+/** Whom the player has to fight as soon as a country obeys it, or null. */
+export function foesWords(state: GameState, vassal: number): string | null {
+  const foes = foesGained(state, state.player, vassal);
+  const name = (one: number) => `${namesOf(state, [one])}${truceBetween(state, state.player, one) ? ' (khi hết hưu chiến)' : ''}`;
+  return foes.length > 0 ? `Bạn sẽ thành kẻ thù của ${foes.map(name).join(', ')}.` : null;
+}
+
+/** Why a country cannot be made a vassal. Only the strength of an ally is told: its corps can be seen anyway. */
+export function vassalProblemWords(world: World, state: GameState, faction: number, problem: Problem): string {
+  if (problem !== 'notWeaker' || !allied(state, state.player, faction)) return PROBLEM_WORDS[problem];
+  const strengths = world.rules.peace.strengths(world, state);
+  const [theirs, mine] = [faction, state.player].map((one) => numberWords(strengths[one] ?? 0));
+  return `${PROBLEM_WORDS.notWeaker.slice(0, -1)} (sức ${theirs} so với ${mine}).`;
+}
+
+export interface RealmLine { short: string; long: string; isBad: boolean }
+/** How a vassal of the player, or a country it annexes, is doing: that it wants to leave, and how the purchase goes. */
+export function realmLineWords({ bundle }: World, state: GameState, faction: number): RealmLine[] {
+  const lines: RealmLine[] = [];
+  const restless = lordOf(state, faction) === state.player ? (state.factions[faction]?.restless ?? 0) : 0;
+  if (restless > 0) lines.push({ short: 'sắp bỏ đi', long: `Họ muốn bỏ bạn, ${turnsWords(bundle.balance.vassals.restlessTurns - restless)}.`, isBad: true });
+  const purchase = state.annexations.find(({ by, of }) => by === state.player && of === faction);
+  if (!purchase) return lines;
+  const left = turnsWords(purchase.left);
+  if (isWaiting(state, purchase)) return [...lines, { short: 'nhập đất tạm dừng', long: `Việc nhập đất tạm dừng vì họ đang có chiến tranh, ${left}.`, isBad: false }];
+  return [...lines, { short: `nhập đất ${left}`, long: `Đang nhập đất, ${left}, mỗi lượt ${numberWords(purchase.perTurn)} tiền.`, isBad: false }];
 }
 
 const SMALL_NUMBERS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín', 'mười'];
@@ -327,8 +419,9 @@ export function sailQuestion(world: World, state: GameState, corps: readonly Cor
 export function opinionWords(world: World, state: GameState, faction: number): { value: number; label: string } {
   const value = opinionOf(world, state, state.player, faction);
   const labels: [boolean, string][] = [
-    [warBetween(state, state.player, faction) !== undefined, 'Kẻ thù'],
+    [relationOf(state, faction) === 'enemy', 'Kẻ thù'],
     [allied(state, state.player, faction), 'Đồng minh'],
+    [lordOf(state, faction) === state.player, 'Chư hầu của bạn'],
     [isHated(world, state, state.player, faction), 'Thù ghét'],
     [value >= world.bundle.balance.relations.ally, 'Có thể liên minh'],
     [isFriend(world, state, state.player, faction), 'Bạn bè'],
@@ -345,10 +438,11 @@ export const ALLIANCE_REASON_WORDS: Record<AllianceReason, string> = {
   weak: 'Bạn yếu hơn họ nhiều',
 };
 
-export function breakQuestion({ bundle }: World, state: GameState, faction: number): string {
-  const { allianceBroken, allianceBrokenOthers } = bundle.balance.relations;
+export function breakQuestion(world: World, state: GameState, faction: number): string {
+  const { allianceBroken, allianceBrokenOthers } = world.bundle.balance.relations;
   const name = state.factions[faction]?.name ?? '?';
-  return `Hủy liên minh với ${name}? ${name} sẽ giảm ${-allianceBroken} thân thiện với bạn, mọi nước khác giảm ${-allianceBrokenOthers}.`;
+  const text = `Hủy liên minh với ${name}? ${name} sẽ giảm ${-allianceBroken} thân thiện với bạn, mọi nước khác giảm ${-allianceBrokenOthers}.`;
+  return [text, ...purchaseWords(world, state, { type: 'endAlliance', with: faction })].join(' ');
 }
 
 export const turnsLeftWords = (state: GameState, until: number): string => `còn ${Math.max(0, until - state.turn)} lượt`;
@@ -429,6 +523,11 @@ interface Teller {
   soon: number;
 }
 
+const STOP_WORDS: Record<AnnexStop, string> = {
+  money: 'không đủ tiền', cold: 'hai bên không còn đủ thân thiện', left: 'họ không còn là chư hầu của bạn', lost: 'họ đã thuộc về nước khác', cancelled: 'bạn đã hủy',
+};
+const LEAVING_WORDS = { strong: 'đã mạnh hơn', cold: 'bất mãn' };
+
 const EVENT_WORDS: { [T in TurnEvent['type']]: (event: EventOf<T>, tell: Teller) => string | null } = {
   marched: () => null,
   clash: ({ province, winner, loser, factions, winnerLost, loserLost }, { who, Who, at, isMe }) =>
@@ -484,13 +583,31 @@ const EVENT_WORDS: { [T in TurnEvent['type']]: (event: EventOf<T>, tell: Teller)
     if (accepted) return `${Who(by)} và ${who(other)} đã liên minh.`;
     return isMe(by, other) ? `${Who(other)} từ chối liên minh với ${who(by)}.` : null;
   },
+  sworn: ({ lord, vassal, isForced, left }, { who, Who, isMe }) => {
+    // The words about the peace say it already.
+    if (isForced && !isMe(...left)) return null;
+    if (isMe(lord)) return `${Who(vassal)} nhận làm chư hầu của bạn.`;
+    return `${Who(vassal)} thành chư hầu của ${who(lord)}.${isMe(...left) ? ' Liên minh với bạn chấm dứt.' : ''}`;
+  },
+  vassalRefused: ({ lord, by }, { Who, isMe }) => (isMe(lord) ? `${Who(by)} từ chối làm chư hầu của bạn.` : null),
+  vassalRestless: ({ lord, vassal, why, left }, { Who, isMe }) => (isMe(lord) ? `${Who(vassal)} muốn bỏ bạn vì ${LEAVING_WORDS[why]}, ${turnsWords(left)}.` : null),
+  vassalLeft: ({ lord, vassal, why }, { who, Who }) => {
+    if (why === 'lordGone') return `${Who(vassal)} được tự do vì ${who(lord)} không còn làm nước chủ.`;
+    return why === 'released' ? `${Who(lord)} thả ${who(vassal)}.` : `${Who(vassal)} bỏ ${who(lord)} vì ${LEAVING_WORDS[why]}.`;
+  },
+  becameEnemy: ({ faction, ours, theirs }, { who, Who }) => `${Who(faction)} thành kẻ thù của bạn vì chiến tranh giữa ${who(ours)} và ${who(theirs)}.`,
+  annexStarted: ({ by, of }, { who, Who }) => `${Who(by)} bắt đầu nhập đất của ${who(of)}.`,
+  annexStopped: ({ by, of, why }, { who, Who, isMe }) =>
+    (isMe(by) ? `Việc nhập đất của ${who(of)} dừng vì ${STOP_WORDS[why]}. Tiền đã trả mất.` : `${Who(by)} thôi nhập đất của ${who(of)}.`),
+  annexed: ({ by, of, provinces, men }, { who, Who, isMe }) =>
+    `${Who(by)} đã nhập đất của ${who(of)}: ${provinces.length} tỉnh${isMe(by) && men > 0 ? ` và ${numberWords(men)} quân` : ''}.`,
   ceasefireOffered: ({ by, to, refused }, { who, Who, isMe }) => {
     if (!isMe(by, to)) return null;
     return refused ? `${Who(to)} từ chối ngưng chiến với ${who(by)}.` : `${Who(by)} xin ngưng chiến với ${who(to)}.`;
   },
   ceasefire: ({ sides: [a, b] }, { who, Who }) => `${Who(a)} và ${who(b)} đã ngưng chiến.`,
-  peace: ({ winner, loser, provinces, men, money }, { who, Who, at }) => {
-    const parts = [provinces.map(at).join(', '), men > 0 ? `${numberWords(men)} quân` : '', money > 0 ? `${numberWords(money)} tiền` : ''].filter(Boolean);
+  peace: ({ winner, loser, provinces, men, money, vassal }, { who, Who, at }) => {
+    const parts = [provinces.map(at).join(', '), men > 0 ? `${numberWords(men)} quân` : '', money > 0 ? `${numberWords(money)} tiền` : '', vassal ? `${who(loser)} làm chư hầu` : ''].filter(Boolean);
     const gains = [parts.slice(0, -1).join(', '), ...parts.slice(-1)].filter(Boolean).join(' và ');
     return `${Who(winner)} thắng ${who(loser)} và ký hòa bình, ${gains ? `nhận ${gains}` : 'không đòi gì'}.`;
   },
@@ -522,8 +639,8 @@ export function eventWords({ state, bundle }: Game, event: TurnEvent): string | 
 export function placeOf(state: GameState, event: TurnEvent): number | null {
   if ('province' in event) return event.province;
   if (event.type === 'marched' || event.type === 'retreated') return event.to;
-  if (event.type === 'peace' || event.type === 'chieftainJoined' || event.type === 'unrest') return event.provinces[0] ?? null;
-  const other = { warDeclared: 'on', effortEnded: 'on', allied: 'with', ceasefireOffered: 'by' } as const;
+  if (event.type === 'peace' || event.type === 'chieftainJoined' || event.type === 'annexed' || event.type === 'unrest') return event.provinces[0] ?? null;
+  const other = { warDeclared: 'on', effortEnded: 'on', allied: 'with', sworn: 'vassal', vassalRefused: 'by', vassalLeft: 'vassal', vassalRestless: 'vassal', annexStarted: 'of', annexStopped: 'of', becameEnemy: 'faction', ceasefireOffered: 'by' } as const;
   if (!(event.type in other)) return null;
   const faction = (event as unknown as Record<string, number>)[other[event.type as keyof typeof other]];
   return state.factions[faction ?? -1]?.capital ?? null;
@@ -617,6 +734,9 @@ export const TEXT = {
     acting: (kind: Effort['kind'], left: string) => `Đang ${EFFORT_WORDS[kind]}, ${left}.`, stop: 'Dừng',
     improve: 'Cải thiện', provoke: 'Gây thù', effortNote: (perTurn: number, turns: number) => `${perTurn > 0 ? '+' : ''}${perTurn} mỗi lượt, trong ${turns} lượt`,
     war: 'Tuyên chiến', justWar: 'Cuộc chiến hợp lý', unjustWar: 'Cuộc chiến vô lý', offer: 'Liên minh', offerNote: (chance: string) => `Nhận lời ${chance}`,
+    lord: 'Nước chủ', vassals: 'Chư hầu', tribute: (perTurn: number) => `Chư hầu của bạn, cống ${numberWords(perTurn)} tiền mỗi lượt.`,
+    askVassal: 'Mời làm chư hầu', releaseVassal: 'Thả chư hầu', releaseNote: 'Mất lòng cả họ lẫn các nước khác',
+    annex: 'Nhập đất', annexNote: (total: number, turns: number, perTurn: number) => `Tổng ${numberWords(total)} tiền, ${turns} lượt, mỗi lượt ${numberWords(perTurn)}`, stopAnnex: 'Dừng nhập đất', stopNote: 'Tiền đã trả sẽ mất',
     leave: 'Hủy liên minh', leaveNote: 'Mất lòng cả đồng minh lẫn các nước khác',
     ceasefire: 'Ngưng chiến', ceasefireNote: (chance: string) => `Nhận lời ${chance}, trả lại đất đã chiếm`,
     demand: 'Đòi bồi thường', demandNote: 'Đòi đất, quân và tiền', demandAt: (share: string) => `Cần tiến độ ${share}`, reasons: 'Họ nghĩ gì về liên minh', note: 'Mức thân thiện với bạn', summary: (provinces: number, label: string) => `${provinces} tỉnh, ${label.toLocaleLowerCase('vi')}`,
@@ -631,6 +751,8 @@ export const TEXT = {
   peace: {
     name: 'Đòi bồi thường', title: (country: string) => `Đòi ${country}`, how: 'Bấm tỉnh trên bản đồ hoặc trong danh sách để thêm, bớt. Tỉnh tô xanh là còn thêm được.',
     occupied: 'đang chiếm', men: 'Số quân đòi thêm', menNote: (least: string) => `0, hoặc từ ${least} trở lên`, money: 'Số tiền đòi thêm', moneyNote: (most: string) => `Họ có ${most} tiền`, price: 'Giá', points: 'Điểm đang có', left: 'Còn lại',
+    outgrows: (turns: number) => `Ký xong thì họ mạnh hơn bạn, vì đất không đòi phải trả lại. Cứ như vậy thì ${turns} lượt sau họ bỏ đi.`,
+    vassal: 'Bắt làm chư hầu', vassalNote: 'Phải để lại cho họ ít nhất một tỉnh',
     returned: 'Đất đang chiếm mà không đòi sẽ phải trả lại.', sign: 'Ký hòa bình',
   },
 };

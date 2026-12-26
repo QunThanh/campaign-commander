@@ -12,9 +12,10 @@ export interface Strain { cutOff: boolean; surrounded: boolean; loss: number }
 
 /** Money of one turn. `buildings` is what they add to the taxes. */
 /** `ports` is the money buildings bring whatever the taxes are. */
-export interface Income { tax: number; buildings: number; ports: number; trade: number }
+/** `tribute` comes from vassals; what a vassal gives its lord is below 0. */
+export interface Income { tax: number; buildings: number; ports: number; trade: number; tribute: number }
 /** In whole money, as it reaches the treasury. */
-export const totalOf = ({ tax, buildings, ports, trade }: Income): number => Math.round(tax + buildings + ports + trade);
+export const totalOf = ({ tax, buildings, ports, trade, tribute }: Income): number => Math.round(tax + buildings + ports + trade + tribute);
 
 export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak';
 
@@ -72,7 +73,7 @@ export interface Rules {
     /** What every faction earns this turn, in one pass over the map. `closed` are provinces that were attacked. */
     incomes(w: World, s: GameState, closed?: ReadonlySet<number>): Income[];
     /** What a province gives to an owner who holds it. */
-    provinceIncome(w: World, s: GameState, province: number): Omit<Income, 'trade'>;
+    provinceIncome(w: World, s: GameState, province: number): Omit<Income, 'trade' | 'tribute'>;
     /** What a corps, or men who are not one yet, cost this turn where they stand. */
     wage(w: World, s: GameState, corps: Pick<Corps, 'faction' | 'at' | 'units'>): number;
     /** The price of a new corps, in whole money. */
@@ -95,16 +96,24 @@ export interface Rules {
     rebels(w: World, s: GameState, province: number): number;
   };
   peace: {
+    /** Everything each country can throw into a war, land and men, in points; all of them in one pass. */
+    strengths(w: World, s: GameState): number[];
     provincePoints(w: World, s: GameState, province: number, isCapital: boolean): number;
     score(w: World, s: GameState, war: War, attacker: number): { progress: number; points: number };
     landPrice(w: World, war: War, loser: number, province: number): number;
     menPerPoint(w: World): number;
     moneyPerPoint(w: World): number;
+    /** What it costs to make the loser a vassal, for a winner with that many points. */
+    vassalPrice(w: World, points: number): number;
     ceasefireChance(w: World, s: GameState, proposer: number, other: number): number;
   };
   relations: {
     /** Chance that `other` accepts an alliance with `asker`, and what it is made of. */
     allianceChance(w: World, s: GameState, asker: number, other: number): { chance: number; reasons: { reason: AllianceReason; value: number }[] };
+    /** Chance that a weaker ally agrees to become the vassal of `lord`. */
+    vassalChance(w: World, s: GameState, lord: number, other: number): number;
+    /** What it costs `by` to annex a country, all turns together. */
+    annexPrice(w: World, s: GameState, by: number, of: number): number;
   };
   setup: {
     startingCorps(w: World, s: GameState): Corps[];
@@ -136,8 +145,8 @@ export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & strin
   recruit: ['available', 'infantry', 'needs', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
   economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion', 'assimilationCost'],
   stability: ['change', 'isRioting', 'foreignShare', 'rebels'],
-  peace: ['provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'ceasefireChance'],
-  relations: ['allianceChance'],
+  peace: ['strengths', 'provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'vassalPrice', 'ceasefireChance'],
+  relations: ['allianceChance', 'vassalChance', 'annexPrice'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],
   ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'govern', 'savings'],
 };

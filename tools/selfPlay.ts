@@ -1,12 +1,14 @@
 // The computer plays every side, a simple one in place of the player, and prints the numbers used for balancing.
-// Usage: npm run selfplay [-- <games per difficulty> [<campaign id>]]
+// Usage: npm run selfplay [-- <games per difficulty> [<campaign id> [vassals]]]
+// With `vassals` the player wins countries over as well; without it only the computer does.
 import path from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { fsSource } from '../electron/packFiles.ts';
 import { bombardTargets } from '../src/core/bombard.ts';
 import { assimilateEverywhere } from '../src/core/assimilation.ts';
-import { applyCommand, type Command } from '../src/core/commands.ts';
-import { enemiesOf, warBetween } from '../src/core/diplomacy.ts';
+import { annexOffer } from '../src/core/annex.ts';
+import { allianceProblem, applyCommand, realmCommand, realmProblem, type Command } from '../src/core/commands.ts';
+import { alliesOf, enemiesOf, warBetween } from '../src/core/diplomacy.ts';
 import { buildGraph } from '../src/core/graph.ts';
 import { rankOf } from '../src/core/experience.ts';
 import { attackable, heldByFriend, routeOf } from '../src/core/march.ts';
@@ -14,19 +16,21 @@ import { loadBundle } from '../src/core/packs/bundle.ts';
 import { hasMaxCorps, roomIn } from '../src/core/recruit.ts';
 import { loadCatalog } from '../src/core/packs/catalog.ts';
 import { DIFFICULTIES, type Difficulty } from '../src/core/packs/types.ts';
-import { canDeclareWar } from '../src/core/peace.ts';
-import { isHated } from '../src/core/relations.ts';
+import { canDeclareWar, demandProblem, type Demand } from '../src/core/peace.ts';
+import { borderingFactions, isFriend, isHated } from '../src/core/relations.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
-import { holderOf, isSea, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent } from '../src/core/state.ts';
+import { holderOf, isSea, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent, type War } from '../src/core/state.ts';
 import { runTurn } from '../src/core/turn.ts';
 import { bestDemand, taxFor } from '../packs/rules/co-ban/ai.ts';
 import { affordable, buildingPlans, purses, RESERVE_TURNS, type Purse } from '../packs/rules/co-ban/lib/budget.ts';
+import { courted } from '../packs/rules/co-ban/lib/court.ts';
 import { strengthOf } from '../packs/rules/co-ban/peace.ts';
 import { loadRuleModules } from './lib/ruleModules.ts';
 
 const GAMES = Number(process.argv[2] ?? 30);
 const CAMPAIGN = process.argv[3];
+const HAS_COURT = process.argv[4] === 'vassals';
 const MAX_TURNS = 400;
 /** A game in which no province changed its owner for this long is not going anywhere. */
 const STUCK_AFTER = 60;
@@ -83,11 +87,46 @@ class Player {
     for (const enemy of enemiesOf(this.s, this.s.player)) {
       const war = warBetween(this.s, this.s.player, enemy);
       if (!war) continue;
-      const demand = bestDemand(this.w, this.s, war, this.s.player);
+      const demand = this.demandOf(war);
       // Land that does not touch the player's cannot be demanded; a war that is won completely ends all the same.
       const isOver = this.w.rules.peace.score(this.w, this.s, war, this.s.player).progress >= 1;
       if (demand.provinces.length > 0 || isOver) this.send({ type: 'demandPeace', from: enemy, demand });
     }
+  }
+
+  /** All the land there is, or else obedience and what the other half of the points buys. */
+  demandOf(war: War): Demand {
+    const { w, s } = this;
+    const land = bestDemand(w, s, war, s.player);
+    const loser = war.sides[0] === s.player ? war.sides[1] : war.sides[0];
+    const isAll = land.provinces.length === s.owner.filter((owner) => owner === loser + 1).length;
+    if (!HAS_COURT || isAll || demandProblem(w, s, war, s.player, { provinces: [], men: 0, money: 0, vassal: true }) !== null) return land;
+    return bestDemand(w, s, war, s.player, true);
+  }
+
+  /** Works on one country it could win over, asks those that are ready, and buys what it can pay for. */
+  court(): void {
+    const { player } = this.s;
+    const isImproving = this.s.efforts.some(({ from, kind }) => from === player && kind === 'improve');
+    const target = isImproving ? undefined : this.friendToBe();
+    if (target !== undefined) this.send({ type: 'effort', on: target, kind: 'improve' });
+    this.s.factions.forEach((faction, other) => {
+      const isWeaker = () => strengthOf(this.w, this.s, other) < strengthOf(this.w, this.s, player);
+      if (faction.kind === 'major' && allianceProblem(this.w, this.s, other) === null && isWeaker()) this.send({ type: 'offerAlliance', to: other });
+      if (realmProblem(this.w, this.s, 'askVassal', other) === null && enemiesOf(this.s, other).length === 0) this.send(realmCommand('askVassal', other));
+      if (realmProblem(this.w, this.s, 'annex', other) === null && annexOffer(this.w, this.s, player, other).missing === 0) this.send(realmCommand('annex', other));
+    });
+  }
+
+  /** Vassals and chieftains first, then the strongest neighbour that is weaker than itself. */
+  friendToBe(): number | undefined {
+    const { w, s } = this;
+    const [ready] = courted(w, s, s.player);
+    if (ready !== undefined) return ready;
+    const mine = strengthOf(w, s, s.player);
+    return borderingFactions(w, s, s.player)
+      .filter((other) => s.factions[other]?.kind === 'major' && s.factions[other]?.lord === null && !isHated(w, s, s.player, other) && !alliesOf(s, s.player).includes(other) && strengthOf(w, s, other) < mine)
+      .sort((a, b) => strengthOf(w, s, b) - strengthOf(w, s, a) || a - b)[0];
   }
 
   /** A country without an army left asks every enemy for a ceasefire. */
@@ -108,7 +147,8 @@ class Player {
 
   /** Works towards a reason for the next wars while the current one goes on. */
   provoke(): void {
-    for (const on of this.prey()) if (!isHated(this.w, this.s, this.s.player, on)) this.send({ type: 'effort', on, kind: 'provoke' });
+    const isSpared = (on: number) => isHated(this.w, this.s, this.s.player, on) || (HAS_COURT && isFriend(this.w, this.s, this.s.player, on));
+    for (const on of this.prey()) if (!isSpared(on)) this.send({ type: 'effort', on, kind: 'provoke' });
   }
 
   /** One war at a time, unless its army cannot reach the enemy; only with a reason, against the weakest first. */
@@ -271,6 +311,8 @@ class Player {
     if (this.s.outcome) return;
     this.giveUp();
     this.pickEnemy();
+    if (HAS_COURT) this.court();
+    if (this.s.outcome) return;
     this.provoke();
     this.govern();
     // At war corps come first, like for the computer.
@@ -307,7 +349,15 @@ function broken(w: World, s: GameState): string | null {
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: { player: number; computer: number }; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: { player: number; computer: number }; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; largest: Largest[] }
+
+interface Sides { player: number; computer: number }
+/** Countries that became vassals, that were annexed, purchases that failed, and vassals that left. */
+const REALM_COUNTS = ['sworn', 'annexed', 'annexStopped', 'vassalLeft'] as const;
+type RealmCount = (typeof REALM_COUNTS)[number];
+/** The share of the map that the largest country of the computer holds. */
+interface Largest { turn: number; share: number }
+const LARGEST_TURNS = [100, 200];
 
 /** What a lord has at one of the turns that are looked at. */
 interface Books { turn: number; isPlayer: boolean; saved: number; men: number; income: number; wageShare: number }
@@ -320,6 +370,11 @@ function booksOf(w: World, s: GameState): Books[] {
     (s.factions[i]?.alive && s.factions[i]?.kind === 'major' && income > 0
       ? [{ turn: s.turn, isPlayer: i === s.player, saved: money / income, men: men[i] ?? 0, income, wageShare: wages / income }]
       : []));
+}
+
+function largestShare(s: GameState): number {
+  const sizes = s.factions.map((_, i) => (i === s.player ? 0 : s.owner.filter((owner) => owner === i + 1).length));
+  return Math.max(...sizes) / s.owner.length;
 }
 
 /** One line about a position, to see why a game got stuck. */
@@ -349,6 +404,8 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   /** Landings of the computer, fights at sea, and the most turns one of its corps was at sea without any fight. */
   let [landings, seaFights, longestIdle] = [0, 0, 0];
   const afloat = new Map<number, number>();
+  const realm: Result['realm'] = { sworn: { player: 0, computer: 0 }, annexed: { player: 0, computer: 0 }, annexStopped: { player: 0, computer: 0 }, vassalLeft: { player: 0, computer: 0 } };
+  const largest: Largest[] = [];
   while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
     const { turn } = game.s;
     const sizes = game.s.factions.map((_, i) => game.s.owner.filter((owner) => owner === i + 1).length);
@@ -357,7 +414,10 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     game.play();
     if (game.s.owner.join() !== owners) lastChange = turn;
     if (BOOK_TURNS.includes(game.s.turn)) books.push(...booksOf(w, game.s));
+    if (LARGEST_TURNS.includes(game.s.turn)) largest.push({ turn: game.s.turn, share: largestShare(game.s) });
     for (const event of game.events) {
+      if (event.type === 'sworn' || event.type === 'vassalLeft') realm[event.type][event.lord === game.s.player ? 'player' : 'computer']++;
+      if (event.type === 'annexed' || event.type === 'annexStopped') realm[event.type][event.by === game.s.player ? 'player' : 'computer']++;
       if (event.type === 'deserted') deserted[event.faction === game.s.player ? 'player' : 'computer'] += event.men;
       if (event.type === 'seceded') seceded[event.from.includes(game.s.player) ? 'player' : 'computer']++;
       if (event.type === 'assault' && event.landed && event.attacker !== game.s.player) landings++;
@@ -385,7 +445,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, seceded, landings, seaFights, longestIdle, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, seceded, landings, seaFights, longestIdle, realm, largest, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -450,6 +510,18 @@ function printBooks(difficulty: Difficulty, results: Result[]): void {
   console.log(`| ${NAMES[difficulty]}, máy | ${cells(false).join(' | ')} | ${lost('computer')} |`);
 }
 
+/** Vassals and annexed countries in a game, and how large the largest country of the computer gets. */
+function printRealm(difficulty: Difficulty, results: Result[]): void {
+  const counts = REALM_COUNTS.map((count) => (['computer', 'player'] as const).map((side) => mean(results.map(({ realm }) => realm[count][side]))).join(' / '));
+  const sizes = LARGEST_TURNS.map((turn) => {
+    const shares = results.flatMap(({ largest }) => largest).filter((one) => one.turn === turn).map(({ share }) => share);
+    if (shares.length === 0) return '-';
+    const huge = shares.filter((share) => share > 0.5).length;
+    return `${Math.round(median(shares) * 100)}% bản đồ, trên nửa ở ${huge}/${results.length} ván`;
+  });
+  console.log(`| ${[NAMES[difficulty], ...counts, ...sizes].join(' | ')} |`);
+}
+
 async function printTable(): Promise<void> {
   const started = performance.now();
   const threads = Array.from({ length: THREADS_EACH }, (_, first) => first);
@@ -464,6 +536,8 @@ async function printTable(): Promise<void> {
   for (const { difficulty, results } of all) printRanks(names, difficulty, results);
   console.log(`\n| Kho, quân, thu, lương (trung vị) | ${BOOK_TURNS.map((turn) => `Lượt ${turn}`).join(' | ')} | Đào ngũ mỗi ván |\n|---|---|---|---|---|`);
   for (const { difficulty, results } of all) printBooks(difficulty, results);
+  console.log(`\n| Mỗi ván (máy / người chơi${HAS_COURT ? ', có thu phục' : ', không thu phục'}) | Thành chư hầu | Nhập xong | Nhập hỏng | Chư hầu bỏ đi | ${LARGEST_TURNS.map((turn) => `Nước máy lớn nhất lượt ${turn}`).join(' | ')} |\n|---|---|---|---|---|---|---|`);
+  for (const { difficulty, results } of all) printRealm(difficulty, results);
   for (const { difficulty, results } of all) {
     for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
   }

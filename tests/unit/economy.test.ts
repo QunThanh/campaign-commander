@@ -14,7 +14,7 @@ const wageOf = (game: TestGame, faction: string, at: string, unitClass = 'foot')
 describe('income', () => {
   test('taxes, buildings and friends', () => {
     const game = testGame({ links: 'a-b b-x', factions: { me: 'a b', x: 'x' }, buildings: { a: ['city', 'market'] } });
-    expect(incomes(game)[0]).toEqual({ tax: 200, buildings: 50, ports: 0, trade: 0 });
+    expect(incomes(game)[0]).toEqual({ tax: 200, buildings: 50, ports: 0, trade: 0, tribute: 0 });
     game.s.opinions = { '0-1': 30 };
     expect(incomes(game)[0]!.trade).toBeCloseTo(12.5);
     expect(totalOf(incomes(game)[0]!)).toBe(263);
@@ -69,7 +69,35 @@ describe('income', () => {
 
   test('nothing comes from provinces that were attacked, nor to chieftains', () => {
     const game = testGame({ links: 'a-b b-c', factions: { me: 'a b', chief: 'c' }, chieftains: ['chief'] });
-    expect(incomes(game, new Set([game.p('a')]))).toEqual([{ tax: 100, buildings: 0, ports: 0, trade: 0 }, { tax: 0, buildings: 0, ports: 0, trade: 0 }]);
+    expect(incomes(game, new Set([game.p('a')]))).toEqual([{ tax: 100, buildings: 0, ports: 0, trade: 0, tribute: 0 }, { tax: 0, buildings: 0, ports: 0, trade: 0, tribute: 0 }]);
+  });
+});
+
+describe('tribute', () => {
+  const realm = (more: Partial<Setup> = {}) => testGame({ links: 'a-b b-c c-d d-e', factions: { me: 'a b', vassal: 'c d', other: 'e' }, vassals: ['me-vassal'], money: { me: 0, vassal: 0 }, ...more });
+  const tributes = (game: TestGame, closed?: ReadonlySet<number>) => incomes(game, closed).map(({ tribute }) => tribute);
+
+  test('a vassal gives a fifth of what it earns to its lord', () => {
+    const game = realm();
+    expect(tributes(game)).toEqual([40, -40, 0]);
+    expect(incomes(game).map(totalOf)).toEqual([240, 160, 100]);
+    const { state } = runTurn(game.w, game.s);
+    expect(state.factions.slice(0, 2).map(({ money }) => money)).toEqual([240, 160]);
+    expect(booksOf(game.w, game.s, 0)).toMatchObject({ tribute: 40, change: 240 });
+  });
+
+  test('trade counts, provinces that were attacked do not', () => {
+    const game = realm();
+    expect(tributes(game, new Set([game.p('c')]))).toEqual([20, -20, 0]);
+    expect(tributes(game, new Set([game.p('c'), game.p('d')]))).toEqual([0, 0, 0]);
+    game.s.opinions = { '1-2': 30 };
+    expect(tributes(game)).toEqual([42, -42, 0]);
+  });
+
+  test('two vassals pay one lord, and nobody pays without one', () => {
+    const game = realm({ vassals: ['me-vassal', 'me-other'] });
+    expect(tributes(game)).toEqual([60, -40, -20]);
+    expect(tributes(realm({ vassals: [] }))).toEqual([0, 0, 0]);
   });
 });
 
@@ -86,7 +114,7 @@ describe('ports', () => {
       return portsOf(game);
     };
     expect(TAX_LEVELS.map(at)).toEqual([100, 100, 100, 100]);
-    expect(incomes(game)[0]).toEqual({ tax: 320, buildings: 0, ports: 100, trade: 0 });
+    expect(incomes(game)[0]).toEqual({ tax: 320, buildings: 0, ports: 100, trade: 0, tribute: 0 });
     expect(totalOf(incomes(game)[0]!)).toBe(420);
   });
 

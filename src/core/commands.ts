@@ -1,16 +1,18 @@
+import { annexProblem, startAnnexation, type AnnexProblem } from './annex.ts';
 import { assimilate, assimilateAll, stopAssimilation, type AssimilationProblem } from './assimilation.ts';
 import { bombardProblem, type BombardProblem } from './bombard.ts';
-import { alliesOf, allied, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
+import { allied, friendly, lordOf, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
 import { rememberPeak, taxWait } from './economy.ts';
 import { attackable, canCapture, heldByFriend, routeOf } from './march.ts';
 import type { TaxLevel } from './packs/types.ts';
 import { acceptCeasefire, canDeclareWar, declareWar, demandProblem, proposeCeasefire, refuseCeasefire, settle, signPeace, type Demand, type DemandProblem } from './peace.ts';
 import { random } from './random.ts';
 import { hasMaxCorps, raiseCorps, reinforce, type RaiseProblem, type ReinforceKind, type ReinforceProblem } from './recruit.ts';
-import { ally, breakAlliance, opinionOf, startEffort, type EffortProblem } from './relations.ts';
+import { ally, breakAlliance, opinionOf, pactProblem, startEffort, stopAnnexations, type EffortProblem, type PactProblem } from './relations.ts';
 import type { World } from './rules.ts';
 import { addCorps, holderOf, homecoming, isSea, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
 import { judge } from './turn.ts';
+import { askVassal, release, vassalProblem, type VassalProblem } from './vassals.ts';
 import { buildAll, cancelWork, construct, type WorkProblem } from './works.ts';
 
 /** Everything the player can do between two turns. Provinces and factions are indexes. */
@@ -24,6 +26,10 @@ export type Command =
   | { type: 'declareWar'; on: number }
   | { type: 'offerAlliance'; to: number }
   | { type: 'endAlliance'; with: number }
+  | { type: 'askVassal'; to: number }
+  | { type: 'releaseVassal'; vassal: number }
+  /** Begins or gives up buying a country. */
+  | { type: 'annex' | 'stopAnnex'; of: number }
   | { type: 'effort'; on: number; kind: Effort['kind'] }
   | { type: 'stopEffort'; on: number }
   | { type: 'proposeCeasefire'; to: number }
@@ -40,8 +46,8 @@ export type Command =
 /** Why a command was refused, for the interface to put into words. */
 export type Problem =
   | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'atSea' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
-  | RaiseProblem | ReinforceProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'alreadyAllied' | 'notAllied' | 'maxAllies'
-  | EffortProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooCold' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept';
+  | RaiseProblem | ReinforceProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'allysVassal' | 'notAllied' | PactProblem | VassalProblem | AnnexProblem | 'notAnnexing'
+  | EffortProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept';
 
 type Result = TurnEvent[] | Problem;
 
@@ -136,21 +142,19 @@ function disband(s: GameState, corps: Corps): Result {
 export function warProblem(s: GameState, on: number): Problem | null {
   if (!s.factions[on]?.alive || on === s.player) return 'badTarget';
   if (warBetween(s, s.player, on)) return 'atWar';
+  if (lordOf(s, on) === s.player) return 'ownVassal';
   if (allied(s, s.player, on)) return 'alreadyAllied';
+  if (friendly(s, s.player, on)) return 'allysVassal';
   if (truceBetween(s, s.player, on)) return 'truce';
   return canDeclareWar(s, s.player, on) ? null : 'badTarget';
 }
 
 /** Why the player cannot offer an alliance, or null. */
 export function allianceProblem(w: World, s: GameState, to: number): Problem | null {
-  const { relations, maxAllies } = w.bundle.balance;
-  if (!s.factions[to]?.alive || to === s.player) return 'badTarget';
-  if (warBetween(s, s.player, to)) return 'atWar';
-  if (allied(s, s.player, to)) return 'alreadyAllied';
-  if (alliesOf(s, s.player).length >= maxAllies) return 'maxAllies';
-  if (opinionOf(w, s, s.player, to) < relations.ally) return 'tooCold';
+  const problem = pactProblem(w, s, s.player, to);
+  if (problem) return problem;
   const refusedAt = s.allianceAsked[to];
-  return refusedAt !== undefined && s.turn < refusedAt + relations.allianceRetry ? 'tooSoon' : null;
+  return refusedAt !== undefined && s.turn < refusedAt + w.bundle.balance.relations.allianceRetry ? 'tooSoon' : null;
 }
 
 function offerAlliance(w: World, s: GameState, to: number): Result {
@@ -168,6 +172,36 @@ function endAlliance(w: World, s: GameState, other: number): Result {
   const event = breakAlliance(w, s, s.player, other);
   settle(w, s);
   return [event];
+}
+
+/** What the player can do about vassals and countries it annexes. */
+export type RealmAct = 'askVassal' | 'releaseVassal' | 'annex' | 'stopAnnex';
+/** Why the player cannot do it now, or null. */
+export function realmProblem(w: World, s: GameState, act: RealmAct, on: number): Problem | null {
+  switch (act) {
+    case 'askVassal': return vassalProblem(w, s, s.player, on);
+    case 'releaseVassal': return s.factions[on]?.alive && lordOf(s, on) === s.player ? null : 'notVassal';
+    case 'annex': return annexProblem(w, s, s.player, on);
+    case 'stopAnnex': return s.annexations.some(({ by, of }) => by === s.player && of === on) ? null : 'notAnnexing';
+  }
+}
+/** Countries whose purchase a command of the player would end, at once or because they would no longer like it enough. */
+export function purchasesEnded(w: World, s: GameState, command: Command): number[] {
+  const mine = s.annexations.filter(({ by }) => by === s.player);
+  if (mine.length === 0) return [];
+  const { state: after } = applyCommand(w, s, command);
+  const isWarm = (state: GameState, of: number) => opinionOf(w, state, s.player, of) >= w.bundle.balance.vassals.annexAt;
+  const goesOn = (of: number) => after.annexations.some((one) => one.by === s.player && one.of === of) && (isWarm(after, of) || !isWarm(s, of));
+  return mine.map(({ of }) => of).filter((of) => !goesOn(of));
+}
+
+/** The command that carries it out. */
+export function realmCommand(act: RealmAct, on: number): Command {
+  switch (act) {
+    case 'askVassal': return { type: act, to: on };
+    case 'releaseVassal': return { type: act, vassal: on };
+    default: return { type: act, of: on };
+  }
 }
 
 function stopEffort(s: GameState, on: number): Result {
@@ -216,6 +250,10 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'declareWar': return warProblem(s, command.on) ?? declareWar(w, s, s.player, command.on);
     case 'offerAlliance': return offerAlliance(w, s, command.to);
     case 'endAlliance': return endAlliance(w, s, command.with);
+    case 'askVassal': return realmProblem(w, s, 'askVassal', command.to) ?? askVassal(w, s, s.player, command.to);
+    case 'releaseVassal': return realmProblem(w, s, 'releaseVassal', command.vassal) ?? release(w, s, s.player, command.vassal);
+    case 'annex': return startAnnexation(w, s, s.player, command.of) ?? [{ type: 'annexStarted', by: s.player, of: command.of }];
+    case 'stopAnnex': return realmProblem(w, s, 'stopAnnex', command.of) ?? stopAnnexations(s, command.of, 'cancelled');
     case 'effort': return startEffort(w, s, s.player, command.on, command.kind) ?? [];
     case 'stopEffort': return stopEffort(s, command.on);
     case 'proposeCeasefire': return ceasefireProblem(s, command.to) ?? proposeCeasefire(w, s, s.player, command.to);

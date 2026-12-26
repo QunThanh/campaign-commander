@@ -1,6 +1,7 @@
 import { alliesOf, enemiesOf } from '../../../src/core/diplomacy.ts';
 import { isFriend, isHated, opinionOf } from '../../../src/core/relations.ts';
-import type { Rules } from '../../../src/core/rules.ts';
+import { atTaxLevel } from '../../../src/core/economy.ts';
+import { totalOf, type Rules } from '../../../src/core/rules.ts';
 import { strengthOf } from './peace.ts';
 
 const relations: Rules['relations'] = {
@@ -18,6 +19,21 @@ const relations: Rules['relations'] = {
     ].filter(({ applies }) => applies).map(({ reason, value }) => ({ reason, value }));
     const chance = reasons.reduce((sum, { value }) => sum + value, 0);
     return { chance: Math.min(numbers.max, Math.max(numbers.min, chance)), reasons };
+  },
+
+  vassalChance(w, s, lord, other) {
+    const { chanceFactor, chanceMin, chanceMax } = w.bundle.balance.vassals;
+    const strengths = w.rules.peace.strengths(w, s);
+    const [mine, theirs] = [strengths[lord] ?? 0, strengths[other] ?? 0];
+    const chance = mine > 0 ? chanceFactor * (1 - theirs / mine) : 0;
+    return Math.min(chanceMax, Math.max(chanceMin, chance));
+  },
+
+  annexPrice(w, s, by, of) {
+    const { annexPerPoint, annexIncomeShare, annexTurns } = w.bundle.balance.vassals;
+    // Lower taxes for a few turns must not make anybody cheaper.
+    const income = w.rules.economy.incomes(w, atTaxLevel(s, by, 'normal'))[by];
+    return Math.max(annexPerPoint * strengthOf(w, s, of), income ? annexIncomeShare * totalOf(income) * annexTurns : 0);
   },
 };
 export default relations;

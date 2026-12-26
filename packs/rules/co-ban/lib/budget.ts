@@ -1,7 +1,7 @@
 import { enemiesOf, hostile } from '../../../../src/core/diplomacy.ts';
 import { wagesOf } from '../../../../src/core/economy.ts';
 import { isHome, largest } from '../../../../src/core/recruit.ts';
-import { opinionOf } from '../../../../src/core/relations.ts';
+import { opinionOf, owedBy } from '../../../../src/core/relations.ts';
 import { totalOf, type World } from '../../../../src/core/rules.ts';
 import { holderOf, type CorpsKind, type GameState } from '../../../../src/core/state.ts';
 import { buildProblem } from '../../../../src/core/works.ts';
@@ -15,6 +15,10 @@ const WORTH_OF_A_PERSON = 0.5;
 /** Every so many turns the border comes before what earns money. */
 const BORDER_EVERY = 3;
 
+/** Its money without what it still has to pay for countries it is buying. */
+export const spendable = (s: GameState, faction: number): number => Math.max(0, (s.factions[faction]?.money ?? 0) - owedBy(s, faction));
+
+/** `money` is what may be spent. */
 export interface Purse { income: number; wages: number; money: number }
 export interface Plan { province: number; building: string }
 
@@ -22,7 +26,7 @@ export interface Plan { province: number; building: string }
 export function purses(w: World, s: GameState): Purse[] {
   const incomes = w.rules.economy.incomes(w, s).map(totalOf);
   const wages = wagesOf(w, s);
-  return s.factions.map(({ money }, i) => ({ income: incomes[i] ?? 0, wages: wages[i] ?? 0, money }));
+  return s.factions.map((_, i) => ({ income: incomes[i] ?? 0, wages: wages[i] ?? 0, money: spendable(s, i) }));
 }
 
 /** What new men would cost every turn. */

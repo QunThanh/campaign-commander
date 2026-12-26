@@ -1,5 +1,5 @@
 import { assimilate, isWorthAssimilating } from '../../../src/core/assimilation.ts';
-import { alliesOf, allied, enemiesOf, friendly, hostile, warBetween } from '../../../src/core/diplomacy.ts';
+import { enemiesOf, friendly, friendsOf, hostile, lordOf, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
 import { taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
@@ -11,7 +11,8 @@ import type { TaxLevel } from '../../../src/core/packs/types.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
 import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
 import { construct } from '../../../src/core/works.ts';
-import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, wageOfNew, type Purse } from './lib/budget.ts';
+import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, spendable, wageOfNew, type Purse } from './lib/budget.ts';
+import { court, courted } from './lib/court.ts';
 import { embarks, fleetRoom, landingFor, portsOf, seaOrder } from './lib/fleet.ts';
 import { meansOf, strengthOf } from './peace.ts';
 
@@ -124,7 +125,7 @@ function fillUp(w: World, s: GameState, money: readonly Purse[], fits: (faction:
     const wage = wageOfNew(w, s, at, 'infantry', men);
     if (reinforce(w, s, corps, 'infantry', men) !== null) continue;
     purse.wages += wage;
-    purse.money = s.factions[faction]?.money ?? 0;
+    purse.money = spendable(s, faction);
   }
 }
 
@@ -278,16 +279,16 @@ function guards(s: GameState): Set<number> {
 /** Less than demandProblem() forgives, so the demand always stays possible. */
 const ROUNDING = 1e-7;
 
-/** As much land as the points buy: the capital first, then the provinces with most points. What is left buys money. */
-export function bestDemand(w: World, s: GameState, war: War, winner: number): Demand {
+/** As much land as the points buy: the capital first, then the provinces with most points. What is left buys money. With `vassal` that is paid for first. */
+export function bestDemand(w: World, s: GameState, war: War, winner: number, vassal = false): Demand {
   const loser = war.sides[0] === winner ? war.sides[1] : war.sides[0];
   const capital = s.factions[loser]?.capital;
   const price = (province: number) => w.rules.peace.landPrice(w, war, loser, province);
   const ranked = s.owner.flatMap((owner, province) => (owner === loser + 1 ? [province] : []))
     .sort((a, b) => Number(b === capital) - Number(a === capital) || price(b) - price(a) || a - b);
-  let demand: Demand = { provinces: [], men: 0, money: 0 };
+  let demand: Demand = { provinces: [], men: 0, money: 0, ...(vassal ? { vassal } : {}) };
   for (;;) {
-    const next = ranked.map((province) => ({ provinces: [...demand.provinces, province], men: 0, money: 0 }))
+    const next = ranked.map((province) => ({ ...demand, provinces: [...demand.provinces, province] }))
       .find((more) => !demand.provinces.includes(more.provinces.at(-1) as number) && demandProblem(w, s, war, winner, more) === null);
     if (!next) break;
     demand = next;
@@ -331,7 +332,7 @@ function pickWar(w: World, s: GameState): TurnEvent[] {
   const neighbours = new Set(s.owner.flatMap((_, province) =>
     (holderOf(s, province) === s.player + 1 ? (w.graph.neighbours[province] ?? []).map((next) => holderOf(s, next) - 1) : [])));
   const willing = [...neighbours].sort((a, b) => a - b).filter((faction) =>
-    s.factions[faction]?.kind === 'major' && canDeclareWar(s, faction, s.player) && isHated(w, s, faction, s.player));
+    s.factions[faction]?.kind === 'major' && lordOf(s, faction) === null && canDeclareWar(s, faction, s.player) && isHated(w, s, faction, s.player));
   const by = willing[randomIndex(s, willing.length)];
   if (by === undefined) return [];
   return declareWar(w, s, by, s.player);
@@ -340,20 +341,23 @@ function pickWar(w: World, s: GameState): TurnEvent[] {
 /** Lords make friends of those who can help or harm them, and enemies of those whose land they want. */
 function relate(w: World, s: GameState): void {
   s.factions.forEach((faction, i) => {
-    if (faction.kind !== 'major' || !faction.alive || i === s.player) return;
+    // Vassals leave that to their lord.
+    if (faction.kind !== 'major' || !faction.alive || i === s.player || faction.lord !== null) return;
     const running = s.efforts.filter(({ from }) => from === i);
     const wants = (kind: Effort['kind'], chance: number) => !running.some((effort) => effort.kind === kind) && random(s) < chance;
     const [provokes, improves] = [wants('provoke', PROVOKE_CHANCE), wants('improve', IMPROVE_CHANCE)];
     if (!provokes && !improves) return;
-    const neighbours = borderingFactions(w, s, i).filter((other) => s.factions[other]?.kind === 'major' && !warBetween(s, i, other));
+    const around = borderingFactions(w, s, i);
+    const neighbours = around.filter((other) => s.factions[other]?.kind === 'major' && !warBetween(s, i, other));
     if (provokes) {
-      const prey = neighbours.filter((other) => !allied(s, i, other) && !isHated(w, s, i, other) && !isFriend(w, s, i, other));
+      const prey = neighbours.filter((other) => !friendly(s, i, other) && !isHated(w, s, i, other) && !isFriend(w, s, i, other));
       const target = prey[randomIndex(s, prey.length)];
       if (target !== undefined) startEffort(w, s, i, target, 'provoke');
     }
     if (improves) {
       const useful = neighbours.filter((other) => !isHated(w, s, i, other) && (strengthOf(w, s, other) > strengthOf(w, s, i) || enemiesOf(s, other).some((enemy) => isHated(w, s, i, enemy))));
-      const target = useful[randomIndex(s, useful.length)];
+      const wanted = [...new Set([...useful, ...courted(w, s, i, around)])].sort((a, b) => a - b);
+      const target = wanted[randomIndex(s, wanted.length)];
       if (target !== undefined) startEffort(w, s, i, target, 'improve');
     }
   });
@@ -381,7 +385,7 @@ const ai: Rules['ai'] = {
   },
 
   joinPlayer(w, s) {
-    const allies = alliesOf(s, s.player);
+    const allies = friendsOf(s, s.player);
     if (allies.length === 0) return;
     withCorpsIndex(s, () => {
       const guarding = guards(s);
@@ -423,7 +427,7 @@ const ai: Rules['ai'] = {
         if (raiseCorps(w, s, faction, province, plan.kind, plan.men) !== null) continue;
         corps.set(faction, has + 1);
         purse.wages += wage;
-        purse.money = s.factions[faction]?.money ?? 0;
+        purse.money = spendable(s, faction);
       }
     });
   },
@@ -456,7 +460,7 @@ const ai: Rules['ai'] = {
       if (!country) continue;
       const level = taxFor(isAtWar.has(lord), lowest.get(lord) ?? Infinity);
       if (taxWait(w, s, lord, level) === 0) country.taxLevel = level;
-      let spare = country.money - (wages[lord] ?? 0) * RESERVE_TURNS;
+      let spare = spendable(s, lord) - (wages[lord] ?? 0) * RESERVE_TURNS;
       for (const province of foreign.get(lord) ?? []) {
         spare -= w.rules.economy.assimilationCost(w, s, province);
         if (spare >= 0) assimilate(w, s, lord, province);
@@ -467,7 +471,7 @@ const ai: Rules['ai'] = {
   savings: (_w, _s, _faction, income) => SAVED_TURNS * income,
 
   diplomacy(w, s) {
-    const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s)];
+    const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s), ...court(w, s)];
     relate(w, s);
     return events;
   },

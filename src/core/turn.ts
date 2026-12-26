@@ -1,4 +1,6 @@
-import { alliesOf } from './diplomacy.ts';
+import { alliesOf, hostile, vassalsOf, warBetween, warsBehind } from './diplomacy.ts';
+import { finishAnnexations, payAnnexations } from './annex.ts';
+import { advanceVassals } from './vassals.ts';
 import { advanceAssimilation } from './assimilation.ts';
 import { ascending, assaults, clashes, destroy, dropOrder, loseForGood, type Turn } from './battle.ts';
 import { bombard, retreatEngines } from './bombard.ts';
@@ -120,15 +122,16 @@ function removeLost({ s, events }: Turn): void {
   const owners = new Set(s.owner);
   s.factions.forEach((faction, i) => {
     if (!faction.alive || owners.has(i + 1)) return;
-    eliminate(s, i);
+    events.push(...eliminate(s, i));
     events.push({ type: 'eliminated', faction: i });
   });
 }
 
-/** Ends the game when the player has no land left, or no lord remains besides the player and its allies. */
+/** Ends the game when the player has no land left, or no lord remains besides the player, its allies and their vassals. Own vassals still have to be annexed. */
 export function judge(s: GameState): TurnEvent[] {
   if (s.outcome) return [];
-  const ours = new Set([s.player, ...alliesOf(s, s.player)]);
+  const allies = alliesOf(s, s.player);
+  const ours = new Set([s.player, ...allies, ...allies.flatMap((one) => vassalsOf(s, one))]);
   const rivals = s.factions.some((faction, i) => faction.alive && faction.kind === 'major' && !ours.has(i));
   s.outcome = !s.factions[s.player]?.alive ? 'lost' : rivals ? null : 'won';
   return s.outcome ? [{ type: 'gameOver', outcome: s.outcome }] : [];
@@ -140,8 +143,19 @@ function expirePacts(s: GameState): void {
   s.refusals = s.refusals.filter((pact) => pact.until > s.turn);
 }
 
+const enemiesOfPlayer = (s: GameState): Set<number> => new Set(s.factions.flatMap(({ alive }, i) => (alive && hostile(s, s.player, i) ? [i] : [])));
+
+/** Tells the player of those who have turned against it because of the wars of others. */
+function tellOfEnemies(s: GameState, before: ReadonlySet<number>): TurnEvent[] {
+  return [...enemiesOfPlayer(s)].filter((faction) => !before.has(faction) && !warBetween(s, s.player, faction)).flatMap((faction): TurnEvent[] => {
+    const [war] = warsBehind(s, s.player, faction);
+    return war ? [{ type: 'becameEnemy', faction, ...war }] : [];
+  });
+}
+
 function play(t: Turn): void {
   const { w, s, events } = t;
+  const before = enemiesOfPlayer(s);
   // Not answering is an answer.
   for (const proposer of [...s.ceasefireOffers]) refuseCeasefire(w, s, proposer, s.player);
   for (const corps of [...s.corps]) march(t, corps);
@@ -151,6 +165,7 @@ function play(t: Turn): void {
   for (const corps of [...s.corps]) merge(t, corps);
   attrition(t);
   balanceBooks(t);
+  events.push(...payAnnexations(w, s));
   retreatEngines(t);
   dropSmallCorps(t);
   recruit(t);
@@ -159,14 +174,16 @@ function play(t: Turn): void {
   secede(t, advanceStability(t));
   repair(t);
   removeLost(t);
+  events.push(...finishAnnexations(s));
   settle(w, s);
   events.push(...w.rules.ai.diplomacy(w, s));
   events.push(...advanceRelations(w, s));
+  events.push(...advanceVassals(w, s));
   s.turn++;
   expirePacts(s);
   const ended = expireAlliances(w, s);
   if (ended.length > 0) settle(w, s);
-  events.push(...ended, ...warnOfUnrest(w, s));
+  events.push(...ended, ...tellOfEnemies(s, before), ...warnOfUnrest(w, s));
   // When the player decides as well, so that the taxes of a turn and what they do to the people follow the same level.
   w.rules.ai.govern(w, s);
   // Last of all, so that the orders fit the relations of the turn they are carried out in.

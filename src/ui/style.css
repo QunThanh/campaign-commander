@@ -281,6 +281,7 @@ legend { margin-bottom: 12px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .demands input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
 .demands span { flex: 1; }
 .demands small { display: block; color: var(--mute); font-size: 13px; }
+.demands small.problem { color: var(--bad); }
 .demands strong { font: 600 19px/1 var(--title); }
 .facts { display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; font-size: 14px; }
 .facts dt { color: var(--mute); }

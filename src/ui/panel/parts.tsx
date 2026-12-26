@@ -109,12 +109,12 @@ export function CorpsBanner({ game, corps }: { game: Game; corps: Corps }) {
   return <Banner color={color}><Face units={corps.units} hasEngines={corps.engines > 0} cloth="#f0f2f1" field="#2a2d2c" /></Banner>;
 }
 
-interface AskProps { icon: IconName; title: string; text: string; name: string; role?: 'alertdialog' | 'region' | 'status'; children: ReactNode }
+interface AskProps { icon: IconName; title: string; text: string; warning?: string | null; name: string; role?: 'alertdialog' | 'region' | 'status'; children: ReactNode }
 /** Something the player has to know or answer, in the middle of the screen. */
-export const Ask = ({ icon, title, text, name, role = 'alertdialog', children }: AskProps) => (
+export const Ask = ({ icon, title, text, warning, name, role = 'alertdialog', children }: AskProps) => (
   <section className="notice ask" role={role} aria-label={name}>
     <Icon name={icon} />
-    <div><h2>{title}</h2><p>{text}</p></div>
+    <div><h2>{title}</h2><p>{text}</p>{warning && <p className="problem">{warning}</p>}</div>
     <div className="buttons">{children}</div>
     <Corners />
   </section>

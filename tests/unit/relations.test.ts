@@ -306,3 +306,37 @@ test('cultures come from the campaign: lords have their own, chieftains that of 
   }
   expect(new Set(s.factions.map((faction) => faction.culture)).size).toBe(2);
 });
+
+describe('dealing with vassals', () => {
+  /** far obeys near, or the player. */
+  const with_ = (lord: string, more: Partial<Setup> = {}) => { const game = board({ vassals: [`${lord}-far`], ...more }); set(game, ME, FAR, 90); set(game, ME, NEAR, 90); return game; };
+  const war = (game: TestGame, on: number) => send(game, { type: 'declareWar', on }).problem;
+  const offer = (game: TestGame, to: number) => send(game, { type: 'offerAlliance', to }).problem;
+
+  test('no war on friends, whoever they obey, nor on one whose lord has a truce', () => {
+    expect(war(with_('me'), FAR)).toBe('ownVassal');
+    expect(war(with_('near', { alliances: ['me-near'] }), FAR)).toBe('allysVassal');
+    const calm = with_('near');
+    expect(war(calm, FAR)).toBeNull();
+    calm.s.truces.push({ sides: [NEAR, ME], until: 9 });
+    expect(war(calm, FAR)).toBe('truce');
+  });
+
+  test('own vassals cannot be provoked, those of others can', () => {
+    expect(send(with_('me'), { type: 'effort', on: FAR, kind: 'provoke' }).problem).toBe('ownVassal');
+    expect(send(with_('me'), { type: 'effort', on: FAR, kind: 'improve' }).problem).toBeNull();
+    expect(send(with_('near'), { type: 'effort', on: FAR, kind: 'provoke' }).problem).toBeNull();
+  });
+
+  test('vassals make no alliances, and neither does somebody fighting my vassals', () => {
+    expect([offer(with_('me'), FAR), offer(with_('near'), FAR), offer(with_('near'), NEAR)]).toEqual(['ownVassal', 'isVassal', null]);
+    expect(offer(with_('me', { wars: ['far-near'] }), NEAR)).toBe('atWar');
+    expect(offer(with_('near', { wars: ['me-far'] }), NEAR)).toBe('atWar');
+  });
+
+  test('a country with two allies takes no third one', () => {
+    const more = { links: 'me-near me-foe foe-far far-last', factions: { me: 'me', near: 'near', foe: 'foe', far: 'far', last: 'last' } };
+    const busy = (alliances: string[]) => { const game = board({ ...more, alliances }); set(game, ME, NEAR, 90); return offer(game, NEAR); };
+    expect([busy(['near-foe', 'far-near']), busy(['near-foe'])]).toEqual(['theyAreFull', null]);
+  });
+});

@@ -3,7 +3,7 @@ import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
 import { placeAt } from './places.ts';
 import { pairKey, pairOf } from './relations.ts';
-import { menOf, type Assimilation, type Corps, type Effort, type Faction, type GameState, type Order, type Pact, type Stake, type Unit, type War, type Work } from './state.ts';
+import { menOf, type Annexation, type Assimilation, type Corps, type Effort, type Faction, type GameState, type Order, type Pact, type Stake, type Unit, type War, type Work } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
@@ -36,7 +36,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
   return JSON.stringify({
     format: FORMAT, campaign: bundle.manifest.id, packs: packsOf(bundle),
     turn: s.turn, random: s.random, difficulty: s.difficulty, player: faction(s.player), outcome: s.outcome,
-    factions: s.factions.map((one) => ({ ...one, capital: province(one.capital) })),
+    factions: s.factions.map((one) => ({ ...one, capital: province(one.capital), lord: one.lord === null ? null : faction(one.lord) })),
     provinces: Object.fromEntries(bundle.map.provinces.map(({ id }, i) => [id, {
       owner: power(s.owner[i]), occupier: power(s.occupier[i]), buildings: s.buildings[i] ?? [], wall: s.wall[i] ?? 0,
       repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, garrison: s.garrison[i] ?? 0,
@@ -51,6 +51,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     alliances: s.alliances.map(pact), truces: s.truces.map(pact), refusals: s.refusals.map(pact),
     opinions: Object.entries(s.opinions).map(([key, value]) => ({ sides: sides(pairOf(key)), value })),
     efforts: s.efforts.map((one) => ({ ...one, from: faction(one.from), to: faction(one.to) })),
+    annexations: s.annexations.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of) })),
     ceasefireOffers: s.ceasefireOffers.map(faction),
     allianceAsked: Object.fromEntries(Object.entries(s.allianceAsked).map(([index, turn]) => [faction(Number(index)), turn])),
   });
@@ -139,6 +140,12 @@ class Reader {
     const json = this.check.record(value, path);
     const [from, to] = this.pair([json.from, json.to], path);
     return { from, to, kind: this.check.oneOf(json.kind, `${path}.kind`, EFFORTS), until: this.count(json.until, `${path}.until`) };
+  };
+
+  private readonly annexation = (value: unknown, path: string): Annexation => {
+    const json = this.check.record(value, path);
+    const [by, of] = this.pair([json.by, json.of], path);
+    return { by, of, left: this.check.integer(json.left, `${path}.left`, 1, WHOLE), perTurn: this.count(json.perTurn, `${path}.perTurn`) };
   };
 
   private readonly stake = (value: unknown, path: string): Stake => {
@@ -242,8 +249,22 @@ class Reader {
       money: this.isBeforeMoney ? (kind === 'major' ? this.balance.economy.startMoney : 0) : this.count(json.money, `${path}.money`),
       taxLevel, taxed: this.taxed(json.taxed, taxLevel, `${path}.taxed`),
       isRebel: json.isRebel === undefined ? false : this.flag(json.isRebel, `${path}.isRebel`),
+      // Who obeys whom is read by lords(), when all countries are known.
+      lord: null, restless: json.restless === undefined ? 0 : this.count(json.restless, `${path}.restless`),
     };
   };
+
+  /** Sets whom each country obeys. Nobody obeyed anybody in older games. */
+  private lords(factions: Faction[], rows: unknown): void {
+    const list = Array.isArray(rows) ? (rows as (Json | null)[]) : [];
+    factions.forEach((one, i) => {
+      const lord = list[i]?.lord ?? null;
+      if (lord !== null) one.lord = this.faction(lord, `factions[${i}].lord`);
+    });
+    factions.forEach(({ lord }, i) => {
+      if (lord !== null && (lord === i || factions[lord]?.lord !== null)) this.check.error(`factions[${i}].lord`, 'not a lord');
+    });
+  }
 
   /** What share of a province belongs to which culture. Games saved before cultures were mixed have what the campaign says. */
   private shares(value: unknown, province: string): Record<string, number> {
@@ -330,6 +351,7 @@ class Reader {
     const factions = check.list(json.factions, 'factions', this.country);
     check.unique(factions, (one) => one.id, (i) => `factions[${i}].id`);
     factions.forEach((one, i) => this.factions.set(one.id, i));
+    this.lords(factions, json.factions);
     this.capitals = factions.map(({ capital }) => capital);
     const player = this.faction(json.player, 'player');
 
@@ -344,6 +366,7 @@ class Reader {
       wars: check.list(json.wars, 'wars', this.war), alliances: check.list(json.alliances, 'alliances', this.pact),
       truces: check.list(json.truces, 'truces', this.pact), refusals: check.list(json.refusals, 'refusals', this.pact),
       opinions: Object.fromEntries(check.list(json.opinions, 'opinions', this.opinion)), efforts: check.list(json.efforts, 'efforts', this.effort),
+      annexations: json.annexations === undefined ? [] : check.list(json.annexations, 'annexations', this.annexation),
       ceasefireOffers: check.list(json.ceasefireOffers, 'ceasefireOffers', this.faction),
       allianceAsked: Object.fromEntries(asked.map(([id, turn]) => [this.faction(id, 'allianceAsked'), turn])),
       outcome: json.outcome === null ? null : check.oneOf(json.outcome, 'outcome', OUTCOMES),

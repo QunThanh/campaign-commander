@@ -1,12 +1,12 @@
 import { hostile } from '../../../src/core/diplomacy.ts';
 import { heldByFriend } from '../../../src/core/march.ts';
 import { friendlyPairs } from '../../../src/core/relations.ts';
-import type { Income, Rules, World } from '../../../src/core/rules.ts';
+import { totalOf, type Income, type Rules, type World } from '../../../src/core/rules.ts';
 import { corpsAt, holderOf, isSea, type GameState } from '../../../src/core/state.ts';
 
 /** Keeps inexact sums from costing one more coin. */
 const ALMOST = 1e-6;
-const NOTHING: Readonly<Income> = { tax: 0, buildings: 0, ports: 0, trade: 0 };
+const NOTHING: Readonly<Income> = { tax: 0, buildings: 0, ports: 0, trade: 0, tribute: 0 };
 
 /** What the buildings of a province add up to. */
 const sumOf = (w: World, s: GameState, province: number, field: 'tax' | 'growth' | 'money'): number =>
@@ -49,7 +49,16 @@ const economy: Rules['economy'] = {
       income.ports += ports;
     });
     const partners = tradingPartners(w, s);
-    return incomes.map((income, faction) => ({ ...income, trade: (income.tax + income.buildings + income.ports) * Math.min(tradeMax, tradePerFriend * (partners[faction] ?? 0)) }));
+    const earned = incomes.map((income, faction) => ({ ...income, trade: (income.tax + income.buildings + income.ports) * Math.min(tradeMax, tradePerFriend * (partners[faction] ?? 0)) }));
+    s.factions.forEach(({ lord }, vassal) => {
+      const [taker, payer] = [lord === null ? undefined : earned[lord], earned[vassal]];
+      if (!taker || !payer) return;
+      // Whole money, so that one gets exactly what the other gives. A vassal has no vassals, so its own tribute is still 0 here.
+      const paid = Math.round(totalOf(payer) * w.bundle.balance.vassals.tribute);
+      payer.tribute -= paid;
+      taker.tribute += paid;
+    });
+    return earned;
   },
 
   provinceIncome(w, s, province) {

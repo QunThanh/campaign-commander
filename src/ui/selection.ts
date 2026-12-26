@@ -1,6 +1,8 @@
+import { realmProblem, type RealmAct } from '../core/commands.ts';
 import { allied, friendly, warBetween } from '../core/diplomacy.ts';
 import { isHome } from '../core/recruit.ts';
 import { holderOf, type GameState } from '../core/state.ts';
+import type { World } from '../core/rules.ts';
 import type { SendAction } from '../core/targets.ts';
 import type { Draft } from './demand.ts';
 
@@ -34,6 +36,8 @@ export interface Selection {
   cancelling: number | null;
   /** The ally whose alliance may be given up, while that is asked. */
   leaving: number | null;
+  /** Asking about a vassal, or about annexing a country. */
+  realm: { act: RealmAct; on: number } | null;
   /** Demands for peace the player is putting together. */
   draft: Draft | null;
 }
@@ -50,6 +54,7 @@ export type SelectionEvent =
   | { type: 'askDisband' }
   | { type: 'askCancel'; province: number | null }
   | { type: 'askLeave'; faction: number | null }
+  | { type: 'askRealm'; act: RealmAct; on: number }
   | { type: 'openFaction'; faction: number }
   | { type: 'closeFaction' }
   | { type: 'list'; list: ListName }
@@ -59,9 +64,9 @@ export type SelectionEvent =
   | { type: 'draft'; draft: Draft | null }
   | { type: 'done' }
   | { type: 'escape' }
-  | { type: 'stateChanged'; state: GameState };
+  | { type: 'stateChanged'; world: World; state: GameState };
 
-export const NOTHING_SELECTED: Selection = { province: null, corps: [], faction: null, list: null, page: null, country: null, building: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, draft: null };
+export const NOTHING_SELECTED: Selection = { province: null, corps: [], faction: null, list: null, page: null, country: null, building: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, realm: null, draft: null };
 
 /** Only the player's own corps can be selected together. One alone shows where it stands. */
 function army(state: GameState, ids: readonly number[]): Selection {
@@ -80,6 +85,7 @@ export const shownList = ({ list, faction, draft }: Selection): ListName | null 
 
 function stepBack(selection: Selection): Selection {
   if (selection.confirmWar) return { ...selection, confirmWar: null };
+  if (selection.realm) return { ...selection, realm: null };
   if (selection.confirmSail) return { ...selection, confirmSail: null };
   if (selection.isDisbanding) return { ...selection, isDisbanding: false };
   if (selection.cancelling !== null) return { ...selection, cancelling: null };
@@ -94,8 +100,8 @@ function stepBack(selection: Selection): Selection {
 }
 
 /** Drops everything that no longer exists, and corps that are no longer the player's to look into. Returns the same object when nothing changed. */
-function keepValid(selection: Selection, state: GameState): Selection {
-  const { faction, list, page, action, confirmWar, confirmSail, isDisbanding, cancelling, leaving, draft } = selection;
+function keepValid(selection: Selection, world: World, state: GameState): Selection {
+  const { faction, list, page, action, confirmWar, confirmSail, isDisbanding, cancelling, leaving, realm, draft } = selection;
   const isGroup = selection.corps.length > 1;
   const corps = state.corps.filter(({ id, faction: owner }) => selection.corps.includes(id) && (isGroup ? owner === state.player : friendly(state, owner, state.player)));
   const isUnchanged = corps.length === selection.corps.length;
@@ -121,10 +127,11 @@ function keepValid(selection: Selection, state: GameState): Selection {
     isDisbanding: isDisbanding && corps.some(({ faction: owner, engaged }) => owner === state.player && !engaged),
     cancelling: cancelling !== null && state.works[cancelling] ? cancelling : null,
     leaving: leaving !== null && allied(state, state.player, leaving) ? leaving : null,
+    realm: realm && realmProblem(world, state, realm.act, realm.on) === null ? realm : null,
     draft: draft && warBetween(state, state.player, draft.from) ? draft : null,
   };
   const isSame = next.province === selection.province && next.corps === selection.corps && next.faction === faction && next.page === page && next.action === action && next.confirmWar === confirmWar && next.confirmSail === confirmSail
-    && next.country === selection.country && next.building === selection.building && next.isDisbanding === isDisbanding && next.cancelling === cancelling && next.leaving === leaving && next.draft === draft;
+    && next.country === selection.country && next.building === selection.building && next.isDisbanding === isDisbanding && next.cancelling === cancelling && next.leaving === leaving && next.realm === realm && next.draft === draft;
   return isSame ? selection : next;
 }
 
@@ -134,20 +141,21 @@ export function select(selection: Selection, event: SelectionEvent): Selection {
     case 'boxed': return army(event.state, event.corps);
     case 'toggled': return toggle(selection, event.corps, event.state);
     case 'action': return { ...selection, action: event.action, confirmWar: null, confirmSail: null, isDisbanding: false };
-    case 'askWar': return { ...selection, confirmWar: { on: event.on, attack: event.attack }, confirmSail: null };
+    case 'askWar': return { ...selection, confirmWar: { on: event.on, attack: event.attack }, confirmSail: null, realm: null };
     case 'askSail': return { ...selection, confirmWar: null, confirmSail: { action: event.action, to: event.to } };
     case 'askDisband': return selection.corps.length === 1 ? { ...selection, action: null, confirmWar: null, confirmSail: null, isDisbanding: true } : selection;
     case 'askCancel': return { ...selection, cancelling: event.province };
     case 'askLeave': return { ...selection, leaving: event.faction };
-    case 'openFaction': return { ...selection, faction: event.faction, country: null, building: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, draft: null };
-    case 'closeFaction': return { ...selection, faction: null, country: null, building: null, confirmWar: null, confirmSail: null, cancelling: null, leaving: null };
+    case 'askRealm': return { ...selection, realm: { act: event.act, on: event.on }, confirmWar: null, leaving: null };
+    case 'openFaction': return { ...selection, faction: event.faction, country: null, building: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, realm: null, draft: null };
+    case 'closeFaction': return { ...selection, faction: null, country: null, building: null, confirmWar: null, confirmSail: null, cancelling: null, leaving: null, realm: null };
     case 'country': return { ...selection, country: event.page, building: null, cancelling: null };
     case 'building': return { ...selection, building: event.building, cancelling: null };
     case 'list': return shownList(selection) === event.list ? NOTHING_SELECTED : { ...NOTHING_SELECTED, list: event.list };
     case 'page': return { ...selection, page: event.page, cancelling: null };
-    case 'draft': return { ...selection, draft: event.draft, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, leaving: null };
-    case 'done': return { ...selection, page: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, draft: null };
+    case 'draft': return { ...selection, draft: event.draft, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, leaving: null, realm: null };
+    case 'done': return { ...selection, page: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, realm: null, draft: null };
     case 'escape': return stepBack(selection);
-    case 'stateChanged': return keepValid(selection, event.state);
+    case 'stateChanged': return keepValid(selection, event.world, event.state);
   }
 }

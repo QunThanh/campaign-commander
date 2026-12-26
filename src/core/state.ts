@@ -51,7 +51,16 @@ export interface Faction {
   taxed: { level: TaxLevel; turns: number };
   /** Founded by provinces that broke away. */
   isRebel: boolean;
+  /** The country it obeys, as a faction index. A lord obeys nobody itself. */
+  lord: number | null;
+  /** For how many turns on end a vassal has had a reason to leave its lord. */
+  restless: number;
 }
+
+/** A country buys another one, turn by turn: `left` payments of `perTurn` are still to come. */
+export interface Annexation { by: number; of: number; left: number; perTurn: number }
+/** Why it ended early: no money, no friendliness, no longer a vassal, taken by somebody else, or given up. */
+export type AnnexStop = 'money' | 'cold' | 'left' | 'lost' | 'cancelled';
 
 /** What is being built in a province: `left` of its `turns` are still to go. `paid` is what it cost, whatever the price is now. */
 export interface Work { building: string; left: number; turns: number; paid: number }
@@ -99,6 +108,8 @@ export interface GameState {
   /** Friendliness of two countries, "lower index-higher index" -> -100 to 100. Pairs left out are as on the first day. */
   opinions: Record<string, number>;
   efforts: Effort[];
+  /** The oldest comes first and is paid first. */
+  annexations: Annexation[];
   truces: Pact[];
   /** Ceasefires turned down: [who asked, who refused], and until when not to ask again. */
   refusals: Pact[];
@@ -143,9 +154,22 @@ export type TurnEvent =
   | { type: 'allianceEnded'; sides: [number, number]; by: number | null }
   | { type: 'effortEnded'; by: number; on: number; kind: Effort['kind'] }
   | { type: 'allied'; by: number; with: number; accepted: boolean }
+  /** A country obeys another one now; `left` are the allies it had to leave. */
+  | { type: 'sworn'; lord: number; vassal: number; isForced: boolean; left: number[] }
+  | { type: 'vassalRefused'; lord: number; by: number }
+  /** Let go by its lord, or gone because it was `strong` enough or its feelings too `cold`. */
+  | { type: 'vassalLeft'; lord: number; vassal: number; why: 'released' | 'strong' | 'cold' | 'lordGone' }
+  /** It will leave its lord in `left` turns if nothing changes. */
+  | { type: 'vassalRestless'; lord: number; vassal: number; why: 'strong' | 'cold'; left: number }
+  /** A country without a war of its own with the player is its enemy now, through the war between `ours` and `theirs`. */
+  | { type: 'becameEnemy'; faction: number; ours: number; theirs: number }
+  | { type: 'annexStarted'; by: number; of: number }
+  | { type: 'annexStopped'; by: number; of: number; why: AnnexStop }
+  /** A country has been bought: its land and its men belong to `by`, and it is gone. */
+  | { type: 'annexed'; by: number; of: number; provinces: number[]; men: number }
   | { type: 'ceasefireOffered'; by: number; to: number; refused: boolean }
   | { type: 'ceasefire'; sides: [number, number] }
-  | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number }
+  | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number; vassal?: boolean }
   | { type: 'eliminated'; faction: number }
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
 
@@ -235,6 +259,22 @@ export function freeNumber(s: GameState, faction: number): number {
   let number = 1;
   while (used.has(number)) number++;
   return number;
+}
+
+/** Gives all land and corps of a country to another one. Corps in the middle of a siege go on with it. The caller eliminates the country. */
+export function handOver(s: GameState, from: number, to: number): { provinces: number[]; men: number } {
+  const provinces = s.owner.flatMap((owner, province) => (owner === from + 1 ? [province] : []));
+  for (const province of provinces) changeHands(s, province, { owner: to + 1, ...(s.occupier[province] === to + 1 ? { occupier: 0 } : {}) });
+  s.occupier.forEach((holder, province) => {
+    if (holder === from + 1) changeHands(s, province, { occupier: to + 1 });
+  });
+  const corps = s.corps.filter((one) => one.faction === from);
+  for (const one of corps) {
+    one.number = freeNumber(s, to);
+    Object.assign(one, { faction: to, resting: false, cutOffTurns: 0 });
+    if (!one.engaged) Object.assign(one, { order: null, cameFrom: null });
+  }
+  return { provinces, men: corps.reduce((sum, one) => sum + menOf(one), 0) };
 }
 
 const WINS_PRECISION = 1000;

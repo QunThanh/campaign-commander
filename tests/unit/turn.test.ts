@@ -421,3 +421,18 @@ describe('two corps attacking each other', () => {
     expect(state.corps.find((c) => c.id === 2)).toMatchObject({ order: null, engaged: false, at: p('b2') });
   });
 });
+
+describe('who still has to be beaten', () => {
+  const left = (more: Partial<Parameters<typeof testGame>[0]>) => {
+    const { w, s } = testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b', third: 'c' }, ...more });
+    return runTurn(w, s).state.outcome;
+  };
+  test('a vassal of the player is not won yet', () => {
+    expect(left({ factions: { me: 'a', other: 'b c' }, vassals: ['me-other'] })).toBeNull();
+    expect(left({ vassals: ['me-other'], alliances: ['me-third'] })).toBeNull();
+  });
+  test('the vassal of an ally counts like the ally', () => {
+    expect(left({ vassals: ['other-third'], alliances: ['me-other'] })).toBe('won');
+    expect(left({ vassals: ['other-third'] })).toBeNull();
+  });
+});

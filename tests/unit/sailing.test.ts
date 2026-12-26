@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { applyCommand, orderProblem } from '../../src/core/commands.ts';
 import { crossesSea, planOf, routeOf, voyageOf } from '../../src/core/march.ts';
 import { fromSave, toSave } from '../../src/core/save.ts';
+import type { World } from '../../src/core/rules.ts';
 import { startGame } from '../../src/core/setup.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import type { GameState, Order } from '../../src/core/state.ts';
@@ -19,13 +20,23 @@ const BEFORE: [string, number, string][] = [
   [LUOC_DO, 2, 'b409699ea39ff1818275da306a6c0dc80dd1a9f71499dc4b5b90973417f88759'],
   [LUOC_DO, 3, '89e56915ef2eeaff287ad31bbec23be0d582b70993adeb28cb884a4e11f93f45'],
 ];
+/** A saved game without what came after the fingerprints were taken. */
+const withoutVassals = (text: string): string => {
+  const { annexations: _, ...file } = JSON.parse(text);
+  return JSON.stringify({ ...file, factions: file.factions.map(({ lord: _lord, restless: _restless, ...rest }: any) => rest) });
+};
+/** Rules under which nobody can win anybody over, as it was then: no alliances, and prices nobody can pay. */
+const withoutCourt = (w: World): World => {
+  const { balance } = w.bundle;
+  return { ...w, bundle: { ...w.bundle, balance: { ...balance, maxAllies: 0, vassals: { ...balance.vassals, annexAt: -101, annexPerPoint: 1e12 } } } };
+};
 test('a map without a sea plays exactly as before', async () => {
   const worlds = await realWorlds();
   const found = BEFORE.map(([id, seed]) => {
-    const w = landOnly(worlds[id]!);
+    const w = withoutCourt(landOnly(worlds[id]!));
     let s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
     for (let turn = 0; turn < 40; turn++) s = runTurn(w, s).state;
-    return [id, seed, createHash('sha256').update(toSave(w.bundle, s)).digest('hex')];
+    return [id, seed, createHash('sha256').update(withoutVassals(toSave(w.bundle, s))).digest('hex')];
   });
   expect(found).toEqual(BEFORE);
 }, 60_000);

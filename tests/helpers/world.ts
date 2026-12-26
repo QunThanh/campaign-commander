@@ -60,6 +60,8 @@ export interface Setup {
   money?: Record<string, number>;
   wars?: string[];
   alliances?: string[];
+  /** "lord-vassal" */
+  vassals?: string[];
   /** Use the shipped computer player instead of an idle one. */
   thinking?: boolean;
 }
@@ -102,7 +104,7 @@ export function testGame(setup: Setup): TestGame {
   const f = (id: string) => names.indexOf(id);
   const lands = names.map((name) => (setup.factions[name] ?? '').split(/\s+/).filter(Boolean));
   const factions: Faction[] = names.map((id, i) => ({
-    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false,
+    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, restless: 0,
     money: setup.chieftains?.includes(id) ? 0 : (setup.money?.[id] ?? 1_000_000),
   }));
   const owner = map.provinces.map((province) => lands.findIndex((list) => list.includes(province.id)) + 1);
@@ -132,11 +134,16 @@ export function testGame(setup: Setup): TestGame {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
     wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
     people: [...people], peak: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
-    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, outcome: null,
+    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, outcome: null,
   };
   const pair = (text: string): [number, number] => { const [a = '', b = ''] = text.split('-'); return [f(a), f(b)]; };
   s.wars = (setup.wars ?? []).map((text) => ({ sides: pair(text), since: 1, stakes: [emptyStake(), emptyStake()] }));
   s.alliances = (setup.alliances ?? []).map((text) => ({ sides: pair(text), until: 999 }));
+
+  for (const [lord, vassal] of (setup.vassals ?? []).map(pair)) {
+    const country = factions[vassal];
+    if (country) country.lord = lord;
+  }
 
   const corps: TestGame['corps'] = (faction, at, men, more = {}) => {
     const { class: unitClass = 'foot', ...rest } = more;

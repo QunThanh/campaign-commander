@@ -27,6 +27,8 @@ beforeAll(async () => {
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
   Object.assign(busy.factions[2]!, { money: 4321, taxLevel: 'high', taxed: { level: 'high', turns: 3 } });
+  Object.assign(busy.factions[3]!, { lord: 0, restless: 3 });
+  busy.annexations.push({ by: 0, of: 3, left: 5, perTurn: 1125 });
   busy.stability[1] = 37.25;
   busy.assimilation[1] = { left: 12, from: { 'mien-nui': 0.4 } };
   busy.works[1] = { building: 'thanh', left: 3, turns: 4, paid: 2000 };
@@ -66,6 +68,24 @@ test('a campaign without cultures can be saved and opened', () => {
   const plain = { ...w, bundle: { ...w.bundle, campaign } };
   const s = startGame(plain, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 1 });
   expect(fromSave(plain.bundle, toSave(plain.bundle, s))).toEqual({ state: s, problem: null });
+});
+
+test('a game saved before there were vassals has none', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => {
+    delete file.annexations;
+    for (const faction of file.factions) { delete faction.lord; delete faction.restless; }
+  }));
+  expect(problem).toBeNull();
+  expect(state?.factions.every(({ lord, restless }) => lord === null && restless === 0)).toBe(true);
+  expect(state?.annexations).toEqual([]);
+});
+
+test('a country cannot obey itself, a vassal or somebody unknown', () => {
+  const wrong: ((file: any) => void)[] = [
+    (file) => (file.factions[3].lord = file.factions[3].id), (file) => (file.factions[5].lord = file.factions[3].id), (file) => (file.factions[3].lord = 'khong-co'),
+    (file) => (file.factions[3].restless = -1), (file) => (file.annexations[0].left = 0), (file) => (file.annexations[0].of = file.annexations[0].by), (file) => (file.annexations[0].perTurn = 0.5),
+  ];
+  wrong.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'broken']));
 });
 
 test('a game saved before there was experience still opens, with nobody having any', () => {
@@ -218,7 +238,8 @@ describe('files that cannot be opened', () => {
   });
 
   test('every part is needed', () => {
-    for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy)))) {
+    // Older games have no annexations.
+    for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy))).filter((one) => one !== 'annexations')) {
       expect([key, fromSave(w.bundle, edited((file) => delete file[key])).problem]).toEqual([key, 'broken']);
     }
   });

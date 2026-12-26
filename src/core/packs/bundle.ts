@@ -2,7 +2,7 @@ import { Checker, type Json, type Place } from './checker.ts';
 import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import {
-  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, TERRAINS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, TERRAINS, withNeeds,
 } from './types.ts';
 import type {
   Balance, Bundle, Campaign, Catalog, Chieftains, Construction, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
@@ -335,6 +335,7 @@ function readBalance({ json, check }: Document): Balance {
     maxAllies: check.amount(json.maxAllies, 'maxAllies'),
     relations: readNumbers(check, json.relations, 'relations', RELATION_NUMBERS, true),
     alliance: readNumbers(check, json.alliance, 'alliance', ALLIANCE_NUMBERS, true),
+    vassals: readNumbers(check, json.vassals, 'vassals', VASSAL_NUMBERS),
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
   if (!Number.isInteger(balance.economy.startMoney)) check.error('economy.startMoney', 'Cần số nguyên.');
@@ -345,6 +346,10 @@ function readBalance({ json, check }: Document): Balance {
   if (economy.moneyPerPoint === 0) check.error('economy.moneyPerPoint', 'Cần số lớn hơn 0.');
   if (check.record(json.peace, 'peace').menPerPoint === 0) check.error('peace.menPerPoint', 'Cần số lớn hơn 0.');
   if (Object.keys(check.record(json.relations, 'relations')).length > 0 && balance.relations.driftTurns < 1) check.error('relations.driftTurns', 'Cần ít nhất 1 lượt.');
+  const vassals = check.record(json.vassals, 'vassals');
+  for (const key of ['restlessTurns', 'annexTurns'] as const) {
+    if (typeof vassals[key] === 'number' && !(Number.isInteger(vassals[key]) && vassals[key] >= 1)) check.error(`vassals.${key}`, 'Cần ít nhất 1 lượt.');
+  }
   if (minProvinces > maxProvinces) check.error('chieftains', 'minProvinces không được lớn hơn maxProvinces.');
   if (Array.isArray(start.mixes) && !balance.start.mixes.some((mix) => mix.length > 0)) check.error('start.mixes', 'Cần ít nhất một đội hình đầu ván.');
   return balance;

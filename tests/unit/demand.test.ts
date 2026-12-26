@@ -14,7 +14,7 @@ const winning = () => {
   g.s.wars[0]!.stakes[1].killed = 3000;
   return g;
 };
-const draft = (...provinces: number[]): Draft => ({ from: 1, provinces, men: 0, money: 0 });
+const draft = (...provinces: number[]): Draft => ({ from: 1, provinces, men: 0, money: 0, vassal: false });
 
 test('only provinces that can be added without a problem are offered', () => {
   const { w, s, p } = winning();
@@ -57,4 +57,38 @@ test('nothing can be asked for before the war has gone far enough, or once it is
   expect(viewDraft(w, s, draft())?.addable.size).toBe(0);
   s.wars = [];
   expect(viewDraft(w, s, draft())).toBeNull();
+});
+
+test('making it a vassal takes half of the points and leaves less land to ask for', () => {
+  const { w, s, p, corps } = winning();
+  corps('me', 'home', 5000);
+  // 17 points: 4 for the land, 4 for the money, and the last province costs 2 more.
+  const asked = { ...draft(p('near'), p('mid')), money: 1200 };
+  const plain = viewDraft(w, s, asked)!;
+  const sworn = viewDraft(w, s, { ...asked, vassal: true })!;
+  expect(plain.vassalPrice).toBeCloseTo(plain.points / 2, 9);
+  expect(sworn.price).toBeCloseTo(plain.price + plain.points / 2, 9);
+  expect(sworn.problem).toBeNull();
+  expect([[...plain.addable], [...sworn.addable]]).toEqual([[p('end')], []]);
+});
+
+test('a country that is not weaker cannot be made a vassal, whatever else is asked for', () => {
+  const g = testGame({ links: 'a-b', factions: { me: 'a', foe: 'b' }, wars: ['me-foe'] });
+  const draft = { from: 1, provinces: [], men: 0, money: 0, vassal: false };
+  g.corps('me', 'a', 20_000);
+  expect(viewDraft(g.w, g.s, draft)?.canObey).toBe(true);
+  g.corps('foe', 'b', 60_000);
+  expect(viewDraft(g.w, g.s, draft)?.canObey).toBe(false);
+});
+
+test('it is told when a vassal would be stronger as soon as land goes back', () => {
+  const g = testGame({ links: 'a-b b-c c-d d-e e-f f-g', factions: { me: 'a', foe: 'b c d e f g' } });
+  declareWar(g.w, g.s, 0, 1);
+  for (const id of ['b', 'c', 'd', 'e', 'f']) g.s.occupier[g.p(id)] = 1;
+  g.corps('me', 'a', 1000);
+  const asked = { from: 1, provinces: [], men: 0, money: 0, vassal: true };
+  expect(viewDraft(g.w, g.s, asked)).toMatchObject({ canObey: true, outgrows: true, problem: null });
+  expect(viewDraft(g.w, g.s, { ...asked, vassal: false })?.outgrows).toBe(false);
+  g.corps('me', 'a', 30_000);
+  expect(viewDraft(g.w, g.s, asked)?.outgrows).toBe(false);
 });
