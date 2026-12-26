@@ -10,7 +10,7 @@ const source = fsSource(path.resolve(process.argv[2] ?? 'packs'));
 const catalog = await loadCatalog(source);
 const issues = [...catalog.issues];
 // Packs that no campaign uses yet are checked too.
-for (const type of ['maps', 'rules', 'units', 'symbols'] as const) {
+for (const type of ['maps', 'rules', 'units', 'symbols', 'stories'] as const) {
   for (const id of catalog.packs[type].keys()) issues.push(...(await checkPack(source, catalog, type, id)));
 }
 // The app compiles rule code in, so it always comes from this repository, whichever folder is checked.

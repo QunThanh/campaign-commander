@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import type { Bundle, Point } from '../core/packs/types.ts';
+import { createContext, memo, useContext, useEffect, useId, useMemo, useState, type ReactNode, type SVGProps } from 'react';
+import type { Box, Bundle, Point } from '../core/packs/types.ts';
+import { boxOf, grow, shaped } from '../core/view.ts';
 import { mix } from '../render/colors.ts';
 import { readSymbol, tint } from '../render/symbols.ts';
 import { packSource } from './bridge.ts';
@@ -92,17 +93,23 @@ const asDataUrl = (bytes: Uint8Array, type: string): Promise<string | null> => n
   reader.readAsDataURL(new Blob([new Uint8Array(bytes)], { type }));
 });
 
-async function readFlag({ flags }: Bundle, id: string): Promise<string | null> {
-  const path = flags[id];
+/** A picture of the packs as it is, by its path. */
+async function readImage(path: string | undefined): Promise<string | null> {
   const bytes = path ? await packSource.readBytes(path) : null;
   if (!path || !bytes) return null;
   const kind = path.split('.').at(-1)?.toLowerCase() ?? '';
   return asDataUrl(bytes, `image/${{ svg: 'svg+xml', jpg: 'jpeg' }[kind] ?? kind}`);
 }
 
+/** A picture of the stories, such as "backs/village", for use within an svg. */
+export function StoryPicture({ name, ...place }: { name: string } & SVGProps<SVGImageElement>) {
+  const image = usePicture(`stories/${name}`, ({ stories }) => readImage(stories?.pictures[name]));
+  return image ? <image href={image} {...place} /> : null;
+}
+
 /** The flag of a country: the picture the campaign brings along, or a plain one in the colour of the country. */
 export function Flag({ id, color, index }: { id: string; color: string; index: number }) {
-  const image = usePicture(`flags/${id}`, (bundle) => readFlag(bundle, id));
+  const image = usePicture(`flags/${id}`, ({ flags }) => readImage(flags[id]));
   const design = DESIGNS[Math.max(0, index) % DESIGNS.length];
   return (
     <svg className="flag" viewBox="-5 -5 100 70" aria-hidden="true">
@@ -115,6 +122,36 @@ export function Flag({ id, color, index }: { id: string; color: string; index: n
     </svg>
   );
 }
+
+/** Width of the picture by its height, how much of the map lies around the land, and how much more of it on the left, where the name covers it. */
+const LORD_LAND = { shape: 2.27, around: 0.25, left: 0.25 };
+
+/** The land of a lord on the first day in its colour, with what lies around it. */
+export const LordLand = memo(function LordLand({ lord, capital }: { lord: string; capital: number }) {
+  const bundle = useContext(BundleContext);
+  const picture = useMemo(() => {
+    if (!bundle) return null;
+    const { campaign, map, outlines } = bundle;
+    const lands = map.provinces.map(({ id }) => ({ id, rings: outlines[id] ?? [], isOwn: campaign.owners[id] === lord, box: boxOf((outlines[id] ?? []).flat()) }));
+    const land = boxOf(lands.flatMap(({ isOwn, rings }) => (isOwn ? rings.flat() : [])));
+    if (!land) return null;
+    const [x0, y0, x1, y1] = shaped(grow(land, LORD_LAND.around), LORD_LAND.shape);
+    const x = x0 - (x1 - x0) * LORD_LAND.left;
+    const isSeen = ([left, top, right, bottom]: Box) => right > x && left < x1 && bottom > y0 && top < y1;
+    const pathOf = (rings: readonly Point[][]) => rings.map((ring) => `M${ring.map((point) => point.join(' ')).join('L')}Z`).join('');
+    return { field: { x, y: y0, width: x1 - x, height: y1 - y0 }, paths: lands.flatMap(({ id, rings, isOwn, box }) => (box && isSeen(box) ? [{ id, isOwn, d: pathOf(rings) }] : [])) };
+  }, [bundle, lord]);
+  const seat = bundle?.map.provinces[capital];
+  if (!bundle || !picture || !seat) return null;
+  const { field, paths } = picture;
+  const color = bundle.campaign.factions.find(({ id }) => id === lord)?.color ?? bundle.style.unowned;
+  return (
+    <svg className="land" viewBox={Object.values(field).join(' ')} preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      {paths.map(({ id, isOwn, d }) => <path key={id} d={d} fill={isOwn ? color : '#313c48'} stroke="#141a21" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
+      <circle cx={seat.x} cy={seat.y} r={field.width / 85} fill="#fff" stroke="#141a21" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+});
 
 /** Where pictures stand in the top of a panel, on a drawing of 416 by 110. */
 const LAND = { x: 258, y: 11, w: 112, h: 86 };

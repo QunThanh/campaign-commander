@@ -1,3 +1,4 @@
+import { boonOf } from '../../../src/core/boons.ts';
 import { friendly } from '../../../src/core/diplomacy.ts';
 import { experienceOf } from '../../../src/core/experience.ts';
 import { routeOf } from '../../../src/core/march.ts';
@@ -30,16 +31,16 @@ function lastStop(w: World, s: GameState, corps: Corps, province: number): numbe
 
 function corpsAttack(w: World, s: GameState, corps: Corps, province: number): number {
   const { attack, cavalryClass, buildings, combat: numbers } = w.bundle.balance;
-  const cavalry = s.buildings[corps.at]?.includes(buildings.stable) ? 1 + numbers.stableBonus : 1;
+  const cavalry = (s.buildings[corps.at]?.includes(buildings.stable) ? 1 + numbers.stableBonus : 1) * (1 + boonOf(w, s, corps.faction, 'cavalry'));
   const factor = (unit: Unit) => (attack[unit.class] ?? 1) * (unit.class === cavalryClass ? cavalry : 1);
-  return corps.units.reduce((sum, unit) => sum + strength(w, unit) * factor(unit), 0) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps);
+  return corps.units.reduce((sum, unit) => sum + strength(w, unit) * factor(unit), 0) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps) * (1 + boonOf(w, s, corps.faction, 'attack'));
 }
 
 function corpsDefence(w: World, s: GameState, corps: Corps): number {
   const { defence, combat: numbers } = w.bundle.balance;
   const stances = { defend: numbers.defendStance, merge: numbers.defendStance, attack: numbers.attackStance, move: 1, bombard: 1 };
   const power = corps.units.reduce((sum, unit) => sum + strength(w, unit) * (defence[unit.class] ?? 1), 0);
-  return power * (corps.order ? stances[corps.order.type] : 1) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps);
+  return power * (corps.order ? stances[corps.order.type] : 1) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps) * (1 + boonOf(w, s, corps.faction, 'defence'));
 }
 
 /** Men who hold a province besides the corps. */
@@ -72,19 +73,21 @@ const combat: Rules['combat'] = {
 
   jointBonus(w, s, attackers, province) {
     const { jointAttackBonus, combat: numbers } = w.bundle.balance;
-    const directions = new Set(attackers.filter((corps) => menOf(corps) >= numbers.jointMinMen).map((corps) => lastStop(w, s, corps, province))).size;
-    return jointAttackBonus[Math.min(directions, jointAttackBonus.length - 1)] ?? 0;
+    const counted = attackers.filter((corps) => menOf(corps) >= numbers.jointMinMen);
+    const directions = new Set(counted.map((corps) => lastStop(w, s, corps, province))).size;
+    const skill = directions > 1 && counted.some(({ faction }) => faction === s.player) ? boonOf(w, s, s.player, 'joint') : 0;
+    return (jointAttackBonus[Math.min(directions, jointAttackBonus.length - 1)] ?? 0) + skill;
   },
 
-  wallDamage(w, attackers, won) {
+  wallDamage(w, s, attackers, won) {
     const { combat: numbers } = w.bundle.balance;
-    const damage = attackers.flatMap((corps) => corps.units).reduce((sum, unit) => sum + strength(w, unit) * numbers.wallDamagePerMan, 0);
+    const damage = attackers.reduce((sum, { units, faction }) => sum + units.reduce((men, unit) => men + strength(w, unit) * numbers.wallDamagePerMan, 0) * (1 + boonOf(w, s, faction, 'siege')), 0);
     return Math.max(numbers.wallDamageMin, Math.min(numbers.wallDamageMax, damage)) * (won ? WALL_DAMAGE_WHEN_WON : 1);
   },
 
-  bombardment(w, corps) {
+  bombardment(w, s, corps) {
     const { bombardDamage, bombardMax } = w.bundle.balance.combat;
-    return Math.min(bombardMax, corps.reduce((sum, one) => sum + combat.workingEngines(w, one), 0) * bombardDamage);
+    return Math.min(bombardMax, corps.reduce((sum, one) => sum + combat.workingEngines(w, one) * (1 + boonOf(w, s, one.faction, 'siege')), 0) * bombardDamage);
   },
 
   assaultLosses(_w, ratio, won) {

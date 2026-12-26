@@ -1,12 +1,15 @@
+import { applyBoons } from './boons.ts';
 import { mainCulture, mixCultures } from './cultures.ts';
 import { withNeeds, type Difficulty } from './packs/types.ts';
 import { random, randomIndex, shuffled } from './random.ts';
 import type { World } from './rules.ts';
 import type { Faction, GameState } from './state.ts';
+import type { Choice } from './story.ts';
 
 const FULL_WALL = 100;
 
-export interface StartOptions { player: string; difficulty: Difficulty; seed: number }
+/** `boons` are advantages of the player, ids of the balance, and `story` the choices that gave them. */
+export interface StartOptions { player: string; difficulty: Difficulty; seed: number; boons?: readonly string[]; story?: readonly Choice[] }
 
 /** Connected groups of unowned provinces, the seat first, until chieftains hold their share of the unowned land. */
 function chieftainLands({ bundle, graph }: World, s: GameState): number[][] {
@@ -90,14 +93,16 @@ export function startGame(world: World, options: StartOptions): GameState {
     turn: 1, random: options.seed >>> 0, difficulty: options.difficulty, player: playerIndex(world, factions, options.player), factions,
     owner, occupier: each(0), buildings: map.provinces.map((province) => [...(campaign.buildings[province.id] ?? [])]),
     wall: each(0), repairing: each(false), works: each(null), stability: each(100), assimilation: each(null), garrison: each(0), people, peak: [...people], cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [],
-    ceasefireOffers: [], allianceAsked: {}, outcome: null,
+    ceasefireOffers: [], allianceAsked: {}, outcome: null, boons: (options.boons ?? []).filter((id) => Object.hasOwn(balance.boons, id)), story: [...(options.story ?? [])], history: { since: 1, first: [], changes: [] },
   };
   placeChieftains(world, s);
+  s.history.first = [...s.owner];
   const garrison = world.rules.setup.garrison(world, s.difficulty);
   s.garrison = s.owner.map((holder) => (holder === 0 ? garrison : 0));
   s.wall = s.buildings.map((list) => (list.includes(balance.buildings.wall) ? FULL_WALL : 0));
   s.corps = world.rules.setup.startingCorps(world, s);
   s.nextCorpsId = s.corps.reduce((highest, corps) => Math.max(highest, corps.id), 0) + 1;
+  applyBoons(world, s);
   world.rules.ai.orders(world, s);
   // Last, so that everything else stays the same for the same seed.
   s.cultures = mixCultures(world, s);

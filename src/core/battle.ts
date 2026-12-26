@@ -291,7 +291,7 @@ function assaultAt(t: Turn, plan: Assault): void {
   const defenders = plan.defenders.filter((corps) => corpsAt(s, province).includes(corps) && heldByFriend(s, corps.faction, province));
   const won = attack > defence;
   const wall = s.wall[province] ?? 0;
-  if (wall > 0) s.wall[province] = Math.max(0, Math.round(wall - combat.wallDamage(w, side, won)));
+  if (wall > 0) s.wall[province] = Math.max(0, Math.round(wall - combat.wallDamage(w, s, side, won)));
 
   const landed = side.some((corps) => isSea(s, corps.at));
   const ratio = Math.min(attack, defence) / Math.max(attack, defence, 1);

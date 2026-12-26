@@ -1,10 +1,11 @@
+import { dateOf } from '../../core/calendar.ts';
 import { booksOf, type Books } from '../../core/economy.ts';
 import type { Game } from '../../core/game.ts';
 import { mostCorps } from '../../core/recruit.ts';
 import { menOf } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
-import { moneyWords, numberWords, placeName, TEXT } from '../words.ts';
+import { dateWords, moneyWords, numberWords, placeName, TEXT } from '../words.ts';
 import { FlagOf } from './parts.tsx';
 
 interface Props { game: Game; isEnding: boolean; onEndTurn: () => void; onFaction: (faction: number) => void; onMenu: () => void }
@@ -30,6 +31,7 @@ function Treasury({ books }: { books: Books }) {
 
 export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) {
   const { world, state, bundle } = game;
+  const { calendar } = bundle.campaign;
   const player = state.factions[state.player];
   const own = state.corps.filter(({ faction }) => faction === state.player);
   const [provinces, people] = state.owner.reduce(([count, sum], owner, i) => (owner === state.player + 1 ? [count + 1, sum + (state.people[i] ?? 0)] : [count, sum]), [0, 0] as [number, number]);
@@ -50,7 +52,7 @@ export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) 
       </header>
       <div className="top-right">
         <button type="button" className="plain" aria-label={TEXT.game.menu} onClick={onMenu}><Icon name="hamburger-menu" /></button>
-        <strong className="turn">{TEXT.game.turn(state.turn)}</strong>
+        <strong className="turn">{calendar && <span>{dateWords(dateOf(calendar, state.turn))}</span>}<span>{TEXT.game.turn(state.turn)}</span></strong>
         <button type="button" className="end" title={TEXT.game.endTurnKey} aria-keyshortcuts="Space" disabled={isEnding || state.outcome !== null} data-ending={isEnding} onClick={onEndTurn}>
           <span className="dial"><Icon name="hourglass" /></span>
           <span className="label">{isEnding ? TEXT.game.ending : TEXT.game.endTurn}</span>

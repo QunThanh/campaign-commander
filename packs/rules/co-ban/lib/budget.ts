@@ -4,7 +4,7 @@ import { isHome, largest } from '../../../../src/core/recruit.ts';
 import { opinionOf, owedBy } from '../../../../src/core/relations.ts';
 import { totalOf, type World } from '../../../../src/core/rules.ts';
 import { holderOf, type CorpsKind, type GameState } from '../../../../src/core/state.ts';
-import { buildProblem } from '../../../../src/core/works.ts';
+import { buildPrice, buildProblem } from '../../../../src/core/works.ts';
 
 // How the computer spends its money. A helper of ai.ts, not a rule file: those lie directly in the folder of the pack.
 
@@ -72,7 +72,8 @@ export function buildingPlans(w: World, s: GameState, faction: number, purse: Pu
   const idle = new Set(home.filter((province) => !s.works[province]));
   /** Whether it stands somewhere or is on its way. */
   const hasAnywhere = (building: string) => home.some((province) => has(province, building) || s.works[province]?.building === building);
-  const priceOf = (building: string) => construction[building]?.price ?? Infinity;
+  const prices = Object.fromEntries(Object.keys(construction).map((building) => [building, buildPrice(w, s, faction, building)]));
+  const priceOf = (building: string) => prices[building] ?? Infinity;
   /** Whether nothing but money stands in the way. */
   const isPossible = ({ province, building }: Plan) => idle.has(province) && [null, 'noMoney'].includes(buildProblem(w, s, faction, province, building));
   const start = (plan: Plan): boolean => {
@@ -103,7 +104,7 @@ export function buildingPlans(w: World, s: GameState, faction: number, purse: Pu
     const people = (w.bundle.campaign.population[w.bundle.map.provinces[province]?.id ?? ''] ?? 0) * WORTH_OF_A_PERSON;
     return Object.entries(construction).flatMap(([building, plan]) => {
       const gain = tax * plan.tax + people * plan.growth + plan.money;
-      return gain > 0 && !has(province, building) ? [{ province, building, turns: plan.price / gain }] : [];
+      return gain > 0 && !has(province, building) ? [{ province, building, turns: priceOf(building) / gain }] : [];
     });
   });
   earning.sort((a, b) => a.turns - b.turns || a.province - b.province).forEach(({ province, building }) => start({ province, building }));

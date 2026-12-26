@@ -5,6 +5,7 @@ import { standingOf } from '../../core/standing.ts';
 import { holderOf } from '../../core/state.ts';
 import { Banner, Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
+import { hasLife, Life } from '../Life.tsx';
 import type { Selection } from '../selection.ts';
 import { changeWords, numberWords, placeName, standingWords, TAX_NAMES, TEXT } from '../words.ts';
 import { CulturePage } from './CulturePage.tsx';
@@ -69,6 +70,7 @@ export function CountryPage({ game, page, building, cancelling, isLocked, onRun,
             </button>
           ))}
         </div>
+        {hasLife(bundle, state.story) && <section aria-label={TEXT.story.life}><h3>{TEXT.story.life}</h3><Life bundle={bundle} story={state.story} boons={state.boons} /></section>}
       </div>
     </Panel>
   );

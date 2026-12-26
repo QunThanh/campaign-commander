@@ -10,8 +10,8 @@ const rounded = (value: number): number => Math.round(value * 100) / 100;
 
 /** What a turn adds to the stability of a province, all in all. Nobody minds being assimilated while it is `paused`. */
 function stabilityStep(w: World, s: GameState, province: number, isPaused = false): number {
-  const { tax, guard, foreign, assimilation } = w.rules.stability.change(w, s, province);
-  return rounded(tax + guard + foreign + (isPaused ? 0 : assimilation));
+  const { tax, guard, foreign, assimilation, boon } = w.rules.stability.change(w, s, province);
+  return rounded(tax + guard + foreign + boon + (isPaused ? 0 : assimilation));
 }
 
 /** Capitals riot, but never break away. */

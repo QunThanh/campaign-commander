@@ -31,7 +31,7 @@ describe('ranks', () => {
       const [fresh, tried] = [corps(name, 'a', 1000), corps(name, 'a', 1000, { wins: 15 })];
       expect(combat.attackPower(w, s, [tried], p('b')) / combat.attackPower(w, s, [fresh], p('b'))).toBeCloseTo(1.12, 9);
       expect(combat.fieldPower(w, s, [tried]) / combat.fieldPower(w, s, [fresh])).toBeCloseTo(1.12, 9);
-      expect(combat.wallDamage(w, [tried], false)).toBe(combat.wallDamage(w, [fresh], false));
+      expect(combat.wallDamage(w, s, [tried], false)).toBe(combat.wallDamage(w, s, [fresh], false));
     }
   });
 });

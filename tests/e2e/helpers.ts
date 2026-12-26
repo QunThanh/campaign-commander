@@ -8,7 +8,11 @@ import type { CardBox } from '../../src/render/cards.ts';
 export interface E2EHook { game: Game; view: () => View; moveTo: (view: View) => void; missing: () => string[]; cards: () => CardBox[] }
 type HookWindow = typeof globalThis & { __e2e?: E2EHook };
 
-export const mapReady = (page: Page) => page.waitForFunction(() => (globalThis as HookWindow).__e2e !== undefined);
+/** The map is there and takes clicks, which it does not in its first moment. */
+export const mapReady = (page: Page) => page.waitForFunction(() => {
+  const screen = document.querySelector<HTMLElement>('.game-screen');
+  return (globalThis as HookWindow).__e2e !== undefined && screen !== null && !screen.inert;
+});
 
 export const stateOf = (page: Page): Promise<GameState> => page.evaluate(() => (globalThis as HookWindow).__e2e!.game.state);
 

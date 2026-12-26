@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadCatalog } from '../core/packs/catalog.ts';
-import type { Catalog, Difficulty, PackIssue } from '../core/packs/types.ts';
+import type { Catalog, PackIssue } from '../core/packs/types.ts';
 import type { World } from '../core/rules.ts';
 import { startGame } from '../core/setup.ts';
 import type { GameState } from '../core/state.ts';
+import { boonsOf, type Choice } from '../core/story.ts';
 import { Paints } from './art.tsx';
 import { newSeed, packSource } from './bridge.ts';
 import { CampaignMenu, type CampaignEntry } from './CampaignMenu.tsx';
 import { GameScreen } from './GameScreen.tsx';
 import { loadWorld } from './loadWorld.ts';
 import { readSaved, type SavedNote } from './savedGames.ts';
-import { SetupScreen } from './SetupScreen.tsx';
+import { SetupScreen, type Picked, type Way } from './SetupScreen.tsx';
+import { StoryScreen } from './StoryScreen.tsx';
 
 type Screen =
   | { kind: 'menu' }
   /** `saved` is the game that starting a new one would replace. */
-  | { kind: 'setup'; world: World; saved: SavedNote | null }
+  | { kind: 'setup'; world: World; saved: SavedNote | null; seed: number; picked: Picked | null }
+  /** `seed` decides the stories, and stays the same when the player goes back to choose a lord. */
+  | { kind: 'story'; world: World; saved: SavedNote | null; seed: number; picked: Picked; isRandom: boolean }
   /** A new key per opening: a map canvas cannot be used again after its screen closed. */
   | { kind: 'game'; world: World; start: GameState; key: number };
 
@@ -56,7 +60,7 @@ export function App() {
   const play = useCallback((world: World, start: GameState) => setScreen({ kind: 'game', world, start, key: ++openCountRef.current }), []);
 
   const onNew = useCallback((id: string) => withWorld(id, async (world) => {
-    setScreen({ kind: 'setup', world, saved: await noteOf(world) });
+    setScreen({ kind: 'setup', world, saved: await noteOf(world), seed: newSeed(), picked: null });
   }), [withWorld]);
 
   const onContinue = useCallback((id: string) => withWorld(id, async (world) => {
@@ -65,9 +69,17 @@ export function App() {
     update(id, { saved: saved && { turn: null, problem: saved.problem } });
   }), [play, update, withWorld]);
 
-  const onStart = useCallback((world: World, player: string, difficulty: Difficulty) => {
-    play(world, startGame(world, { player, difficulty, seed: newSeed() }));
+  const start = useCallback((world: World, picked: Picked, story: Choice[]) => {
+    const { stories } = world.bundle;
+    play(world, startGame(world, { ...picked, seed: newSeed(), story, boons: stories ? boonsOf(stories, story) : [] }));
   }, [play]);
+
+  const onPicked = useCallback((picked: Picked, way: Way) => {
+    if (screen.kind !== 'setup') return;
+    const { world, saved, seed } = screen;
+    if (way === 'plain') return start(world, picked, []);
+    setScreen({ kind: 'story', world, saved, seed, picked, isRandom: way === 'random' });
+  }, [screen, start]);
 
   const onExit = useCallback(async (world: World) => {
     update(world.bundle.manifest.id, { saved: await noteOf(world) });
@@ -92,9 +104,18 @@ export function App() {
     void checkAll();
   }, []);
 
+  const renderStory = ({ world, saved, seed, picked, isRandom }: Extract<Screen, { kind: 'story' }>) => {
+    const { stories } = world.bundle;
+    if (!stories) return null;
+    return (
+      <StoryScreen world={world} stories={stories} player={picked.player} seed={seed} isRandom={isRandom}
+        onStart={(story) => start(world, picked, story)} onBack={() => setScreen({ kind: 'setup', world, saved, seed, picked })} />
+    );
+  };
   const renderScreen = () => {
     if (screen.kind === 'game') return <GameScreen key={screen.key} world={screen.world} start={screen.start} onExit={onExit} />;
-    if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} onStart={onStart} onCancel={onCancel} />;
+    if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} picked={screen.picked} onStart={onPicked} onCancel={onCancel} />;
+    if (screen.kind === 'story') return renderStory(screen);
     return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} />;
   };
   return <><Paints />{renderScreen()}</>;

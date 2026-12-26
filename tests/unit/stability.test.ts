@@ -92,7 +92,7 @@ describe('what changes it', () => {
     game.s.factions[0]!.taxLevel = 'extreme';
     game.s.occupier[B] = 2;
     game.s.stability[B] = 60;
-    const none = { tax: 0, guard: 0, foreign: 0, assimilation: 0 };
+    const none = { tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0 };
     expect([1, 3, 4].map((province) => change(game, province))).toEqual([none, none, none]);
     expect(after(game).state.stability).toEqual([95, 60, 100, 100, 100]);
   });
@@ -112,7 +112,7 @@ describe('what changes it', () => {
     game.s.cultures = game.s.cultures.map(() => ({}));
     for (const faction of game.s.factions) faction.culture = '';
     expect(game.w.rules.stability.foreignShare(game.s, B)).toBe(0);
-    expect(change(game)).toEqual({ tax: 2, guard: 0, foreign: 0, assimilation: 0 });
+    expect(change(game)).toEqual({ tax: 2, guard: 0, foreign: 0, assimilation: 0, boon: 0 });
   });
 });
 

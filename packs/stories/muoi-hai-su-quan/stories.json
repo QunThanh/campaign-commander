@@ -1,0 +1,440 @@
+{
+  "stories": [
+    {
+      "id": "parents",
+      "stage": "birth",
+      "question": "Cha mẹ bạn là ai?",
+      "scene": {"back":"village-night","figures":[{"id":"parents","x":830,"y":806,"height":179}]},
+      "openings": [
+        "Đêm bạn ra đời, mưa đổ xuống mái tranh từ chập tối. Đến canh tư thì tạnh, và cả xóm nghe tiếng trẻ khóc.",
+        "Năm ấy lúa trổ sớm. Người làng còn đang gặt dưới trăng thì trong nhà có tiếng gọi bà đỡ.",
+        "Bạn sinh vào một đêm gió bấc. Mẹ ủ bạn trong tấm áo cũ, cha ngồi canh bếp lửa tới sáng."
+      ],
+      "options": [
+        {"id":"merchant","text":"Nhà buôn, quanh năm trên bến dưới thuyền","told":"Bạn sinh ra trong một nhà buôn.","boon":"treasury"},
+        {"id":"fisher","text":"Dân chài, nhà là con thuyền","told":"Bạn sinh ra trên một con thuyền chài.","boon":"port"},
+        {"id":"farmer","text":"Nhà nông, mấy đời bám ruộng","told":"Bạn sinh ra trong một nhà nông.","boon":"births"},
+        {"id":"soldier","text":"Cha là lính trấn, mẹ nấu cơm cho trại","told":"Bạn sinh ra bên một trại lính.","boon":"camp"},
+        {"id":"smith","text":"Thợ rèn, bễ lò đỏ suốt ngày","told":"Bạn sinh ra cạnh lò rèn.","boon":"forge"},
+        {"id":"chief","text":"Hào trưởng, cả vùng nể tiếng","told":"Bạn sinh ra trong nhà một hào trưởng.","boon":"recruits"},
+        {"id":"dinh","text":"Con Đinh Công Trứ, nha tướng của Dương Đình Nghệ","told":"Bạn là con Đinh Công Trứ, nha tướng của Dương Đình Nghệ.","boon":"camp","note":{"kind":"chronicle","source":"An Nam chí lược"},"only":["dinh-bo-linh"]},
+        {"id":"ngo-son","text":"Con Thiên Sách vương Ngô Xương Ngập","told":"Bạn là con Thiên Sách vương, cháu nội Ngô Quyền.","boon":"friends","note":{"kind":"chronicle","source":"Khâm định Việt sử thông giám cương mục"},"only":["ngo-xuong-xi"]},
+        {"id":"ngo-kin","text":"Họ hàng của Ngô Quyền","told":"Bạn sinh ra trong họ Ngô, họ hàng của Ngô Quyền.","boon":"pacts","note":{"kind":"chronicle","source":"Đại Việt sử ký toàn thư"},"only":["ngo-nhat-khanh"]},
+        {"id":"coast","text":"Nhà lập nghiệp ở vùng cửa biển Kỳ Bố","told":"Bạn sinh ra ở cửa biển Kỳ Bố.","boon":"port","note":{"kind":"legend","source":"chuyện kể ở vùng Kỳ Bố"},"only":["tran-lam"]},
+        {"id":"shop","text":"Con Phạm Lệnh Công, nhà có tiệm buôn ở Đằng Châu","told":"Bạn là con Phạm Lệnh Công, nhà có tiệm buôn ở Đằng Châu.","boon":"market","note":{"kind":"legend","source":"chuyện kể ở vùng Đằng Châu"},"only":["pham-bach-ho"]},
+        {"id":"quang-lang","text":"Cha người Quảng Lăng, mẹ người Đỗ Động","told":"Cha bạn từ Quảng Lăng sang, mẹ là người Đỗ Động.","boon":"friends","note":{"kind":"legend","source":"thần phả Độc nhĩ đại vương"},"only":["do-canh-thac"]},
+        {"id":"general","text":"Con Lã Đại Liệu, bộ tướng của Trần Lãm","told":"Bạn là con Lã Đại Liệu, bộ tướng của Trần Lãm.","boon":"camp","note":{"kind":"legend","source":"thần tích làng Bản Thổ"},"only":["la-duong"]},
+        {"id":"kieu","text":"Cháu nội Kiều Công Tiễn, nhà họ Kiều ở Phong Châu","told":"Bạn là cháu nội Kiều Công Tiễn, họ lớn ở Phong Châu.","boon":"recruits","note":{"kind":"legend","source":"thần phả họ Kiều"},"only":["kieu-cong-han","kieu-thuan"]},
+        {"id":"nguyen","text":"Nhà họ Nguyễn, gốc từ Phúc Kiến sang","told":"Nhà bạn họ Nguyễn, gốc từ Phúc Kiến sang.","boon":"friends","note":{"kind":"legend","source":"thần tích các làng thờ ba anh em họ Nguyễn"},"only":["nguyen-khoan","nguyen-sieu","nguyen-thu-tiep"]}
+      ]
+    },
+    {
+      "id": "mock-battle",
+      "stage": "childhood",
+      "question": "Bạn đánh trận ấy thế nào?",
+      "scene": {"back":"village","figures":[{"id":"waving","x":520,"y":800,"height":148},{"id":"person","x":420,"y":815,"height":133},{"id":"person","x":330,"y":800,"height":125},{"id":"waving","x":1080,"y":800,"height":148,"isTurned":true},{"id":"person","x":1180,"y":815,"height":137,"isTurned":true},{"id":"person","x":1270,"y":800,"height":128,"isTurned":true}]},
+      "openings": [
+        "Chiều nào lũ trẻ hai xóm cũng chia phe đánh trận giả trên bãi sau làng. Phe bạn ít người hơn, đứa nào cũng nhìn bạn chờ lệnh.",
+        "Trẻ xóm trên thách trẻ xóm dưới đánh trận bằng gậy tre. Bạn được cử làm tướng, mà quân chỉ có bảy đứa."
+      ],
+      "options": [
+        {"id":"charge","text":"Hô to rồi xông lên trước","told":"Bạn xông lên trước cả bọn trong trận đánh gậy.","boon":"attack"},
+        {"id":"split","text":"Chia hai cánh, một cánh vòng ra sau bụi tre","told":"Bạn chia quân làm hai cánh, đánh úp từ sau bụi tre.","boon":"joint"},
+        {"id":"hill","text":"Giữ lấy gò cao, đợi chúng leo lên","told":"Bạn giữ gò cao, ai leo lên cũng bị đẩy xuống.","boon":"defence"}
+      ]
+    },
+    {
+      "id": "flood",
+      "stage": "childhood",
+      "question": "Bạn làm gì?",
+      "scene": {"back":"river","figures":[{"id":"boat","x":980,"y":700,"height":225},{"id":"person","x":480,"y":800,"height":156},{"id":"waving","x":380,"y":805,"height":164},{"id":"sacks","x":600,"y":805,"height":59}]},
+      "openings": [
+        "Nước sông lên suốt ba đêm. Sáng ra, xóm dưới chỉ còn thấy những nóc nhà, người lớn chạy ngược chạy xuôi.",
+        "Đê vỡ ở khúc cong đầu làng. Nước tràn qua đồng, trâu bò kêu inh ỏi trên gò."
+      ],
+      "options": [
+        {"id":"dyke","text":"Theo người lớn đội đất đắp lại đê","told":"Năm nước lụt, bạn đội đất đắp đê cùng người lớn.","boon":"farm"},
+        {"id":"boat","text":"Chèo thuyền nan đi đón người kẹt trên mái","told":"Năm nước lụt, bạn chèo thuyền nan đi cứu người.","boon":"port"},
+        {"id":"rice","text":"Xin nhà mình chia gạo cho xóm dưới","told":"Năm nước lụt, bạn xin nhà chia gạo cho xóm dưới.","boon":"calm"}
+      ]
+    },
+    {
+      "id": "teacher",
+      "stage": "childhood",
+      "question": "Bạn học gì ở thầy?",
+      "scene": {"back":"pagoda","figures":[{"id":"person","x":720,"y":806,"height":179},{"id":"person","x":860,"y":812,"height":125,"isTurned":true},{"id":"person","x":940,"y":806,"height":119,"isTurned":true}]},
+      "openings": [
+        "Trong chùa có một ông thầy già, trước kia từng theo quân. Thầy nhận dạy mấy đứa trẻ trong làng, mỗi đứa một cách.",
+        "Mẹ gửi bạn vào chùa ở với thầy một mùa mưa. Trên gác có chữ, dưới bếp có chuyện, ngoài sân có con ngựa già."
+      ],
+      "options": [
+        {"id":"count","text":"Học chữ, học tính sổ ruộng","told":"Bạn học chữ và học tính sổ ruộng trong chùa.","boon":"taxes"},
+        {"id":"war","text":"Đêm đêm nghe thầy kể chuyện dùng binh","told":"Đêm đêm bạn nghe thầy kể chuyện dùng binh.","boon":"joint"},
+        {"id":"horse","text":"Trốn học, ra sân tập cưỡi ngựa","told":"Bạn trốn học ra sân, tập cưỡi con ngựa già của thầy.","boon":"stable"}
+      ]
+    },
+    {
+      "id": "reed-flags",
+      "stage": "childhood",
+      "only": ["dinh-bo-linh"],
+      "question": "Hôm ấy bạn bày trò gì?",
+      "scene": {"back":"reeds","figures":[{"id":"buffalo","x":790,"y":790,"height":294},{"id":"reed-child","x":770,"y":612,"height":278},{"id":"reed-child","x":1080,"y":830,"height":264},{"id":"reed-child","x":1190,"y":818,"height":245},{"id":"reed-child","x":1290,"y":832,"height":264},{"id":"reed-child","x":500,"y":830,"height":264,"isTurned":true},{"id":"reed-child","x":390,"y":818,"height":245,"isTurned":true}]},
+      "openings": [
+        "Cha mất sớm, bạn theo mẹ về ở động Hoa Lư, ngày ngày lùa trâu ra bãi. Lũ trẻ chăn trâu tự biết mình không bằng bạn, cùng nhau tôn bạn làm trưởng."
+      ],
+      "options": [
+        {"id":"reeds","text":"Bẻ bông lau làm cờ, bắt chúng khoanh tay làm kiệu","told":"Bạn bẻ bông lau làm cờ, ngồi trên kiệu tay của trẻ chăn trâu mà bày trận.","boon":"joint","note":{"kind":"chronicle","source":"Đại Việt sử ký toàn thư"}},
+        {"id":"buffalo","text":"Cưỡi trâu xông trận, đứa nào cản thì húc","told":"Bạn cưỡi trâu đánh trận với trẻ chăn trâu.","boon":"attack"},
+        {"id":"cave","text":"Dựng trại trong hang đá, xếp đá làm lũy","told":"Bạn cùng trẻ chăn trâu xếp đá làm lũy trong hang.","boon":"citadel"},
+        {"id":"share","text":"Chia đều cơm nắm cho cả bọn","told":"Bạn chia đều cơm nắm cho lũ trẻ chăn trâu.","boon":"recruits"}
+      ]
+    },
+    {
+      "id": "lost-ear",
+      "stage": "childhood",
+      "only": ["do-canh-thac"],
+      "question": "Bạn làm gì?",
+      "scene": {"back":"village","figures":[{"id":"house","x":330,"y":745,"height":207},{"id":"person","x":730,"y":806,"height":148},{"id":"pig","x":860,"y":806,"height":62},{"id":"soldier","x":1000,"y":806,"height":281,"isTurned":true},{"id":"soldier","x":1110,"y":814,"height":281,"isTurned":true}]},
+      "openings": [
+        "Cướp kéo vào làng lúc trời vừa sáng. Chúng xông vào chuồng, bắt con lợn cả nhà nuôi từ đầu năm."
+      ],
+      "options": [
+        {"id":"ear","text":"Xông ra giằng lợn, mất một tai rồi quyết chí học võ","told":"Bạn giằng lợn với cướp, bị xẻo mất một tai, từ đó quyết chí học võ.","boon":"attack","note":{"kind":"legend","source":"thần phả Độc nhĩ đại vương"}},
+        {"id":"gate","text":"Chạy đi đóng cổng làng, chặn đường chúng ra","told":"Bạn đóng cổng làng chặn đường bọn cướp.","boon":"defence"},
+        {"id":"call","text":"Trèo lên cây gạo gọi trai làng","told":"Bạn trèo lên cây gạo gọi trai làng ra đánh cướp.","boon":"guard"},
+        {"id":"hide","text":"Giấu thóc và lũ trẻ xuống hầm trước","told":"Bạn giấu thóc và lũ trẻ xuống hầm khi cướp vào.","boon":"stores"}
+      ]
+    },
+    {
+      "id": "robbers",
+      "stage": "youth",
+      "question": "Bạn làm gì?",
+      "scene": {"back":"village-night","figures":[{"id":"pointing","x":760,"y":796,"height":179},{"id":"waving","x":660,"y":796,"height":164},{"id":"fire","x":1420,"y":806,"height":99},{"id":"soldier","x":1230,"y":806,"height":268},{"id":"soldier","x":1320,"y":816,"height":268,"isTurned":true},{"id":"soldier","x":1500,"y":806,"height":268}]},
+      "openings": [
+        "Đêm, chó sủa ran từ đầu làng. Người canh điếm chạy về báo: cướp, chừng hai chục đứa, có giáo.",
+        "Khói bốc lên ở làng bên. Người làng bảo bọn cướp đã qua cầu, chỉ một lúc nữa là tới đây."
+      ],
+      "options": [
+        {"id":"gate","text":"Cầm gậy ra chặn ở cổng làng","told":"Cướp vào làng, bạn cầm gậy ra chặn ở cổng.","boon":"attack"},
+        {"id":"drum","text":"Gõ mõ gọi trai tráng các xóm","told":"Cướp vào làng, bạn gõ mõ gọi trai tráng các xóm.","boon":"guard"},
+        {"id":"forest","text":"Dẫn cả làng lánh vào rừng, mang theo gạo","told":"Cướp vào làng, bạn dẫn dân lánh vào rừng với đủ gạo ăn.","boon":"stores"}
+      ]
+    },
+    {
+      "id": "caravan",
+      "stage": "youth",
+      "question": "Chuyến đi ấy bạn để tâm điều gì nhất?",
+      "scene": {"back":"market","figures":[{"id":"stall","x":420,"y":780,"height":210},{"id":"stall","x":1240,"y":780,"height":210,"isTurned":true},{"id":"person","x":740,"y":806,"height":179},{"id":"sacks","x":850,"y":806,"height":66},{"id":"person","x":980,"y":812,"height":172,"isTurned":true}]},
+      "openings": [
+        "Lớn lên, bạn theo một đoàn buôn muối lên mạn ngược. Đi ba tháng, qua hơn chục bến sông.",
+        "Đoàn buôn thiếu người gánh, bạn xin đi theo. Ông chủ đoàn vừa đi vừa chỉ cho bạn từng khu chợ."
+      ],
+      "options": [
+        {"id":"purse","text":"Giữ túi tiền cho đoàn, không sai một đồng","told":"Bạn giữ túi tiền cho đoàn buôn, không sai một đồng.","boon":"treasury"},
+        {"id":"friends","text":"Kết bạn với các nhà dọc đường","told":"Bạn theo đoàn buôn, kết bạn khắp các bến sông.","boon":"friends"},
+        {"id":"markets","text":"Xem người ta lập chợ, chia bến","told":"Bạn theo đoàn buôn, học được cách lập chợ chia bến.","boon":"market"}
+      ]
+    },
+    {
+      "id": "trade",
+      "stage": "youth",
+      "question": "Bạn theo học ai?",
+      "scene": {"back":"village","figures":[{"id":"house","x":1240,"y":750,"height":221},{"id":"anvil","x":820,"y":806,"height":106},{"id":"waving","x":700,"y":806,"height":179},{"id":"person","x":960,"y":812,"height":156,"isTurned":true}]},
+      "openings": [
+        "Người lớn bảo con trai phải có một nghề trong tay. Trong vùng có ba người thợ giỏi, ông nào cũng đang tìm học trò.",
+        "Mùa ấy việc đồng xong sớm. Bạn khăn gói sang làng bên xin học nghề."
+      ],
+      "options": [
+        {"id":"smith","text":"Ông thợ rèn","told":"Bạn học nghề rèn, quen tay quai búa.","boon":"forge"},
+        {"id":"healer","text":"Ông lang hái thuốc trên núi","told":"Bạn theo ông lang lên núi hái thuốc, học chữa vết thương.","boon":"healing"},
+        {"id":"builder","text":"Ông thợ cả chuyên đắp thành","told":"Bạn theo ông thợ cả, học cách đắp thành.","boon":"citadel"}
+      ]
+    },
+    {
+      "id": "thunder",
+      "stage": "youth",
+      "only": ["nguyen-thu-tiep"],
+      "question": "Bạn dùng tiếng nói ấy vào việc gì?",
+      "scene": {"back":"river","figures":[{"id":"boat","x":1050,"y":700,"height":210},{"id":"waving","x":640,"y":806,"height":211},{"id":"person","x":460,"y":806,"height":164},{"id":"person","x":360,"y":814,"height":156}]},
+      "openings": [
+        "Mới lớn mà bạn đã cao hơn cả làng một cái đầu. Bạn gọi đò bên này sông, bên kia có người đánh rơi cả bát cơm."
+      ],
+      "options": [
+        {"id":"thunder","text":"Cất tiếng là ai cũng giật mình, dân gọi là ông Sấm","told":"Tiếng bạn to như sấm, dân gọi bạn là ông Sấm.","boon":"attack","note":{"kind":"chronicle","source":"Khâm định Việt sử thông giám cương mục"}},
+        {"id":"drill","text":"Hô cho trai làng tập gậy đều tăm tắp","told":"Bạn hô một tiếng, trai làng tập gậy đều tăm tắp.","boon":"veterans"},
+        {"id":"boats","text":"Đứng trên bến gọi thuyền giúp dân chài","told":"Bạn đứng trên bến gọi thuyền giúp dân chài.","boon":"port"},
+        {"id":"judge","text":"Can hai làng đang đánh nhau vì nước ruộng","told":"Bạn can được hai làng đánh nhau vì nước ruộng.","boon":"calm"}
+      ]
+    },
+    {
+      "id": "first-men",
+      "stage": "rise",
+      "question": "Bạn giữ họ bằng gì?",
+      "scene": {"back":"camp","figures":[{"id":"pointing","x":640,"y":806,"height":195},{"id":"soldier","x":930,"y":804,"height":268},{"id":"soldier","x":1030,"y":814,"height":268,"isTurned":true},{"id":"soldier","x":1130,"y":804,"height":268},{"id":"soldier","x":1230,"y":814,"height":268,"isTurned":true},{"id":"flag","x":420,"y":800,"height":283}]},
+      "openings": [
+        "Trong vùng không còn quan nào giữ nổi trật tự. Trai tráng kéo đến nhà bạn xin theo, buổi đầu được hơn trăm người.",
+        "Bạn dựng cờ ở bãi đầu làng. Đến trưa đã có người vác giáo tới, đến tối thì chật cả bãi."
+      ],
+      "options": [
+        {"id":"heart","text":"Bằng tình: ăn cùng mâm, nhớ tên từng người","told":"Bạn ăn cùng mâm với toán quân đầu tiên, nhớ tên từng người.","boon":"recruits"},
+        {"id":"order","text":"Bằng kỷ luật: ngày tập hai buổi","told":"Bạn bắt toán quân đầu tiên tập ngày hai buổi.","boon":"veterans"},
+        {"id":"wealth","text":"Bằng của: ai vào cũng có áo và gạo","told":"Bạn phát áo và gạo, người theo mỗi ngày một đông.","boon":"guard"}
+      ]
+    },
+    {
+      "id": "bandit-fort",
+      "stage": "rise",
+      "question": "Bạn hạ trại cướp ấy thế nào?",
+      "scene": {"back":"mountain","figures":[{"id":"fort","x":1120,"y":420,"height":64},{"id":"catapult","x":420,"y":800,"height":247},{"id":"pointing","x":660,"y":806,"height":187},{"id":"soldier","x":800,"y":804,"height":268},{"id":"soldier","x":890,"y":814,"height":268,"isTurned":true},{"id":"soldier","x":980,"y":804,"height":268}]},
+      "openings": [
+        "Một toán cướp chiếm mỏm núi, rào gỗ ba lớp, chặn đường buôn đã hai năm. Các làng góp gạo nhờ bạn trừ đi.",
+        "Trại cướp nằm trên núi, chỉ có một lối lên. Đứng dưới nhìn, quân bạn đã có người nản."
+      ],
+      "options": [
+        {"id":"engines","text":"Đốn gỗ dựng máy bắn đá","told":"Bạn dựng máy bắn đá, phá ba lớp rào của trại cướp.","boon":"siege"},
+        {"id":"sides","text":"Cho người leo vách sau, đánh cùng lúc mấy mặt","told":"Bạn cho người leo vách sau, đánh trại cướp cùng lúc mấy mặt.","boon":"joint"},
+        {"id":"talk","text":"Lên núi một mình, gọi chúng về theo","told":"Bạn lên núi một mình và gọi được bọn cướp về theo.","boon":"pacts"}
+      ]
+    },
+    {
+      "id": "famine",
+      "stage": "rise",
+      "question": "Bạn lo cho vùng mình thế nào?",
+      "scene": {"back":"village","figures":[{"id":"house","x":1240,"y":750,"height":221},{"id":"sacks","x":850,"y":806,"height":79},{"id":"person","x":740,"y":806,"height":179},{"id":"person","x":560,"y":812,"height":156},{"id":"person","x":470,"y":806,"height":148},{"id":"person","x":380,"y":812,"height":140}]},
+      "openings": [
+        "Hai vụ liền mất mùa. Người các nơi bồng bế nhau đi xin ăn, dừng lại trước cổng trại của bạn.",
+        "Hạn từ tháng Hai, đồng nứt nẻ. Kho nhà bạn còn thóc, mà ngoài kia người ta đã đào củ rừng."
+      ],
+      "options": [
+        {"id":"open","text":"Mở kho phát thóc","told":"Năm đói, bạn mở kho phát thóc cho dân.","boon":"calm"},
+        {"id":"fields","text":"Đưa người đi khai hoang bãi mới","told":"Năm đói, bạn đưa dân đi khai hoang bãi mới.","boon":"births"},
+        {"id":"ration","text":"Chắt chiu lương quân, tướng ăn như lính","told":"Năm đói, bạn ăn như lính và chắt chiu từng đấu lương.","boon":"wages"}
+      ]
+    },
+    {
+      "id": "hostage",
+      "stage": "rise",
+      "only": ["dinh-bo-linh"],
+      "question": "Bạn trả lời hai vua Ngô thế nào?",
+      "scene": {"back":"citadel","figures":[{"id":"hostage-pole","x":1080,"y":790,"height":437},{"id":"soldier","x":1210,"y":800,"height":268},{"id":"soldier","x":1300,"y":810,"height":268,"isTurned":true},{"id":"soldier","x":1390,"y":800,"height":268},{"id":"pointing","x":520,"y":806,"height":203},{"id":"soldier","x":280,"y":806,"height":268},{"id":"soldier","x":380,"y":816,"height":268,"isTurned":true}]},
+      "openings": [
+        "Năm 951, hai vua Ngô vây Hoa Lư hơn một tháng không hạ được. Họ treo con trai bạn là Đinh Liễn lên ngọn sào, bắt bạn ra hàng."
+      ],
+      "options": [
+        {"id":"stand","text":"Không vì con mà lui, sai nỏ thủ giương nỏ","told":"Hai vua Ngô treo Đinh Liễn lên sào, bạn vẫn không lui; họ đành rút quân.","boon":"defence","note":{"kind":"chronicle","source":"Đại Việt sử ký toàn thư"}},
+        {"id":"raid","text":"Nửa đêm đánh úp trại Ngô để cướp con về","told":"Bạn đánh úp trại Ngô giữa đêm để cứu Đinh Liễn.","boon":"attack"},
+        {"id":"bargain","text":"Sai sứ sang, xin giữ đất và hẹn hòa","told":"Bạn sai sứ sang trại Ngô, giữ được đất và cứu được con.","boon":"pacts"},
+        {"id":"starve","text":"Đóng chặt cửa động, đợi họ hết lương","told":"Bạn đóng cửa động Hoa Lư, đợi quân Ngô hết lương.","boon":"stores"}
+      ]
+    },
+    {
+      "id": "settlers",
+      "stage": "rise",
+      "only": ["tran-lam"],
+      "question": "Bạn làm gì với vùng cửa biển này?",
+      "scene": {"back":"sea","figures":[{"id":"boat","x":1120,"y":690,"height":225},{"id":"pointing","x":640,"y":806,"height":187},{"id":"person","x":480,"y":812,"height":156},{"id":"sacks","x":380,"y":812,"height":73}]},
+      "openings": [
+        "Cha mất, để lại cho bạn cả vùng Kỳ Bố. Bãi bồi mỗi năm một rộng, mà người cày thì ít, lưu dân các nơi đang tìm chỗ ở."
+      ],
+      "options": [
+        {"id":"land","text":"Bỏ tiền vàng mua ruộng cho dân cày cấy","told":"Bạn bỏ tiền vàng mua ruộng đất cho dân Kỳ Bố cày cấy.","boon":"births","note":{"kind":"legend","source":"thần phả đình Kỳ Bá"}},
+        {"id":"adopt","text":"Nhận Đinh Bộ Lĩnh đến nương nhờ, nuôi làm con","told":"Bạn nhận Đinh Bộ Lĩnh đến nương nhờ và nuôi làm con.","boon":"friends","note":{"kind":"chronicle","source":"Đại Việt sử ký toàn thư"}},
+        {"id":"harbour","text":"Đào lạch, đóng cọc làm bến thuyền","told":"Bạn đào lạch, dựng bến thuyền ở Bố Hải Khẩu.","boon":"port"},
+        {"id":"salt","text":"Mở ruộng muối, chở đi bán khắp nơi","told":"Bạn mở ruộng muối ở Kỳ Bố, thuyền buôn ra vào tấp nập.","boon":"treasury"}
+      ]
+    },
+    {
+      "id": "fugitive",
+      "stage": "rise",
+      "only": ["pham-bach-ho"],
+      "question": "Nhà bạn làm gì với người chạy trốn ấy?",
+      "scene": {"back":"mountain","figures":[{"id":"person","x":760,"y":806,"height":179},{"id":"person","x":880,"y":812,"height":172,"isTurned":true},{"id":"soldier","x":1240,"y":806,"height":241},{"id":"soldier","x":1330,"y":816,"height":241,"isTurned":true},{"id":"soldier","x":1420,"y":806,"height":241}]},
+      "openings": [
+        "Dương Tam Kha cướp ngôi họ Ngô. Con cả của vua là Ngô Xương Ngập chạy đến nhà cha bạn ở Trà Hương, quân lùng bắt đã theo sát phía sau."
+      ],
+      "options": [
+        {"id":"cave","text":"Giấu Xương Ngập vào hang núi","told":"Nhà bạn giấu Ngô Xương Ngập vào hang núi, quân lùng bắt mấy lần tìm không ra.","boon":"friends","note":{"kind":"legend","source":"thần tích; Toàn thư chỉ chép Phạm Lệnh Công giấu"}},
+        {"id":"road","text":"Đưa đi đường vòng, để lại dấu giả","told":"Bạn đưa Ngô Xương Ngập đi đường vòng, để lại dấu giả cho quân lùng bắt.","boon":"joint"},
+        {"id":"fight","text":"Gọi trai tráng ra chặn quân họ Dương","told":"Bạn gọi trai tráng ra chặn quân họ Dương ở đầu núi.","boon":"guard"},
+        {"id":"bribe","text":"Khao rượu, đút tiền cho viên chỉ huy","told":"Bạn khao rượu viên chỉ huy, để Ngô Xương Ngập kịp chạy thoát.","boon":"pacts"}
+      ]
+    },
+    {
+      "id": "starving",
+      "stage": "rise",
+      "only": ["la-duong"],
+      "question": "Toán quân bị vây xoay xở ra sao?",
+      "scene": {"back":"pagoda","figures":[{"id":"fire","x":760,"y":800,"height":72},{"id":"person","x":640,"y":806,"height":164},{"id":"soldier","x":880,"y":806,"height":268},{"id":"soldier","x":1280,"y":800,"height":228},{"id":"soldier","x":1370,"y":810,"height":228,"isTurned":true}]},
+      "openings": [
+        "Bạn đánh sang đất Đỗ Cảnh Thạc. Một toán quân của bạn lạc vào vùng núi chùa Bối Am, bị quân họ Đỗ vây kín cửa hang."
+      ],
+      "options": [
+        {"id":"hold","text":"Nhịn đói giữ hang, thà chết không hàng","told":"Một toán quân của bạn chịu vây đói ở núi Bối Am, thà chết không hàng.","boon":"stores","note":{"kind":"legend","source":"chuyện kể quanh chùa Bối Am"}},
+        {"id":"break","text":"Đốt đuốc phá vây trong đêm","told":"Quân bạn đốt đuốc phá vây ở núi Bối Am.","boon":"attack"},
+        {"id":"relief","text":"Bạn đem quân đến, đánh từ hai mặt","told":"Bạn đem quân đến Bối Am, trong ngoài cùng đánh.","boon":"joint"},
+        {"id":"monks","text":"Nhờ sư chùa băng bó, đưa ra bằng lối mòn","told":"Sư chùa Bối Am băng bó cho quân bạn rồi đưa ra bằng lối mòn.","boon":"healing"}
+      ]
+    },
+    {
+      "id": "grandfather",
+      "stage": "rise",
+      "only": ["kieu-cong-han"],
+      "question": "Bạn theo ai?",
+      "scene": {"back":"camp","figures":[{"id":"person","x":520,"y":806,"height":179},{"id":"rider","x":860,"y":806,"height":288},{"id":"soldier","x":1080,"y":804,"height":255},{"id":"soldier","x":1180,"y":814,"height":255,"isTurned":true},{"id":"soldier","x":1280,"y":804,"height":255}]},
+      "openings": [
+        "Ông nội bạn là Kiều Công Tiễn giết Dương Đình Nghệ để đoạt chức, rồi cầu viện quân Nam Hán. Ngô Quyền đang gọi quân ở Ái Châu."
+      ],
+      "options": [
+        {"id":"ngo","text":"Không theo ông, đem quân vào Ái Châu với Ngô Quyền","told":"Bạn không theo ông nội, đem quân vào Ái Châu với Ngô Quyền.","boon":"veterans","note":{"kind":"legend","source":"chuyện kể về họ Kiều"}},
+        {"id":"home","text":"Về giữ Phong Châu, không giúp bên nào","told":"Bạn về giữ Phong Châu, không giúp bên nào.","boon":"defence"},
+        {"id":"clan","text":"Họp cả họ, khuyên ông đừng gọi giặc","told":"Bạn họp cả họ, khuyên ông nội đừng cầu viện Nam Hán.","boon":"pacts"},
+        {"id":"horses","text":"Đem ngựa vùng cao ra gây đội kỵ","told":"Bạn đem ngựa vùng cao về Phong Châu gây đội kỵ.","boon":"riders"}
+      ]
+    },
+    {
+      "id": "withdrawal",
+      "stage": "rise",
+      "only": ["kieu-thuan"],
+      "question": "Bạn làm gì?",
+      "scene": {"back":"river","figures":[{"id":"boat","x":1060,"y":700,"height":225},{"id":"pointing","x":620,"y":806,"height":187},{"id":"soldier","x":460,"y":806,"height":268},{"id":"soldier","x":360,"y":816,"height":268,"isTurned":true}]},
+      "openings": [
+        "Bạn ở lại Đại La giúp ông nội là Kiều Công Tiễn. Ngô Quyền kéo quân ra, ông bị giết, trong thành ai lo phận nấy."
+      ],
+      "options": [
+        {"id":"hoi-ho","text":"Bỏ Đại La, về Hồi Hồ dựng căn cứ","told":"Bạn bỏ Đại La, về Hồi Hồ dựng căn cứ.","boon":"citadel","note":{"kind":"legend","source":"chuyện kể ở vùng Hồi Hồ"}},
+        {"id":"gather","text":"Gom quân cũ của ông, không để tan","told":"Bạn gom quân cũ của ông nội, không để tan mất ai.","boon":"guard"},
+        {"id":"money","text":"Chở kho lương và tiền theo đường sông","told":"Bạn chở kho tiền của ông nội ngược sông về nhà.","boon":"treasury"},
+        {"id":"peace","text":"Xin về làm dân, đợi thời","told":"Bạn xin về làm dân, lặng lẽ đợi thời.","boon":"calm"}
+      ]
+    },
+    {
+      "id": "militia",
+      "stage": "rise",
+      "only": ["nguyen-khoan"],
+      "question": "Bạn bắt đầu từ đâu?",
+      "scene": {"back":"mountain","figures":[{"id":"pointing","x":560,"y":806,"height":187},{"id":"soldier","x":760,"y":804,"height":255},{"id":"soldier","x":860,"y":814,"height":255,"isTurned":true},{"id":"soldier","x":960,"y":804,"height":255},{"id":"buffalo","x":1260,"y":800,"height":210}]},
+      "openings": [
+        "Bạn về Tam Đái, đất rộng mà giặc cướp nhiều. Người ở đây giỏi cày, chưa quen cầm giáo."
+      ],
+      "options": [
+        {"id":"drill","text":"Lập dân binh, sớm tập giáo, chiều ra đồng","told":"Ở Tam Đái bạn lập dân binh, sớm tập giáo, chiều ra đồng.","boon":"recruits","note":{"kind":"legend","source":"chuyện kể ở vùng Tam Đái"}},
+        {"id":"fields","text":"Phát trâu, đào mương, lo ruộng trước đã","told":"Ở Tam Đái bạn phát trâu, đào mương cho dân.","boon":"farm"},
+        {"id":"horse","text":"Nuôi ngựa trên các gò đất","told":"Ở Tam Đái bạn nuôi ngựa trên các gò đất.","boon":"stable"},
+        {"id":"camp","text":"Dựng trại lớn, gọi trai các làng về","told":"Ở Tam Đái bạn dựng trại lớn, gọi trai các làng về tập.","boon":"camp"}
+      ]
+    },
+    {
+      "id": "king-dead",
+      "stage": "eve",
+      "question": "Bạn làm gì trước tiên?",
+      "scene": {"back":"camp","figures":[{"id":"rider","x":980,"y":806,"height":314,"isTurned":true},{"id":"person","x":640,"y":806,"height":195},{"id":"soldier","x":500,"y":806,"height":268},{"id":"flag","x":360,"y":800,"height":283}]},
+      "openings": [
+        "Ngựa trạm chạy suốt đêm tới trại: vua Ngô Xương Văn trúng nỏ, mất ở Thái Bình. Cổ Loa không còn ai cầm quyền.",
+        "Tin về lúc nửa đêm: vua Ngô đi đánh hai thôn Đường, Nguyễn rồi tử trận. Các tướng ở kinh đang tranh nhau ngôi."
+      ],
+      "options": [
+        {"id":"train","text":"Cho quân tập ngày tập đêm","told":"Nghe tin vua Ngô mất, bạn cho quân tập ngày tập đêm.","boon":"veterans"},
+        {"id":"envoys","text":"Sai sứ đi khắp các vùng","told":"Nghe tin vua Ngô mất, bạn sai sứ đi khắp các vùng.","boon":"friends"},
+        {"id":"walls","text":"Đắp thêm lũy, chặn các ngả đường","told":"Nghe tin vua Ngô mất, bạn đắp thêm lũy, chặn các ngả đường.","boon":"defence"}
+      ]
+    },
+    {
+      "id": "horse-dealer",
+      "stage": "eve",
+      "question": "Bạn làm gì với đàn ngựa?",
+      "scene": {"back":"market","figures":[{"id":"stall","x":360,"y":780,"height":210},{"id":"person","x":640,"y":806,"height":187},{"id":"rider","x":940,"y":806,"height":301,"isTurned":true},{"id":"rider","x":1200,"y":800,"height":262,"isTurned":true}]},
+      "openings": [
+        "Một người lái ngựa từ mạn ngược xuống, dắt theo mấy chục con. Các nơi đang đánh nhau, ông ta muốn bán rẻ rồi về.",
+        "Lái ngựa ghé trại xin ngủ nhờ một đêm. Sáng ra, ông ta hỏi bạn có lấy cả đàn không."
+      ],
+      "options": [
+        {"id":"riders","text":"Mua hết, giao cho đội kỵ","told":"Bạn mua cả đàn ngựa, giao cho đội kỵ.","boon":"riders"},
+        {"id":"breed","text":"Chọn con khỏe, dựng chuồng gây giống","told":"Bạn chọn ngựa khỏe, dựng chuồng gây giống.","boon":"stable"},
+        {"id":"sell","text":"Mua rẻ, sang vùng bên bán lại","told":"Bạn mua đàn ngựa giá rẻ rồi bán lại, lời to.","boon":"treasury"}
+      ]
+    },
+    {
+      "id": "council",
+      "stage": "eve",
+      "question": "Bạn nói gì trong buổi họp?",
+      "scene": {"back":"pagoda","figures":[{"id":"pointing","x":700,"y":806,"height":187},{"id":"person","x":480,"y":812,"height":164},{"id":"person","x":390,"y":806,"height":156},{"id":"person","x":940,"y":812,"height":164,"isTurned":true},{"id":"person","x":1040,"y":806,"height":156,"isTurned":true},{"id":"person","x":1140,"y":812,"height":159,"isTurned":true}]},
+      "openings": [
+        "Hào trưởng các làng quanh vùng họp ở sân chùa. Ai cũng biết sắp loạn to, chưa ai biết nên theo ai.",
+        "Bạn mời hào trưởng các làng đến uống rượu. Rượu được ba tuần, có người hỏi thẳng: rồi đây ta tính sao?"
+      ],
+      "options": [
+        {"id":"oath","text":"Cắt máu ăn thề, có nạn cùng cứu","told":"Bạn cùng các hào trưởng cắt máu ăn thề.","boon":"pacts"},
+        {"id":"join","text":"Bàn chuyện góp đất về một mối","told":"Bạn thuyết các hào trưởng góp đất về một mối.","boon":"buying"},
+        {"id":"books","text":"Đem sổ lương ra, tính xem nuôi được bao quân","told":"Bạn đem sổ lương ra tính trước mặt các hào trưởng.","boon":"wages"}
+      ]
+    },
+    {
+      "id": "binh-kieu",
+      "stage": "eve",
+      "only": ["ngo-xuong-xi"],
+      "question": "Bạn đi đâu?",
+      "scene": {"back":"citadel","figures":[{"id":"rider","x":640,"y":806,"height":328,"isTurned":true},{"id":"soldier","x":440,"y":806,"height":268},{"id":"soldier","x":340,"y":816,"height":268,"isTurned":true},{"id":"flag","x":980,"y":800,"height":283}]},
+      "openings": [
+        "Chú bạn là vua Ngô Xương Văn tử trận. Ở Cổ Loa các tướng tranh nhau ngôi, họ Ngô không còn sai khiến được ai."
+      ],
+      "options": [
+        {"id":"hold","text":"Rời Cổ Loa, về giữ Bình Kiều","told":"Chú mất, bạn rời Cổ Loa về giữ Bình Kiều.","boon":"defence","note":{"kind":"chronicle","source":"Đại Việt sử ký toàn thư"}},
+        {"id":"banner","text":"Dựng cờ nhà Ngô, gọi quân cũ của ông nội","told":"Bạn dựng lại cờ nhà Ngô, gọi quân cũ của Ngô Quyền.","boon":"recruits"},
+        {"id":"treasure","text":"Đem kho báu trong thành đi theo","told":"Bạn đem kho báu Cổ Loa theo xuống phía nam.","boon":"treasury"},
+        {"id":"kin","text":"Viết thư cho họ hàng và tướng cũ","told":"Bạn viết thư cho họ hàng và các tướng cũ của nhà Ngô.","boon":"pacts"}
+      ]
+    },
+    {
+      "id": "duong-lam",
+      "stage": "eve",
+      "only": ["ngo-nhat-khanh"],
+      "question": "Bạn làm gì?",
+      "scene": {"back":"citadel","figures":[{"id":"person","x":760,"y":806,"height":203},{"id":"flag","x":560,"y":800,"height":307},{"id":"soldier","x":1000,"y":806,"height":268},{"id":"soldier","x":1100,"y":816,"height":268,"isTurned":true},{"id":"soldier","x":1200,"y":806,"height":268}]},
+      "openings": [
+        "Nhà Ngô không còn vua. Người họ Ngô tản đi các nơi, có người tìm đến bạn, hỏi bạn định đứng ở đâu."
+      ],
+      "options": [
+        {"id":"title","text":"Giữ Đường Lâm, xưng là Ngô Lãm Công","told":"Bạn giữ Đường Lâm, xưng là Ngô Lãm Công.","boon":"recruits","note":{"kind":"chronicle","source":"Đại Việt sử ký toàn thư"}},
+        {"id":"march","text":"Đem con em họ Ngô đi đánh ngay","told":"Bạn gọi con em họ Ngô cầm giáo lên đường.","boon":"attack"},
+        {"id":"marry","text":"Kết thông gia với các nhà mạnh","told":"Bạn kết thông gia với các nhà mạnh quanh vùng.","boon":"friends"},
+        {"id":"wait","text":"Đắp lại lũy đất tổ, tích thóc","told":"Bạn đắp lại lũy ở đất tổ Đường Lâm và tích thóc.","boon":"citadel"}
+      ]
+    },
+    {
+      "id": "bamboo-wall",
+      "stage": "eve",
+      "only": ["nguyen-sieu"],
+      "question": "Bạn giữ Tây Phù Liệt bằng gì?",
+      "scene": {"back":"village","figures":[{"id":"bamboo","x":260,"y":800,"height":361},{"id":"bamboo","x":430,"y":806,"height":323,"isTurned":true},{"id":"bamboo","x":1330,"y":800,"height":361},{"id":"bamboo","x":1180,"y":806,"height":304,"isTurned":true},{"id":"pointing","x":740,"y":806,"height":187},{"id":"person","x":900,"y":812,"height":164,"isTurned":true}]},
+      "openings": [
+        "Tây Phù Liệt nằm giữa đồng trống, giặc tới từ ngả nào cũng được. Các bô lão kéo đến, chờ bạn quyết."
+      ],
+      "options": [
+        {"id":"bamboo","text":"Trồng lũy tre gai quanh các thôn","told":"Bạn trồng lũy tre gai dài quanh Tây Phù Liệt.","boon":"defence","note":{"kind":"legend","source":"thần tích vùng Phù Liệt"}},
+        {"id":"engines","text":"Đóng máy bắn đá, đánh trước là hơn","told":"Bạn đóng máy bắn đá ở Tây Phù Liệt để đánh trước.","boon":"siege"},
+        {"id":"ditch","text":"Xây tường, đào hào như thành lớn","told":"Bạn xây tường, đào hào quanh Tây Phù Liệt.","boon":"citadel"},
+        {"id":"men","text":"Nuôi thật nhiều quân ngay trong thôn","told":"Bạn nuôi quân ngay trong các thôn ở Tây Phù Liệt.","boon":"guard"}
+      ]
+    },
+    {
+      "id": "two-tigers",
+      "stage": "eve",
+      "only": ["ly-khue"],
+      "question": "Bạn tính thế nào?",
+      "scene": {"back":"mountain","figures":[{"id":"person","x":640,"y":806,"height":203},{"id":"flag","x":440,"y":800,"height":283},{"id":"soldier","x":1200,"y":800,"height":214},{"id":"soldier","x":1290,"y":800,"height":214,"isTurned":true}]},
+      "openings": [
+        "Các sứ quân quanh Siêu Loại đánh nhau suốt mùa khô. Bên nào cũng sai người đến rủ bạn cùng ra quân."
+      ],
+      "options": [
+        {"id":"watch","text":"Ngồi trên núi xem hổ đánh nhau","told":"Bạn ngồi trên núi xem hổ đánh nhau, không gây với ai.","boon":"friends","note":{"kind":"legend","source":"chuyện kể ở vùng Siêu Loại"}},
+        {"id":"sell","text":"Bán gạo cho cả hai bên","told":"Bạn bán gạo cho cả hai bên đánh nhau.","boon":"treasury"},
+        {"id":"ready","text":"Lặng lẽ luyện quân, đợi lúc họ mệt","told":"Bạn lặng lẽ luyện quân, đợi các bên cùng mệt.","boon":"veterans"},
+        {"id":"refuge","text":"Mở cửa đón dân chạy loạn","told":"Bạn mở cửa Siêu Loại đón dân chạy loạn.","boon":"births"}
+      ]
+    }
+  ],
+  "eve": {
+    "scene": {"back":"citadel","figures":[{"id":"flag","x":200,"y":790,"height":283},{"id":"flag","x":330,"y":800,"height":224},{"id":"flag","x":1240,"y":800,"height":224},{"id":"flag","x":1400,"y":790,"height":283},{"id":"soldier","x":260,"y":806,"height":241},{"id":"soldier","x":420,"y":816,"height":241,"isTurned":true},{"id":"soldier","x":500,"y":806,"height":241},{"id":"soldier","x":1100,"y":816,"height":241,"isTurned":true},{"id":"soldier","x":1180,"y":806,"height":241},{"id":"soldier","x":1320,"y":816,"height":241,"isTurned":true},{"id":"pointing","x":800,"y":812,"height":226}]},
+    "text": "Vua Ngô mất, mỗi vùng một chủ. Đầu năm 966, bạn dựng cờ của mình."
+  }
+}

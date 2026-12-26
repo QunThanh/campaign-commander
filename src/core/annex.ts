@@ -69,7 +69,7 @@ export function finishAnnexations(s: GameState): TurnEvent[] {
     const { by, of } = one;
     // Nobody loses this purchase, so it is not told as lost.
     s.annexations = s.annexations.filter((other) => other !== one);
-    const { provinces, men } = handOver(s, of, by);
+    const { provinces, men } = handOver(s, of, by, 'joined');
     return [{ type: 'annexed', by, of, provinces, men }, ...eliminate(s, of)];
   });
 }

@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { mapReady } from './helpers.ts';
 
 export interface Started { app: ElectronApplication; page: Page }
@@ -22,7 +22,12 @@ export async function launchApp(env: Record<string, string> = {}, userData = new
 /** From the menu into a new game with the default lord and difficulty. */
 export async function startCampaign(page: Page, name = ''): Promise<void> {
   await page.getByRole('button', { name: `Ván mới: ${name}` }).first().click();
-  await page.getByRole('button', { name: 'Bắt đầu', exact: true }).click();
+  // A campaign with stories tells them first.
+  const chance = page.getByRole('button', { name: 'Ngẫu nhiên hết', exact: true });
+  const begin = page.getByRole('button', { name: 'Bắt đầu', exact: true });
+  await expect(chance.or(begin)).toBeVisible();
+  if (await chance.isVisible()) await chance.click();
+  await begin.click();
   await mapReady(page);
 }
 

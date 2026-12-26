@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Files } from '../helpers/tinyPacks.ts';
@@ -11,5 +11,15 @@ export async function writePacks(files: Files): Promise<string> {
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, content);
   }
+  return root;
+}
+
+/** The imported packs, with the stories of the game added to its first campaign. */
+export async function storyPacks(): Promise<string> {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'campaign-stories-'));
+  await cp(process.env.IMPORTED_PACKS ?? '', root, { recursive: true });
+  await cp(path.resolve('packs/stories'), path.join(root, 'stories'), { recursive: true });
+  const file = path.join(root, 'campaigns/loan-12-su-quan-su-chep/campaign.json');
+  await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), stories: 'muoi-hai-su-quan' }));
   return root;
 }

@@ -1,3 +1,4 @@
+import { cutOf } from '../../../src/core/boons.ts';
 import { friendly, hostile } from '../../../src/core/diplomacy.ts';
 import { enemyAt, hasPort } from '../../../src/core/march.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
@@ -72,7 +73,7 @@ const supply: Rules['supply'] = {
     if (!cutOff && !surrounded) return null;
     const fromCutOff = cutOff ? Math.min(numbers.cutOffMax, numbers.cutOffFirst + numbers.cutOffStep * corps.cutOffTurns) : 0;
     const fromEnemies = surrounded ? Math.min(numbers.surroundedMax, numbers.surroundedPerProvince * enemies) : 0;
-    return { cutOff, surrounded, loss: Math.min(numbers.totalMax, fromCutOff + fromEnemies) };
+    return { cutOff, surrounded, loss: Math.min(numbers.totalMax, fromCutOff + fromEnemies) * cutOf(w, s, corps.faction, 'hunger') };
   },
 };
 export default supply;

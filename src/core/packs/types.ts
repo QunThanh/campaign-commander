@@ -1,4 +1,6 @@
-export const PACK_TYPES = ['maps', 'rules', 'units', 'symbols', 'campaigns'] as const;
+import type { StoryPack } from './stories.ts';
+
+export const PACK_TYPES = ['maps', 'rules', 'units', 'symbols', 'stories', 'campaigns'] as const;
 export type PackType = (typeof PACK_TYPES)[number];
 
 export type Point = [number, number];
@@ -81,6 +83,17 @@ export const ALLIANCE_NUMBERS = [
 export const VASSAL_NUMBERS = [
   'chanceFactor', 'chanceMin', 'chanceMax', 'retry', 'peaceShare', 'tribute', 'restlessTurns', 'annexTurns', 'annexAt', 'annexPerPoint', 'annexIncomeShare',
 ] as const;
+/** What an advantage of the player changes. */
+export const BOON_KINDS = [
+  'money', 'tax', 'wage', 'raise', 'build', 'attack', 'defence', 'cavalry', 'siege', 'joint', 'guard', 'veteran', 'recovery', 'hunger', 'opinion', 'pact', 'annex', 'stability', 'growth',
+] as const;
+export type BoonKind = (typeof BOON_KINDS)[number];
+/** Those that take a share away from a price or a loss. */
+export const CUT_KINDS: readonly BoonKind[] = ['wage', 'raise', 'build', 'hunger', 'annex'];
+/** Those that are counted in whole coins, men and points. */
+export const WHOLE_KINDS: readonly BoonKind[] = ['money', 'guard', 'opinion'];
+/** `buildings` are those a boon of the kind 'build' makes cheaper; empty for the others. */
+export interface Boon { kind: BoonKind; value: number; buildings: string[] }
 export const DIFFICULTIES = ['easy', 'normal', 'hard', 'extreme'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 /** How hard a country taxes its land. `rate` multiplies what its provinces pay. */
@@ -143,6 +156,8 @@ export interface Balance {
   relations: Numbers<typeof RELATION_NUMBERS>;
   alliance: Numbers<typeof ALLIANCE_NUMBERS>;
   vassals: Numbers<typeof VASSAL_NUMBERS>;
+  /** By id. The stories before a campaign give them to the player. */
+  boons: Record<string, Boon>;
 }
 
 /** A building together with everything it needs, what is needed first. */
@@ -179,6 +194,8 @@ export interface Culture { id: string; name: string }
 export interface Faction { id: string; name: string; color: string; capital: string; culture: string }
 /** Powers that are not in the list of factions: small ones placed at random on unowned land, or rebels. `name` holds one "{province}". */
 export interface Chieftains { name: string; colors: string[] }
+/** The day a campaign begins, and how many days a turn stands for. Every month has 30 days. */
+export interface Calendar { year: number; month: number; day: number; daysPerTurn: number }
 export interface Campaign {
   map: string; rules: string; units: string; symbols: string; era: string; defaultFaction: string;
   factions: Faction[];
@@ -199,6 +216,10 @@ export interface Campaign {
   chieftains: Chieftains | null;
   /** Name and colours of countries founded by provinces that break away; without them none does. */
   rebels: Chieftains | null;
+  /** Without one, only turns are counted. */
+  calendar: Calendar | null;
+  /** The pack with the lives of its lords; without one a game begins at once. */
+  stories: string | null;
 }
 
 export interface Raster { tile: Tile; data: Uint16Array }
@@ -213,6 +234,7 @@ export interface Bundle {
   balance: Balance;
   units: UnitsPack;
   style: SymbolStyle;
+  stories: StoryPack | null;
   /** Pictures of flags that the campaign brings along, by faction id. The interface makes up the others. */
   flags: Record<string, string>;
   /** Folders to search for images: the pack itself first, then the packs it extends. */

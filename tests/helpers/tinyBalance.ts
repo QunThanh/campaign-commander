@@ -1,5 +1,7 @@
+import type { Balance } from '../../src/core/packs/types.ts';
+
 /** A complete balance.json for the tiny packs, which only have one unit class and two buildings. */
-export const tinyBalance = {
+export const tinyBalance: Balance = {
   marchSpeed: { linh: 1 },
   jointAttackBonus: [0, 0, 0.05],
   attack: { linh: 1 },
@@ -49,4 +51,5 @@ export const tinyBalance = {
     chanceFactor: 2, chanceMin: 0.05, chanceMax: 0.95, retry: 5, peaceShare: 0.5, tribute: 0.2, restlessTurns: 5,
     annexTurns: 8, annexAt: 60, annexPerPoint: 300, annexIncomeShare: 0.4,
   },
+  boons: { kho: { kind: 'money', value: 500, buildings: [] }, trai: { kind: 'build', value: 0.4, buildings: ['trai'] } },
 };

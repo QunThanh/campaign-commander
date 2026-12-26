@@ -1,3 +1,4 @@
+import { boonOf } from '../../../src/core/boons.ts';
 import { hostile } from '../../../src/core/diplomacy.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
 import { corpsAt, holderOf, menOf, type GameState, type Unit } from '../../../src/core/state.ts';
@@ -59,7 +60,7 @@ const recruit: Rules['recruit'] = {
     if (corps.lost <= 0 || room <= 0 || corps.engaged) return 0;
     if (holderOf(s, corps.at) !== corps.faction + 1 || !recruit.isOpen(w, s, corps.at) || w.rules.supply.strain(w, s, corps) !== null) return 0;
     const { perTurn, medicPerTurn } = w.bundle.balance.recovery;
-    return Math.min(room, Math.max(1, Math.round(corps.lost * (has(w, s, corps.at, 'medic') ? medicPerTurn : perTurn))));
+    return Math.min(room, Math.max(1, Math.round(corps.lost * (has(w, s, corps.at, 'medic') ? medicPerTurn : perTurn) * (1 + boonOf(w, s, corps.faction, 'recovery')))));
   },
 };
 export default recruit;

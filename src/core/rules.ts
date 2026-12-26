@@ -17,7 +17,7 @@ export interface Income { tax: number; buildings: number; ports: number; trade: 
 /** In whole money, as it reaches the treasury. */
 export const totalOf = ({ tax, buildings, ports, trade, tribute }: Income): number => Math.round(tax + buildings + ports + trade + tribute);
 
-export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak';
+export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak' | 'boon';
 
 /** One entry per file in a rules pack. Factions are indexes; powers are in men. */
 export interface Rules {
@@ -31,9 +31,9 @@ export interface Rules {
     /** What walls and moats multiply the defence by. */
     fortification(w: World, s: GameState, province: number): number;
     jointBonus(w: World, s: GameState, attackers: Corps[], province: number): number;
-    wallDamage(w: World, attackers: Corps[], won: boolean): number;
+    wallDamage(w: World, s: GameState, attackers: Corps[], won: boolean): number;
     /** Points a wall loses in one turn to engines that fire from afar. */
-    bombardment(w: World, corps: Corps[]): number;
+    bombardment(w: World, s: GameState, corps: Corps[]): number;
     /** ratio = weaker / stronger, 0..1. Returns the share of men each side keeps. */
     assaultLosses(w: World, ratio: number, won: boolean): { attackers: number; defenders: number };
     clashLosses(w: World, ratio: number): { winner: number; loser: number };
@@ -87,7 +87,7 @@ export interface Rules {
   };
   stability: {
     /** What a turn does to the stability of a province, item by item; nothing where it plays no part. */
-    change(w: World, s: GameState, province: number): { tax: number; guard: number; foreign: number; assimilation: number };
+    change(w: World, s: GameState, province: number): { tax: number; guard: number; foreign: number; assimilation: number; boon: number };
     /** Whether a province pays no taxes and gives no men because of its mood. */
     isRioting(w: World, s: GameState, province: number): boolean;
     /** People of other cultures than the owner's, from 0 to 1. */

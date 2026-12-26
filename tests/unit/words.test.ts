@@ -4,7 +4,7 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, vassalProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { boonWords, dateWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, vassalProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
 import { hasCoast } from '../../src/core/works.ts';
 import { annexOffer } from '../../src/core/annex.ts';
 import { testGame } from '../helpers/world.ts';
@@ -23,8 +23,8 @@ test('the page of the country is told in short words', () => {
 test('the mood of a province: how content it is, why, and for how long', () => {
   // Never told to be better or worse than what it does: riots begin at 50, and at 0 it is over.
   expect([100, 50.01, 50, 49.5, 0.2, 0].map(stabilityWords)).toEqual(['100%', '51%', '50%', '50%', '1%', '0%']);
-  expect(stepWords({ tax: 2, guard: 4, foreign: -1.74, assimilation: -1 })).toBe('Mỗi lượt: thuế +2, quân đóng giữ +4, dân khác văn hóa −1,7, đồng hóa −1.');
-  expect([stepWords({ tax: -5, guard: 0, foreign: 0, assimilation: 0 }), stepWords({ tax: 0, guard: 0, foreign: 0, assimilation: 0 })]).toEqual(['Mỗi lượt: thuế −5.', '']);
+  expect(stepWords({ tax: 2, guard: 4, foreign: -1.74, assimilation: -1, boon: 1 })).toBe('Mỗi lượt: thuế +2, quân đóng giữ +4, dân khác văn hóa −1,7, đồng hóa −1, lợi thế của bạn +1.');
+  expect([stepWords({ tax: -5, guard: 0, foreign: 0, assimilation: 0, boon: 0 }), stepWords({ tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0 })]).toEqual(['Mỗi lượt: thuế −5.', '']);
   expect([forecastWords({ riot: 12, secession: 40 }), forecastWords({ riot: null, secession: 8 }), forecastWords({ riot: null, secession: null })]).toEqual([
     'Còn khoảng 12 lượt nữa thì bạo loạn.', 'Còn khoảng 8 lượt nữa thì ly khai.', null,
   ]);
@@ -42,6 +42,8 @@ test('what is being built, and what cancelling it brings back', () => {
   const { w } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
   const work = { building: 'market', left: 1, turns: 2, paid: 1200 };
   expect(workWords(w.bundle, work)).toBe('Đang xây market, còn 1 lượt');
+  w.bundle.campaign.calendar = { year: 966, month: 1, day: 1, daysPerTurn: 10 };
+  expect(workWords(w.bundle, work)).toBe('Đang xây market, còn 1 lượt (10 ngày)');
   expect(cancelQuestion(w.bundle, 0, work)).toBe('Hủy xây market ở A? Đã xây 1/2 lượt nên chỉ nhận lại 600 trong 1.200 tiền.');
 });
 
@@ -447,4 +449,25 @@ describe('what going by sea means', () => {
     const { w, s, p } = invasion();
     expect(hiddenWords(w, s, p('gulf'))).toBe('Không có quân hay tỉnh nào của bạn ở gần để nhìn thấy vùng này.');
   });
+});
+
+test('dates and lengths, with a calendar and without', () => {
+  const calendar = { year: 966, month: 1, day: 1, daysPerTurn: 10 };
+  expect(dateWords({ year: 967, month: 2, day: 1 })).toBe('Ngày 1 tháng 2 năm 967');
+  expect([lengthWords(calendar, 4), lengthWords(null, 4)]).toEqual(['4 lượt (40 ngày)', '4 lượt']);
+  expect([priceWords(calendar, 1200, 2), priceWords(null, 1200, 2)]).toEqual(['1.200 tiền, 2 lượt (20 ngày)', '1.200 tiền, 2 lượt']);
+});
+
+test('every boon is told in one short line', () => {
+  const { w } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  expect(Object.keys(w.bundle.balance.boons).map((id) => boonWords(w.bundle, id))).toEqual([
+    '+800 tiền đầu ván', 'Thuế +4%', 'Lương lính −4%', 'Tuyển quân rẻ hơn 10%', 'Xây port rẻ hơn 40%', 'Xây barracks rẻ hơn 40%', 'Xây farm rẻ hơn 40%',
+    'Xây stable rẻ hơn 40%', 'Xây forge rẻ hơn 40%', 'Xây market rẻ hơn 25%', 'Xây city, wall rẻ hơn 15%', 'Sức đánh +3%', 'Sức thủ +4%', 'Kỵ binh đánh +10%',
+    'Vây thành: phá tường, bắn phá +25%', 'Mưu lược: đánh từ 2 hướng trở lên +5 điểm %', 'Quân đoàn ở kinh đô thêm 500 lính', 'Quân đoàn ở kinh đô có sẵn bậc Sĩ',
+    'Quân hồi nhanh hơn 25%', 'Hao quân khi bị cắt đường, bị vây giảm 30%', 'Thân thiện đầu ván +10 với mọi sứ quân', 'Dễ mời làm đồng minh, chư hầu +10 điểm %',
+    'Nhập đất rẻ hơn 10%', 'Ổn định +1 mỗi lượt', 'Dân tăng nhanh hơn 15%',
+  ]);
+  w.bundle.balance.boons.attack!.value = 0.025;
+  expect(boonWords(w.bundle, 'attack')).toBe('Sức đánh +2,5%');
+  expect(boonWords(w.bundle, 'gone')).toBe('');
 });

@@ -1,3 +1,4 @@
+import { boonOf, cutOf } from '../../../src/core/boons.ts';
 import { hostile } from '../../../src/core/diplomacy.ts';
 import { heldByFriend } from '../../../src/core/march.ts';
 import { friendlyPairs } from '../../../src/core/relations.ts';
@@ -64,8 +65,9 @@ const economy: Rules['economy'] = {
   provinceIncome(w, s, province) {
     if (w.rules.stability.isRioting(w, s, province)) return { tax: 0, buildings: 0, ports: 0 };
     const { economy: { taxPerThousand }, taxLevels } = w.bundle.balance;
-    const level = s.factions[(s.owner[province] ?? 0) - 1]?.taxLevel ?? 'normal';
-    const tax = ((s.people[province] ?? 0) * taxPerThousand * taxLevels[level].rate) / 1000;
+    const owner = (s.owner[province] ?? 0) - 1;
+    const level = s.factions[owner]?.taxLevel ?? 'normal';
+    const tax = ((s.people[province] ?? 0) * taxPerThousand * taxLevels[level].rate * (1 + boonOf(w, s, owner, 'tax'))) / 1000;
     const money = sumOf(w, s, province, 'money');
     return { tax, buildings: tax * sumOf(w, s, province, 'tax'), ports: money > 0 && !isBlockaded(w, s, province) ? money : 0 };
   },
@@ -73,7 +75,7 @@ const economy: Rules['economy'] = {
   wage(w, s, corps) {
     if (isChieftain(s, corps.faction)) return 0;
     const { wages, campWage, seaWage } = w.bundle.balance.economy;
-    const full = corps.units.reduce((sum, unit) => sum + (unit.men * (wages[unit.class] ?? 0)) / 1000, 0);
+    const full = corps.units.reduce((sum, unit) => sum + (unit.men * (wages[unit.class] ?? 0)) / 1000, 0) * cutOf(w, s, corps.faction, 'wage');
     if (isSea(s, corps.at)) return full * seaWage;
     return full * (hasCamp(w, s, corps.at) && heldByFriend(s, corps.faction, corps.at) ? campWage : 1);
   },
@@ -82,7 +84,7 @@ const economy: Rules['economy'] = {
     const { prices, enginePrice, campPrice } = w.bundle.balance.economy;
     const { units, engines } = w.rules.recruit;
     const forMen = units(w, s, province, kind, men).reduce((sum, unit) => sum + (unit.men * (prices[unit.class] ?? 0)) / 1000, 0);
-    const price = (forMen + engines(w, kind, men) * enginePrice) * (hasCamp(w, s, province) ? campPrice : 1);
+    const price = (forMen + engines(w, kind, men) * enginePrice) * (hasCamp(w, s, province) ? campPrice : 1) * cutOf(w, s, (s.owner[province] ?? 0) - 1, 'raise');
     return Math.max(0, Math.ceil(price - ALMOST));
   },
 
@@ -90,7 +92,7 @@ const economy: Rules['economy'] = {
     const { campaign, map, balance } = w.bundle;
     const land = map.provinces[province];
     const first = campaign.population[land?.id ?? ''] ?? 0;
-    return Math.round(first * (balance.economy.growth[land?.terrain ?? 'plain'] + sumOf(w, s, province, 'growth')) + ALMOST);
+    return Math.round(first * (balance.economy.growth[land?.terrain ?? 'plain'] + sumOf(w, s, province, 'growth')) * (1 + boonOf(w, s, (s.owner[province] ?? 0) - 1, 'growth')) + ALMOST);
   },
 
   desertion: (w, missing) => w.bundle.balance.economy.desertion * missing,

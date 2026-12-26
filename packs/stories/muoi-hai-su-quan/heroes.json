@@ -1,0 +1,151 @@
+{
+  "heroes": {
+    "dinh-bo-linh": {
+      "about": [
+        "Người động Hoa Lư, thuở nhỏ chăn trâu, bẻ bông lau làm cờ bày trận với lũ trẻ.",
+        "Năm 951 hai vua Ngô vây Hoa Lư hơn một tháng không hạ được.",
+        "Ông từng đem con đến nương nhờ Trần Lãm, được Trần Lãm nuôi làm con.",
+        "Toàn thư kể ông mồ côi cha từ nhỏ; có sử khác viết ông nối chức của cha."
+      ],
+      "history": [
+        "Ông là vua Đinh Tiên Hoàng, người mở đầu nhà Đinh.",
+        "Cha ông mất sớm hay truyền lại chức cho ông, các sách chép không giống nhau.",
+        "Tháng 10 năm 979, ông và con trưởng là Đinh Liễn bị giết trong cung; sử chép thủ phạm là Đỗ Thích."
+      ]
+    },
+    "ngo-xuong-xi": {
+      "about": [
+        "Cháu nội Ngô Quyền, con Thiên Sách vương Ngô Xương Ngập.",
+        "Khi chú là vua Ngô Xương Văn tử trận, ông còn rất trẻ, thế yếu, lui về giữ Bình Kiều.",
+        "Bình Kiều ở Thanh Hóa hay ở Hưng Yên, đến nay vẫn còn bàn."
+      ],
+      "history": [
+        "Đinh Bộ Lĩnh dụ hàng được ông, không phải đánh.",
+        "Sử không ghi ông mất năm nào."
+      ]
+    },
+    "tran-lam": {
+      "about": [
+        "Chủ vùng cửa biển Bố Hải, xưng là Trần Minh Công.",
+        "Thần phả kể ông bỏ tiền vàng mua ruộng đất cho dân cày cấy.",
+        "Toàn thư chép ông không có con, nuôi Đinh Bộ Lĩnh làm con."
+      ],
+      "history": [
+        "Ông mất trước khi loạn dứt; Đinh Bộ Lĩnh thu quân của ông rồi đưa về Hoa Lư.",
+        "Toàn thư chép vừa nghe tin ông mất, hơn năm trăm con em họ Ngô ở Đỗ Động đã kéo quân đến đánh."
+      ]
+    },
+    "pham-bach-ho": {
+      "about": [
+        "Giữ Đằng Châu, xưng là Phạm Phòng Át.",
+        "Cha ông, theo truyền thuyết, là Phạm Lệnh Công, người đã giấu Ngô Xương Ngập trong hang núi khi Dương Tam Kha cướp ngôi.",
+        "Tương truyền mẹ ông nằm mộng thấy hổ trắng mà có mang."
+      ],
+      "history": [
+        "Ông theo về với Đinh Bộ Lĩnh, tương truyền được phong Thân vệ Đại tướng quân.",
+        "Có bản chép ông mất năm 972, có bản chép ông còn sống tới năm 983."
+      ]
+    },
+    "do-canh-thac": {
+      "about": [
+        "Tướng cũ của nhà Ngô, giữ sông Đỗ Động, xưng là Đỗ Cảnh Công.",
+        "Thần phả kể thuở nhỏ ông giằng lợn với cướp, bị xẻo mất một tai, nên có tên Độc nhĩ đại vương.",
+        "Khi nhà Ngô đổ, ông là một trong những người tranh ngôi ở Cổ Loa."
+      ],
+      "history": [
+        "Có bản chép ông bị vây thành, bỏ chạy, trúng tên mất dưới chân núi Sài Sơn năm 967.",
+        "Có bản chép ông mất ở Lạng Sơn, trên đường chạy về phương Bắc."
+      ]
+    },
+    "nguyen-sieu": {
+      "about": [
+        "Giữ Tây Phù Liệt, xưng là Nguyễn Hữu Công.",
+        "Thần tích kể ông là anh em với Nguyễn Khoan và Nguyễn Thủ Tiệp.",
+        "Thần tích kể quanh các thôn ông cho trồng lũy tre gai dài, xen với nhiều tòa lũy."
+      ],
+      "history": [
+        "Ông thua trận rồi tử trận năm 967.",
+        "Dân vùng Phù Liệt lập đền thờ ông."
+      ]
+    },
+    "la-duong": {
+      "about": [
+        "Giữ Tế Giang, xưng là Lã Tá Công.",
+        "Thần tích kể cha ông là Lã Đại Liệu, bộ tướng của Trần Lãm.",
+        "Truyền thuyết kể có lần ông bị thương, được một cô gái làng chài cứu chữa rồi lấy làm vợ."
+      ],
+      "history": [
+        "Kết cục của ông mỗi nơi chép một khác.",
+        "Có bản chép ông thua trận và bị chém, có bản chép ông hàng Đinh Bộ Lĩnh."
+      ]
+    },
+    "ly-khue": {
+      "about": [
+        "Giữ Siêu Loại, xưng là Lý Lãng Công.",
+        "Sách cũ không cho biết cha mẹ ông là ai.",
+        "Truyền thuyết kể ông không đi đánh ai, ngồi trên núi xem hổ đánh nhau."
+      ],
+      "history": [
+        "Thần tích chép ông tử trận ở Dương Đanh ngày 30 tháng 4 năm 968, khi đánh nhau với tướng của Đinh Bộ Lĩnh."
+      ]
+    },
+    "nguyen-thu-tiep": {
+      "about": [
+        "Giữ Tiên Du, xưng là Nguyễn Lệnh Công.",
+        "Cương mục tả ông mình dài tiếng to, ai nghe tiếng cũng giật mình, nên người ta gọi là ông Sấm.",
+        "Ông đánh Dương Huy, chiếm được Vũ Ninh."
+      ],
+      "history": [
+        "Năm 967 ông thua quân Đinh Bộ Lĩnh.",
+        "Thần tích chép ông chạy vào phía nam rồi mất ở vùng Nghệ An."
+      ]
+    },
+    "ngo-nhat-khanh": {
+      "about": [
+        "Họ hàng của Ngô Quyền, giữ Đường Lâm, xưng là Ngô Lãm Công.",
+        "Đường Lâm là đất tổ của họ Ngô.",
+        "Cha ông là ai, các sách chép không giống nhau."
+      ],
+      "history": [
+        "Ông hàng Đinh Bộ Lĩnh và được gả con gái.",
+        "Năm 979 ông bỏ sang Chiêm Thành, cùng vua Chiêm đem thuyền đánh Hoa Lư, gặp bão ở cửa biển và chết đuối."
+      ]
+    },
+    "nguyen-khoan": {
+      "about": [
+        "Giữ Tam Đái, xưng là Nguyễn Thái Bình.",
+        "Tương truyền ông mộ và luyện dân binh, khuyên dân chăm việc đồng áng.",
+        "Thần tích kể ông là anh em với Nguyễn Siêu và Nguyễn Thủ Tiệp."
+      ],
+      "history": [
+        "Có bản chép ông tử trận cuối năm 967, khi Đinh Bộ Lĩnh đánh lên Tam Đái.",
+        "Có bản chép ông được tha rồi cắt tóc đi tu."
+      ]
+    },
+    "kieu-cong-han": {
+      "about": [
+        "Giữ Phong Châu, xưng là Kiều Tam Chế.",
+        "Cháu nội Kiều Công Tiễn, anh của Kiều Thuận.",
+        "Truyền thuyết kể ông không theo ông nội mà đem quân vào Ái Châu theo Ngô Quyền."
+      ],
+      "history": [
+        "Năm 967 ông thua trận, chạy về phía nam tìm Ngô Xương Xí.",
+        "Tương truyền dọc đường ông bị hào trưởng Nguyễn Tấn chặn đánh và mất."
+      ]
+    },
+    "kieu-thuan": {
+      "about": [
+        "Giữ Hồi Hồ, xưng là Kiều Lệnh Công.",
+        "Cháu nội Kiều Công Tiễn, em của Kiều Công Hãn.",
+        "Truyền thuyết kể ông ở lại Đại La giúp ông nội, sau khi ông nội mất mới về Hồi Hồ dựng căn cứ."
+      ],
+      "history": [
+        "Ông thua trận trước quân Đinh Bộ Lĩnh; năm nào thì sách chép không rõ.",
+        "Có bản chép ông tử trận, có bản chép ông tự vẫn."
+      ]
+    }
+  },
+  "history": [
+    "Loạn dứt, Đinh Bộ Lĩnh lên ngôi hoàng đế năm 968, đặt tên nước là Đại Cồ Việt, đóng đô ở Hoa Lư."
+  ]
+}

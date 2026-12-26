@@ -1,4 +1,5 @@
 import type { Turn } from './battle.ts';
+import { cutOf } from './boons.ts';
 import { isHome } from './recruit.ts';
 import type { World } from './rules.ts';
 import { holderOf, type GameState, type Work } from './state.ts';
@@ -28,6 +29,12 @@ export function buildableAt(w: World, s: GameState, faction: number, province: n
   return [...new Set([...buildable, ...buildableOccupied])].filter((building) => isBuildable(w, s, faction, province, building));
 }
 
+/** Keeps an inexact product from costing one more coin. */
+const ALMOST = 1e-6;
+/** What a country pays for a building: the only way to ask for a price. */
+export const buildPrice = (w: World, s: GameState, faction: number, building: string): number =>
+  Math.max(0, Math.ceil((w.bundle.balance.construction[building]?.price ?? 0) * cutOf(w, s, faction, 'build', building) - ALMOST));
+
 /** Why a country cannot build something in a province, or null. */
 export function buildProblem(w: World, s: GameState, faction: number, province: number, building: string): WorkProblem | null {
   const present = s.buildings[province];
@@ -38,7 +45,7 @@ export function buildProblem(w: World, s: GameState, faction: number, province: 
   if (present.includes(building)) return 'alreadyBuilt';
   if (s.works[province]) return 'busyBuilding';
   if (plan.needs !== null && !present.includes(plan.needs)) return 'needsBuilding';
-  return plan.price > country.money ? 'noMoney' : null;
+  return buildPrice(w, s, faction, building) > country.money ? 'noMoney' : null;
 }
 
 /** Pays for a building and begins it when nothing stands in the way. The computer builds with it as well. */
@@ -46,8 +53,9 @@ export function construct(w: World, s: GameState, faction: number, province: num
   const problem = buildProblem(w, s, faction, province, building);
   const [country, plan] = [s.factions[faction], w.bundle.balance.construction[building]];
   if (problem || !country || !plan) return problem;
-  country.money -= plan.price;
-  s.works[province] = { building, left: plan.turns, turns: plan.turns, paid: plan.price };
+  const price = buildPrice(w, s, faction, building);
+  country.money -= price;
+  s.works[province] = { building, left: plan.turns, turns: plan.turns, paid: price };
   return null;
 }
 
@@ -76,7 +84,7 @@ const sitesFor = (w: World, s: GameState, faction: number, building: string): nu
 
 /** Where building everywhere would build now: most people first, until the money ends. */
 export function buildEverywhere(w: World, s: GameState, faction: number, building: string): { provinces: number[]; cost: number } {
-  const price = w.bundle.balance.construction[building]?.price ?? 0;
+  const price = buildPrice(w, s, faction, building);
   const sites = sitesFor(w, s, faction, building);
   const provinces = price > 0 ? sites.slice(0, Math.floor((s.factions[faction]?.money ?? 0) / price)) : sites;
   return { provinces, cost: provinces.length * price };

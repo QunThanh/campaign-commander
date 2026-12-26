@@ -374,6 +374,9 @@ test('the last enemy falls, and the game says so and stops', async () => {
   await openList(page, 'Nhật ký');
   await expect(panel(page).getByText('Bạn tạm chiếm Tỉnh D của Phe Xanh.')).toBeVisible();
   await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.dispatch({ type: 'demandPeace', from: 1, demand: { provinces: [3], men: 0, money: 0 } }));
+  // It can be seen to its end, and the map can still be looked at afterwards.
+  await expect(page.getByRole('heading', { name: 'Thống nhất' })).toBeVisible();
+  await button(page, 'Xem bản đồ').click();
   await expect(panel(page).getByText('Bạn đã thống nhất đất nước ở lượt 2.')).toBeVisible();
   await expect(button(page, 'Hết lượt')).toBeDisabled();
   await pickProvince(page, 'a');
@@ -393,6 +396,8 @@ test('large numbers of a late game fit beside the button that ends the turn, in 
     const me = s.factions[s.player]!;
     me.name = 'Nguyễn Thủ Tiệp';
     me.money = 123_456;
+    // The longest date there is: the 21st of December.
+    s.turn = 36;
     s.owner.forEach((owner, i) => { if (owner === s.player + 1) s.people[i] = 400_000; });
     s.corps.filter(({ faction }) => faction === s.player).forEach((corps) => { corps.units[0]!.men = 160_000; });
   });

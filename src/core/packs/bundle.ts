@@ -1,11 +1,13 @@
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from '../calendar.ts';
 import { Checker, type Json, type Place } from './checker.ts';
 import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
+import { checkPictures, checkStoryCodes, readHeroes, readStories, type StoryPack } from './stories.ts';
 import {
-  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, TERRAINS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, TERRAINS, WHOLE_KINDS, withNeeds,
 } from './types.ts';
 import type {
-  Balance, Bundle, Campaign, Catalog, Chieftains, Construction, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+  Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
 } from './types.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -293,6 +295,17 @@ function readConstruction(value: unknown, check: Checker): Record<string, Constr
   return construction;
 }
 
+function readBoon(item: unknown, path: string, check: Checker): Boon {
+  const json = check.record(item, path);
+  const known = check.issues.length;
+  const boon: Boon = { kind: check.oneOf(json.kind, `${path}.kind`, BOON_KINDS), value: check.positive(json.value, `${path}.value`), buildings: json.buildings === undefined ? [] : check.list(json.buildings, `${path}.buildings`, (v, at) => check.text(v, at)) };
+  if (check.issues.length > known) return boon;
+  if (CUT_KINDS.includes(boon.kind) && boon.value >= 1) check.error(`${path}.value`, 'Phần giảm phải nhỏ hơn 1.');
+  if (WHOLE_KINDS.includes(boon.kind) && !Number.isInteger(boon.value)) check.error(`${path}.value`, 'Cần số nguyên.');
+  if (boon.kind === 'build' && boon.buildings.length === 0) check.error(`${path}.buildings`, 'Cần ít nhất một công trình được giảm giá.');
+  return boon;
+}
+
 function readBalance({ json, check }: Document): Balance {
   const power = (field: 'attack' | 'defence') => check.dictionary(json[field], field, (v, path) => check.amount(v, path));
   const roles = check.record(json.buildings, 'buildings');
@@ -336,6 +349,7 @@ function readBalance({ json, check }: Document): Balance {
     relations: readNumbers(check, json.relations, 'relations', RELATION_NUMBERS, true),
     alliance: readNumbers(check, json.alliance, 'alliance', ALLIANCE_NUMBERS, true),
     vassals: readNumbers(check, json.vassals, 'vassals', VASSAL_NUMBERS),
+    boons: json.boons === undefined ? {} : check.dictionary(json.boons, 'boons', (v, path) => readBoon(v, path, check)),
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
   if (!Number.isInteger(balance.economy.startMoney)) check.error('economy.startMoney', 'Cần số nguyên.');
@@ -370,6 +384,7 @@ function checkBalanceCodes({ value: balance, check }: Checked<Balance>, units: U
   for (const role of BUILDING_ROLES) check.known(balance.buildings[role], buildings, `buildings.${role}`, 'công trình');
   for (const field of ['buildable', 'buildableOccupied'] as const) balance[field].forEach((id, i) => check.known(id, buildings, `${field}[${i}]`, 'công trình'));
   for (const id of Object.keys(balance.construction)) check.known(id, buildings, `construction.${id}`, 'công trình');
+  for (const [id, boon] of Object.entries(balance.boons)) boon.buildings.forEach((building, i) => check.known(building, buildings, `boons.${id}.buildings[${i}]`, 'công trình'));
   const unpriced = [...new Set([...balance.buildable, ...balance.buildableOccupied])].filter((id) => !Object.hasOwn(balance.construction, id));
   if (unpriced.length > 0) check.error('construction', `Thiếu giá của công trình: ${unpriced.join(', ')}.`);
 }
@@ -438,6 +453,15 @@ function readNewcomers(value: unknown, field: 'chieftains' | 'rebels', check: Ch
   return { name, colors };
 }
 
+const MAX_YEAR = 9999;
+function readCalendar(value: unknown, check: Checker): Calendar {
+  const json = check.record(value, 'calendar');
+  return {
+    year: check.integer(json.year, 'calendar.year', 0, MAX_YEAR), month: check.integer(json.month, 'calendar.month', 1, MONTHS_PER_YEAR),
+    day: check.integer(json.day, 'calendar.day', 1, DAYS_PER_MONTH), daysPerTurn: check.integer(json.daysPerTurn, 'calendar.daysPerTurn', 1, 366),
+  };
+}
+
 const MAX_PEOPLE = 1e9;
 /** One culture for the whole province, or the share of each, which add up to 1. */
 function readCultures(value: unknown, path: string, check: Checker): string | Record<string, number> {
@@ -467,6 +491,8 @@ function readCampaign({ json, check }: Document): Campaign {
     regionColors: check.dictionary(json.regionColors, 'regionColors', (v, path) => check.color(v, path)),
     unownedName: json.unownedName === undefined ? 'Vô chủ' : check.text(json.unownedName, 'unownedName'),
     chieftains: readNewcomers(json.chieftains, 'chieftains', check), rebels: readNewcomers(json.rebels, 'rebels', check),
+    calendar: json.calendar === undefined ? null : readCalendar(json.calendar, check),
+    stories: json.stories === undefined ? null : check.text(json.stories, 'stories'),
   };
   check.unique(campaign.factions, (f) => f.id, (i) => `factions[${i}].id`);
   const factions = new Set(campaign.factions.map((f) => f.id));
@@ -581,7 +607,33 @@ async function readStyleFile(loader: Loader, chain: PackEntry[]): Promise<Symbol
   return document ? readStyle(document) : null;
 }
 
-const READERS = { maps: readMapFiles, rules: readBalanceFile, units: readUnitsFiles, symbols: readStyleFile };
+const PICTURE_FOLDERS = ['backs', 'figures', 'scenes'] as const;
+const PICTURE_FILE = /^(.+)\.(?:svg|png|jpg|webp)$/i;
+
+/** "backs/village" -> the file of that picture. A pack's own go before those of the one it extends. */
+async function readPictures({ source }: Loader, chain: PackEntry[]): Promise<Record<string, string>> {
+  const pictures: Record<string, string> = {};
+  for (const { dir } of chain) {
+    for (const folder of PICTURE_FOLDERS) {
+      for (const file of (await source.list(`${dir}/${folder}`)).sort()) {
+        const name = PICTURE_FILE.exec(file)?.[1];
+        if (name !== undefined) pictures[`${folder}/${name}`] ??= `${dir}/${folder}/${file}`;
+      }
+    }
+  }
+  return pictures;
+}
+
+async function readStoryFiles(loader: Loader, chain: PackEntry[]): Promise<{ value: StoryPack; checks: { stories: Checker; heroes: Checker } } | null> {
+  const stories = await loader.document(chain, 'stories.json');
+  const heroes = await loader.document(chain, 'heroes.json');
+  if (!stories || !heroes) return null;
+  const value = { ...readStories(stories.json, stories.check), ...readHeroes(heroes.json, heroes.check), pictures: await readPictures(loader, chain) };
+  checkPictures(value, value.pictures, stories.check);
+  return { value, checks: { stories: stories.check, heroes: heroes.check } };
+}
+
+const READERS = { maps: readMapFiles, rules: readBalanceFile, units: readUnitsFiles, symbols: readStyleFile, stories: readStoryFiles };
 
 /** Checks one pack on its own, for packs that no campaign uses yet. */
 export async function checkPack(source: PackSource, catalog: Catalog, type: keyof typeof READERS, id: string): Promise<PackIssue[]> {
@@ -606,8 +658,8 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
   if (!campaignDocument) return fail();
   const campaign = readCampaign(campaignDocument);
 
-  const chainOf = (type: PackType, field: 'map' | 'rules' | 'units' | 'symbols'): PackEntry[] => {
-    const chain = loader.chain(type, campaign[field]);
+  const chainOf = (type: PackType, field: 'map' | 'rules' | 'units' | 'symbols' | 'stories'): PackEntry[] => {
+    const chain = loader.chain(type, campaign[field] ?? '');
     if (campaign[field] && chain.length === 0) campaignDocument.check.error(field, `Không có gói "${campaign[field]}" dùng được trong packs/${type}.`);
     return chain;
   };
@@ -620,13 +672,16 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
   const balance = await readBalanceFile(loader, rulesChain);
   const units = await readUnitsFiles(loader, unitsChain);
   const style = await readStyleFile(loader, symbolsChain);
+  const storiesChain = campaign.stories === null ? [] : chainOf('stories', 'stories');
+  const stories = storiesChain.length > 0 ? await readStoryFiles(loader, storiesChain) : null;
   if (units) await checkImages(loader, symbolsChain, units, campaign.era);
   const flags = await readFlags(loader, campaignChain, campaign.factions);
   if (balance && units) checkBalanceCodes(balance, units);
+  if (balance && stories) checkStoryCodes(stories.value, new Set(Object.keys(balance.value.boons)), new Set(campaign.factions.map(({ id }) => id)), stories.checks);
   checkReferences(campaign, map, units, balance?.value ?? null, campaignDocument.check);
 
   if (issues.some((issue) => issue.level === 'error')) return fail();
   const dirs = (chain: PackEntry[]) => chain.map((pack) => pack.dir);
   if (!map || !outlines || !balance || !units || !style) return fail();
-  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, flags, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
+  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, stories: stories?.value ?? null, flags, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
 }

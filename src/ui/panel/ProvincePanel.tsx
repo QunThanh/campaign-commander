@@ -5,11 +5,11 @@ import type { Game } from '../../core/game.ts';
 import type { Building } from '../../core/packs/types.ts';
 import { forecast } from '../../core/stability.ts';
 import { corpsAt, holderOf, menOf } from '../../core/state.ts';
-import { buildableAt, buildProblem } from '../../core/works.ts';
+import { buildableAt, buildPrice, buildProblem } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Banner, Icon, PackSymbol } from '../art.tsx';
 import type { Selection } from '../selection.ts';
-import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, mainCultureWords, numberWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
+import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, lengthWords, mainCultureWords, numberWords, priceWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
 import { Act, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
 import { RaisePage } from './RaisePage.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
@@ -148,14 +148,14 @@ function BuildPage({ game, province, name, color, buildings, isLocked, onCommand
         {buildings.map(({ id, name: building }) => {
           const problem = buildProblem(world, state, state.player, province, id);
           const plan = bundle.balance.construction[id];
-          const price = numberWords(plan?.price ?? 0);
+          const price = buildPrice(world, state, state.player, id);
           const [effect, why] = [buildingWords(world, state, province, id), problem && buildRefusal(world, state, id, problem)];
           return (
             <li key={id}>
-              <button type="button" aria-label={TEXT.province.build(building)} aria-description={[TEXT.province.priceAndTurns(plan?.price ?? 0, plan?.turns ?? 0), why ?? effect].join('. ')} disabled={isLocked || problem !== null} onClick={() => onCommand({ type: 'build', province, building: id })}>
+              <button type="button" aria-label={TEXT.province.build(building)} aria-description={[priceWords(bundle.campaign.calendar, price, plan?.turns ?? 0), why ?? effect].join('. ')} disabled={isLocked || problem !== null} onClick={() => onCommand({ type: 'build', province, building: id })}>
                 <PackSymbol className="medal building" kind="buildings" id={id} cloth={color} field="#ffffff" />
                 <span className="grow">{building}<small>{effect}</small>{why && <small className="problem">{why}</small>}</span>
-                <b className={problem === 'noMoney' ? 'price short' : 'price'}><span>{price}<small>{TEXT.works.turns(plan?.turns ?? 0)}</small></span><Icon name="two-coins" /></b>
+                <b className={problem === 'noMoney' ? 'price short' : 'price'}><span>{numberWords(price)}<small>{lengthWords(bundle.campaign.calendar, plan?.turns ?? 0)}</small></span><Icon name="two-coins" /></b>
               </button>
             </li>
           );

@@ -109,11 +109,11 @@ describe('a turn of bombardment', () => {
 
 describe('a corps with engines', () => {
   test('works one for every 500 men it has left', () => {
-    const { w, corps } = board();
+    const { w, s, corps } = board();
     const working = [2000, 1999, 1000, 500, 499, 200].map((men) => w.rules.combat.workingEngines(w, corps('me', 'home', 0, train(4, men))));
     expect(working).toEqual([4, 3, 2, 1, 0, 0]);
     expect(w.rules.combat.workingEngines(w, corps('me', 'home', 9000, { engines: 4 }))).toBe(4);
-    expect(w.rules.combat.bombardment(w, [corps('me', 'home', 0, train(4)), corps('me', 'home', 0, train(1))])).toBe(25);
+    expect(w.rules.combat.bombardment(w, s, [corps('me', 'home', 0, train(4)), corps('me', 'home', 0, train(1))])).toBe(25);
   });
 
   test('never attacks, so that walls cannot cost it any men', () => {

@@ -1,5 +1,5 @@
 import { buildGraph } from '../../src/core/graph.ts';
-import type { Balance, Bundle, MapPack, Terrain } from '../../src/core/packs/types.ts';
+import type { Balance, BoonKind, Bundle, MapPack, Terrain } from '../../src/core/packs/types.ts';
 import { resolveRules, type Rules, type World } from '../../src/core/rules.ts';
 import type { Corps, Faction, GameState, Stake, War } from '../../src/core/state.ts';
 import { ruleModules } from '../../src/ruleModules.ts';
@@ -15,6 +15,33 @@ const CONSTRUCTION: Balance['construction'] = {
   port: { price: 1500, turns: 3, needs: null, tax: 0, growth: 0, money: 100, coast: true },
 };
 const BUILDINGS = Object.keys(CONSTRUCTION);
+const BOONS: Balance['boons'] = Object.fromEntries(Object.entries<{ kind: BoonKind; value: number; buildings?: string[] }>({
+  treasury: { kind: 'money', value: 800 },
+  taxes: { kind: 'tax', value: 0.04 },
+  wages: { kind: 'wage', value: 0.04 },
+  recruits: { kind: 'raise', value: 0.1 },
+  port: { kind: 'build', value: 0.4, buildings: ['port'] },
+  camp: { kind: 'build', value: 0.4, buildings: ['barracks'] },
+  farm: { kind: 'build', value: 0.4, buildings: ['farm'] },
+  stable: { kind: 'build', value: 0.4, buildings: ['stable'] },
+  forge: { kind: 'build', value: 0.4, buildings: ['forge'] },
+  market: { kind: 'build', value: 0.25, buildings: ['market'] },
+  citadel: { kind: 'build', value: 0.15, buildings: ['city', 'wall'] },
+  attack: { kind: 'attack', value: 0.03 },
+  defence: { kind: 'defence', value: 0.04 },
+  riders: { kind: 'cavalry', value: 0.1 },
+  siege: { kind: 'siege', value: 0.25 },
+  joint: { kind: 'joint', value: 0.05 },
+  guard: { kind: 'guard', value: 500 },
+  veterans: { kind: 'veteran', value: 2 },
+  healing: { kind: 'recovery', value: 0.25 },
+  stores: { kind: 'hunger', value: 0.3 },
+  friends: { kind: 'opinion', value: 10 },
+  pacts: { kind: 'pact', value: 0.1 },
+  buying: { kind: 'annex', value: 0.1 },
+  calm: { kind: 'stability', value: 1 },
+  births: { kind: 'growth', value: 0.15 },
+}).map(([id, boon]) => [id, { buildings: [], ...boon }]));
 
 export const testBalance = (): Balance => ({
   ...structuredClone(tinyBalance),
@@ -27,6 +54,7 @@ export const testBalance = (): Balance => ({
   start: { ...structuredClone(tinyBalance.start), mixes: [[{ class: 'foot', lag: 0, share: 1 }]] },
   construction: structuredClone(CONSTRUCTION),
   economy: { ...tinyBalance.economy, wages: { foot: 35, levy: 25, horse: 60, siege: 0 }, prices: { foot: 150, levy: 150, horse: 300, siege: 0 } },
+  boons: structuredClone(BOONS),
   buildable: ['tower'],
   buildableOccupied: ['tower'],
 });
@@ -114,7 +142,7 @@ export function testGame(setup: Setup): TestGame {
   const bundle: Bundle = {
     manifest: { id: 'test', type: 'campaigns', name: 'Test', format: 1 },
     campaign: {
-      map: 'm', rules: 'r', units: 'u', symbols: 's', era: 'now', defaultFaction: names[0] ?? '', regionColors: {}, unownedName: 'Nobody', chieftains: null, rebels: { name: 'Rebels {province}', colors: ['#aa0000', '#00aa00', '#0000aa'] }, owners,
+      map: 'm', rules: 'r', units: 'u', symbols: 's', era: 'now', calendar: null, stories: null, defaultFaction: names[0] ?? '', regionColors: {}, unownedName: 'Nobody', chieftains: null, rebels: { name: 'Rebels {province}', colors: ['#aa0000', '#00aa00', '#0000aa'] }, owners,
       cultures: [{ id: 'one', name: 'One' }, { id: 'other', name: 'Other' }], provinceCultures: Object.fromEntries(map.provinces.map(({ id }) => [id, 'one'])),
       factions: factions.map(({ id, name, color, capital, culture }) => ({ id, name, color, culture, capital: map.provinces[capital]?.id ?? '' })),
       buildings: Object.fromEntries(map.provinces.map((province, i) => [province.id, buildings[i] ?? []])),
@@ -127,14 +155,14 @@ export function testGame(setup: Setup): TestGame {
       buildings: BUILDINGS.map((id) => ({ id, name: id, note: '', showAt: 'near' })),
       retired: ['granary'],
     },
-    style: {} as Bundle['style'], flags: {}, symbolsDirs: [], rulesDirs: ['rules/co-ban'],
+    style: {} as Bundle['style'], stories: null, flags: {}, symbolsDirs: [], rulesDirs: ['rules/co-ban'],
   };
   const w: World = { bundle, graph: buildGraph(map), rules: { ...shippedRules(), ai: setup.thinking ? shippedRules().ai : IDLE } };
   const s: GameState = {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
     wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
     people: [...people], peak: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
-    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, outcome: null,
+    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
   };
   const pair = (text: string): [number, number] => { const [a = '', b = ''] = text.split('-'); return [f(a), f(b)]; };
   s.wars = (setup.wars ?? []).map((text) => ({ sides: pair(text), since: 1, stakes: [emptyStake(), emptyStake()] }));
@@ -157,6 +185,7 @@ export function testGame(setup: Setup): TestGame {
     s.corps.push(made);
     return made;
   };
+  s.history.first = [...s.owner];
   return { w, s, p, f, corps };
 }
 

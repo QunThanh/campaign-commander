@@ -11,7 +11,7 @@ import { createAutosave } from './autosave.ts';
 import { saves } from './bridge.ts';
 import type { Marks } from '../render/mapLayer.ts';
 import { toggleProvince, viewDraft, type Draft } from './demand.ts';
-import { GameOver } from './GameOver.tsx';
+import { Ending } from './ending/Ending.tsx';
 import { groupOrder, groupTargets, sendAll } from './group.ts';
 import { LAYOUT } from './layout.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
@@ -38,8 +38,9 @@ import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
 import { NOTHING_SELECTED, select, shownList, type Selection } from './selection.ts';
+import { useSettled } from './settled.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
-import { refusalWords, sailQuestion, TEXT } from './words.ts';
+import { OUTCOME_WORDS, refusalWords, sailQuestion, TEXT } from './words.ts';
 
 /** Small games are worked out in a few milliseconds; without this pause a double click would end two turns. */
 const SHORTEST_TURN = 500;
@@ -61,6 +62,8 @@ export function GameScreen({ world, start, onExit }: Props) {
   const [isUnsaved, setIsUnsaved] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  /** How much of the ending is shown once the game is over. A game that was over when it was opened has been told already. */
+  const [ending, setEnding] = useState<'all' | 'page' | null>(start.outcome ? 'page' : 'all');
   // State updates arrive too late to stop the second click of a double click.
   const endingRef = useRef(false);
   const mapRef = useRef<MapHandle>(null);
@@ -209,11 +212,19 @@ export function GameScreen({ world, start, onExit }: Props) {
     setIsLeaving(true);
   }, [autosave, onExit, world]);
 
+  const onMap = useCallback(() => setEnding(null), []);
+  // Whoever cannot be saved is asked about in the game itself.
+  const onEndExit = useCallback(() => {
+    setEnding(null);
+    void onLeave();
+  }, [onLeave]);
+
   useEffect(() => close, [close]);
   useEffect(() => game.subscribe(() => send({ type: 'stateChanged', world, state: game.state })), [game, world]);
   // A new game is on disk before its first turn.
   useEffect(save, [save]);
 
+  const isSettled = useSettled();
   const list = shownList(selection);
   const onClose = () => {
     setProblem('');
@@ -269,7 +280,7 @@ export function GameScreen({ world, start, onExit }: Props) {
 
   return (
     <BundleContext value={world.bundle}>
-      <main className="game-screen" style={LAYOUT}>
+      <main className="game-screen" style={LAYOUT} inert={!isSettled}>
         <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} onSpace={onSpace} />
         <div className="hud">
           {renderList()}
@@ -284,7 +295,12 @@ export function GameScreen({ world, start, onExit }: Props) {
                 <Act name={TEXT.game.leave} kind="danger" onClick={() => onExit(world)} />
               </Ask>
             )}
-            <GameOver game={game} onExit={onLeave} />
+            {state.outcome && !ending && (
+              <Ask icon={state.outcome === 'won' ? 'crown' : 'cancel'} name={TEXT.game.over} role="status" title={TEXT.game[state.outcome]} text={OUTCOME_WORDS[state.outcome](state.turn)}>
+                <Act name={TEXT.setup.back} kind="main" onClick={onLeave} />
+                <Act name={TEXT.ending.page} onClick={() => setEnding('page')} />
+              </Ask>
+            )}
             {isUnsaved && <p className="notice bad" role="alert">{TEXT.game.unsaved}</p>}
             {hasFailed && <p className="notice bad" role="alert">{TEXT.game.turnFailed}</p>}
             {problem && <p className="notice bad" role="alert">{problem}</p>}
@@ -296,6 +312,7 @@ export function GameScreen({ world, start, onExit }: Props) {
             <Offers game={game} isLocked={isLocked} onCommand={onCommand} />
           </div>
         </div>
+        {state.outcome && ending && <Ending game={game} isSeen={ending === 'page'} onMap={onMap} onExit={onEndExit} />}
       </main>
     </BundleContext>
   );

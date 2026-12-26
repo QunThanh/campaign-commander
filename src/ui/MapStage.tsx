@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
-import type { Box, Point } from '../core/packs/types.ts';
 import { placeAt } from '../core/places.ts';
-import { fit, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type View } from '../core/view.ts';
+import { boxOf, fit, grow, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type View } from '../core/view.ts';
 import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
 import { MapLayer, type Marks } from '../render/mapLayer.ts';
 import { MiniMap } from '../render/miniMap.ts';
@@ -27,23 +26,6 @@ const RIGHT = 2;
 /** Adds a corps to the others: Cmd on a Mac, where Ctrl and a click are the right button, Ctrl elsewhere. */
 const IS_MAC = navigator.userAgent.includes('Mac');
 const EMPTY_VIEW: View = { x: 0, y: 0, k: 1, w: 0, h: 0 };
-
-const boxOf = (points: Point[]): Box | null => {
-  if (points.length === 0) return null;
-  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of points) {
-    box[0] = Math.min(box[0], x);
-    box[1] = Math.min(box[1], y);
-    box[2] = Math.max(box[2], x);
-    box[3] = Math.max(box[3], y);
-  }
-  return box;
-};
-const grow = ([x0, y0, x1, y1]: Box, share: number): Box => {
-  const dx = (x1 - x0) * share;
-  const dy = (y1 - y0) * share;
-  return [x0 - dx, y0 - dy, x1 + dx, y1 + dy];
-};
 
 /** What a click hit. `corps` is only set for corps the player sees fully. */
 export interface Picked { province: number | null; corps: number | null; isAdding: boolean }
@@ -227,7 +209,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       setMissing((known) => (known.length === symbols.missing.length ? known : [...symbols.missing]));
       requestPaint();
     });
-    const mini = new MiniMap(miniRef.current, game, wholeMap);
+    const mini = new MiniMap(miniRef.current, bundle, wholeMap);
     let layer: MapLayer;
     let overlay: Overlay;
     try {
@@ -241,7 +223,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       const shown = shownRef.current;
       layer.draw(viewRef.current, shown.marks, devicePixelRatio);
       overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio);
-      mini.draw(devicePixelRatio);
+      mini.draw(devicePixelRatio, { owner: game.state.owner, colors: game.state.factions.map(({ color }) => color) });
       const [left, top, width, height] = mini.frameOf(viewRef.current).map((share) => `${share * 100}%`);
       if (frameBoxRef.current) Object.assign(frameBoxRef.current.style, { left, top, width, height });
       cardsRef.current = overlay.cards;

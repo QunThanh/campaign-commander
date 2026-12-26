@@ -3,6 +3,7 @@
   "rules": "co-ban",
   "units": "sau-thoi-ky",
   "symbols": "ban-do-tac-chien",
+  "stories": "muoi-hai-su-quan",
   "era": "the-ky-10",
   "defaultFaction": "dinh-bo-linh",
   "unownedName": "Đất hoang",
@@ -51,5 +52,6 @@
   "rebels": {
     "name": "Nghĩa quân {province}",
     "colors": ["#c98d6b","#8e9f5a","#7fa7a0","#b98aa6","#8a93c4","#d08a8a","#a89a7c","#c9b45f"]
-  }
+  },
+  "calendar": {"year":966,"month":1,"day":1,"daysPerTurn":10}
 }

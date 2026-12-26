@@ -51,16 +51,28 @@ img.icon { display: block; flex: none; }
 .warnings { color: var(--mute); }
 .pack-errors { display: grid; gap: 8px; width: min(620px, 100%); }
 .credit { max-width: 620px; color: #7d8894; font-size: 13px; text-align: center; }
-.setup { display: flex; flex-direction: column; gap: 20px; height: 100%; padding: 26px 34px; overflow-y: auto; }
+.setup { display: flex; flex-direction: column; gap: 16px; height: 100%; padding: 22px 34px; }
 .setup h1 { font-size: 38px; }
-.setup-choices { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; }
 .setup .question { max-width: 460px; }
-/* In sight however many countries there are. */
-.setup > .buttons { position: sticky; bottom: -26px; margin: auto -34px -26px; padding: 14px 34px 26px; background: linear-gradient(transparent, var(--night) 14px); }
 fieldset { margin: 0; padding: 0; border: 0; }
-legend { margin-bottom: 12px; padding: 0; color: var(--gold); font: 700 21px/1.1 var(--title); }
-.lords { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
-.difficulties { display: grid; gap: 8px; }
+legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1 var(--title); }
+/* The lords on the left, whoever is picked on the right; only these two scroll. */
+.setup-choices { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 24px; flex: 1; min-height: 0; }
+.lords { overflow-y: auto; padding-right: 6px; }
+.lords .choice { min-height: 50px; margin-bottom: 5px; padding: 5px 12px 5px 8px; }
+.lords .choice .flag { width: 48px; height: 34px; }
+.hero { display: flex; flex-direction: column; overflow: hidden; border: 3px solid; border-image: var(--leaf) 1; background: linear-gradient(#1b222c, #10151b); }
+.hero header { position: relative; display: flex; flex: none; align-items: flex-end; gap: 20px; height: clamp(120px, 24vh, 230px); padding: 20px 28px; }
+.hero .land { mask-image: linear-gradient(90deg, transparent, #000 40%); position: absolute; right: 0; top: 0; width: 58%; height: 100%; }
+.hero header .flag { position: relative; width: 118px; height: 83px; }
+.hero header div { position: relative; }
+.hero h2 { font-size: 42px; }
+.hero header p { color: #e3e7ea; }
+.hero .about { display: grid; align-content: start; gap: 12px; padding: 20px 28px; overflow-y: auto; font-size: 16px; line-height: 1.6; }
+.hero .about p { max-width: 68ch; }
+.setup-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 20px; }
+.difficulties { display: flex; flex-wrap: wrap; gap: 8px; }
+.difficulties .choice { min-height: 48px; padding: 6px 14px; }
 .choice { position: relative; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 8px 14px 8px 10px; border: 1px solid #000; border-radius: 4px; background: var(--raised); box-shadow: inset 0 1px 0 #fff3, inset 0 0 0 1px #ffffff14; cursor: pointer; }
 .choice:hover { background: var(--lifted); }
 .choice:has(:checked) { background: linear-gradient(#5a4a2c, #2b2416); box-shadow: inset 0 0 0 2px var(--gold), 0 0 12px #ffc45c59; }
@@ -70,6 +82,108 @@ legend { margin-bottom: 12px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .choice strong { font: 700 19px/1.15 var(--title); }
 .choice small { color: #c4ccd4; font-size: 13px; }
 .question { display: grid; gap: 12px; padding: 13px; border: 1px solid var(--gold-dark); border-radius: 4px; background: var(--slot); font-size: 14px; }
+
+/* A story before the campaign: the picture on the left, the words on the dark side of it. */
+.story { position: relative; padding: 0; overflow: hidden; background: #05080c; }
+.scene { display: block; }
+.story > .scene { position: absolute; inset: 0 auto 0 0; width: 56%; height: 100%; }
+.story::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 42%, #0a0e13 54%); pointer-events: none; }
+.tale { position: absolute; z-index: 1; inset: 0 0 0 auto; display: flex; flex-direction: column; justify-content: safe center; gap: 14px; width: min(580px, 46%); padding: 24px 34px 24px 0; overflow-y: auto; }
+.tale > * { flex: none; }
+.steps { display: flex; gap: 6px; color: var(--mute); font: 600 16px/1.1 var(--title); }
+.steps li { flex: 1; padding-top: 8px; border-top: 3px solid #56616d; }
+.steps .done { border-color: var(--gold-dark); }
+.steps .now { border-color: var(--gold-light); color: var(--gold-light); }
+.tale .opening { font-size: 17px; line-height: 1.6; }
+.tale h2 { font-size: 32px; outline: none; }
+.answers { display: grid; gap: 8px; }
+.answers > li { position: relative; }
+.setup .answer { display: grid; gap: 2px; width: 100%; min-height: 58px; padding: 8px 52px 8px 16px; background: linear-gradient(#303b49f2, #1a212af2); font: inherit; text-align: left; }
+.setup .answer[aria-pressed="true"], .setup .answer[aria-pressed="true"]:hover { background: linear-gradient(#5a4a2c, #2b2416); box-shadow: inset 0 0 0 2px var(--gold), 0 0 12px #ffc45c59; }
+.answer strong { font: 700 20px/1.2 var(--title); }
+.answer small { color: var(--gold-light); font-size: 14px; }
+.star, .setup .star { position: relative; min-height: 0; padding: 0 6px; border: 0; background: none; box-shadow: none; color: var(--gold-light); font: 700 22px/1 var(--title); }
+.setup .answers .star { position: absolute; right: 8px; top: 8px; width: 40px; height: 42px; font-size: 34px; line-height: 1.3; }
+.setup .star:hover:enabled { background: none; box-shadow: none; }
+/* Told across the line it belongs to: beside the star there may be no room. */
+.life li { position: relative; }
+.life .star { position: static; }
+.star span { position: absolute; z-index: 5; right: 0; bottom: calc(100% + 4px); display: none; width: max-content; max-width: 320px; padding: 7px 12px; border: 1px solid var(--gold); background: var(--night); box-shadow: 0 4px 12px #000b; color: var(--ink); font: 400 14px/1.4 "Be Vietnam Pro", sans-serif; text-align: left; }
+.life .star span { left: 0; right: auto; max-width: 100%; }
+.star:hover span, .star:focus-visible span { display: block; }
+.sum { justify-content: safe center; gap: 22px; max-width: 960px; margin: auto; overflow-y: auto; }
+.life li { display: grid; grid-template-columns: 140px minmax(0, 1fr) minmax(0, 330px); gap: 18px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--hair); }
+.life li > span:first-child { color: var(--gold); font: 700 19px/1.2 var(--title); }
+.life b { color: var(--gold-light); font-weight: 600; }
+/* In a panel there is only room for one below the other. */
+.panel .life li { grid-template-columns: 1fr; gap: 1px; padding: 8px 0; font-size: 14px; }
+.panel .life li:first-child { border-top: 0; }
+.panel .life li > span:first-child { font-size: 16px; }
+@media (max-width: 1080px) {
+  .setup { padding-inline: 24px; }
+  .setup-choices { grid-template-columns: 280px minmax(0, 1fr); }
+  .hero .land { width: 46%; }
+  .hero h2 { font-size: 32px; }
+  .hero header .flag { width: 90px; height: 63px; }
+}
+@media (max-height: 700px) {
+  .hero .about { gap: 7px; padding-block: 12px; font-size: 15px; line-height: 1.45; }
+  .steps { font-size: 14px; }
+  .tale { gap: 9px; padding-block: 12px; }
+  .tale .opening { font-size: 15px; line-height: 1.45; }
+  .tale h2 { font-size: 25px; }
+  .setup .answer { min-height: 50px; padding-block: 5px; }
+  .tale .buttons button { padding-inline: 11px; font-size: 16px; }
+  .answer strong { font-size: 18px; }
+}
+
+/* The ending lies over everything, in its three parts. */
+.ending { inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: #05080c; color: var(--ink); }
+.ending:not([open]) { display: none; }
+.ending > div, .ending > div > div { position: absolute; inset: 0; }
+.ending .skip { position: absolute; z-index: 4; right: 20px; top: 18px; }
+.shot { position: absolute; inset: 0; animation: appear .9s ease-out; }
+.film .scene { width: 100%; height: 100%; animation: drift 5s linear both; }
+.shot:nth-child(even) .scene { animation-name: drift-back; }
+@keyframes appear { from { opacity: 0; } }
+@keyframes drift { from { transform: scale(1.02); } to { transform: scale(1.1) translate(-1.5%, -1%); } }
+@keyframes drift-back { from { transform: scale(1.1) translate(1.5%, -1%); } to { transform: scale(1.02); } }
+.film p { position: absolute; inset: auto 0 0; padding: 90px 12% 44px; background: linear-gradient(transparent, #000000d9 60%); font: 600 30px/1.3 var(--title); text-align: center; text-wrap: balance; text-shadow: 0 2px 6px #000; }
+.lapse canvas, .lapse svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lapse path { fill: none; stroke: #fff3cf; stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.lapse text { fill: #15120c; stroke: #fffbe9; stroke-width: .22em; paint-order: stroke; font-family: var(--title); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.when { position: absolute; left: 30px; top: 24px; min-width: 330px; padding: 14px 20px; background: #0d1319e6; }
+.when strong { display: block; font: 700 46px/1 var(--title); font-variant-numeric: tabular-nums lining-nums; }
+.when span { color: #d8dfe4; font-size: 16px; }
+.gains { position: absolute; left: 30px; bottom: 34px; display: grid; gap: 6px; max-width: 360px; font-size: 16px; }
+.gains li { padding: 8px 14px; background: #0d1319e6; }
+.gains li:last-child { box-shadow: inset 4px 0 0 var(--gold); }
+.gains b { color: var(--gold-light); font-weight: 600; }
+.run { position: absolute; inset: auto 0 0; height: 6px; background: #0a0d11; }
+.run i { display: block; height: 100%; background: var(--lit); }
+.end-page > .scene { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(5px) brightness(.36); }
+.end-page { overflow: hidden auto; }
+.sheet { position: relative; display: flex; flex-wrap: wrap; gap: 20px 52px; align-content: safe center; min-height: 100%; max-width: 1180px; margin: auto; padding: 24px 40px; }
+.sheet header, .sheet .buttons { flex: 1 0 100%; }
+.sheet section { flex: 1 1 380px; }
+.sheet h1 { font-size: 54px; }
+.sheet h2 { margin-bottom: 8px; color: var(--gold); font-size: 22px; }
+.sheet header p { margin-top: 8px; font-size: 18px; }
+.sheet .life li { grid-template-columns: 1fr; gap: 0; padding: 7px 0; border-color: #ffffff2b; }
+.sheet .life li:first-child { border-top: 0; padding-top: 0; }
+.sheet .life li > span:first-child { display: none; }
+.history p { margin-bottom: 10px; font-size: 16px; line-height: 1.6; }
+@media (max-height: 700px) {
+  .sheet { gap: 12px 36px; padding-block: 14px; }
+  .sheet h1 { font-size: 38px; }
+  .sheet h2 { margin-bottom: 4px; }
+  .sheet header p { margin-top: 2px; font-size: 16px; }
+  .sheet .life { font-size: 14px; }
+  .sheet .life li { padding: 4px 0; }
+  .history p { margin-bottom: 6px; font-size: 14px; line-height: 1.5; }
+  .film p { font-size: 25px; }
+  .when strong { font-size: 36px; }
+}
 
 /* The map fills the window; everything else lies on top of it. `clip`, not `hidden`: focus on something at the edge must not scroll it. */
 .game-screen { position: relative; container-type: size; height: 100%; overflow: clip; --top: 58px; --flag: 126px; --flag-bottom: 92px; }
@@ -103,7 +217,9 @@ legend { margin-bottom: 12px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .purse b { font: 600 17px/1.2 var(--title); }
 .purse em { max-width: 230px; color: var(--bad); font-style: normal; white-space: normal; }
 .money.short { color: var(--bad); }
-.turn { font: 700 23px/1 var(--title); font-variant-numeric: lining-nums; text-shadow: 0 2px 3px #000; white-space: nowrap; }
+.turn { display: grid; justify-items: end; gap: 2px; font: 700 23px/1 var(--title); font-variant-numeric: lining-nums; text-shadow: 0 2px 3px #000; white-space: nowrap; }
+/* Under a date the number of the turn steps back. */
+.turn span + span { color: var(--mute); font-size: 16px; }
 .plain { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: none; }
 .plain svg.icon { width: 21px; height: 21px; }
 .plain:hover { background: #e0b05a2e; }
@@ -326,7 +442,7 @@ legend { margin-bottom: 12px; padding: 0; color: var(--gold); font: 700 21px/1.1
   .turn { font-size: 20px; }
 }
 /* The flag tells the country as well, and late in a game the numbers need the room. */
-@media (max-width: 1080px) { .home > span { display: none; } }
+@media (max-width: 1080px) { .home > span { display: none; } .turn { font-size: 16px; } .turn span + span { font-size: 14px; } }
 /* Where a notice in the middle would lie on an open panel, it stands beside it, below the button that ends the turn. */
 @container (max-width: 1450px) {
   .hud:has(> .panel) .notices { left: calc(var(--rail) + var(--details)); }

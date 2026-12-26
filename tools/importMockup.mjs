@@ -276,6 +276,34 @@ json('rules/co-ban/balance.json', {
     chanceFactor: 2, chanceMin: 0.05, chanceMax: 0.95, retry: 5, peaceShare: 0.5, tribute: 0.2, restlessTurns: 5,
     annexTurns: 8, annexAt: 60, annexPerPoint: 300, annexIncomeShare: 0.4,
   },
+  // What the stories before a campaign give the player.
+  boons: {
+    treasury: { kind: 'money', value: 500 },
+    taxes: { kind: 'tax', value: 0.03 },
+    wages: { kind: 'wage', value: 0.04 },
+    recruits: { kind: 'raise', value: 0.1 },
+    port: { kind: 'build', value: 0.4, buildings: ['cang'] },
+    camp: { kind: 'build', value: 0.4, buildings: ['trai'] },
+    farm: { kind: 'build', value: 0.4, buildings: ['ruong'] },
+    stable: { kind: 'build', value: 0.4, buildings: ['ngua'] },
+    forge: { kind: 'build', value: 0.4, buildings: ['ren'] },
+    market: { kind: 'build', value: 0.25, buildings: ['cho'] },
+    citadel: { kind: 'build', value: 0.15, buildings: ['thanh', 'tuong'] },
+    attack: { kind: 'attack', value: 0.025 },
+    defence: { kind: 'defence', value: 0.04 },
+    riders: { kind: 'cavalry', value: 0.1 },
+    siege: { kind: 'siege', value: 0.5 },
+    joint: { kind: 'joint', value: 0.05 },
+    guard: { kind: 'guard', value: 500 },
+    veterans: { kind: 'veteran', value: 5 },
+    healing: { kind: 'recovery', value: 0.25 },
+    stores: { kind: 'hunger', value: 0.3 },
+    friends: { kind: 'opinion', value: 4 },
+    pacts: { kind: 'pact', value: 0.1 },
+    buying: { kind: 'annex', value: 0.1 },
+    calm: { kind: 'stability', value: 1 },
+    births: { kind: 'growth', value: 0.15 },
+  },
 });
 
 // ---------- Symbols ----------
@@ -340,6 +368,8 @@ const campaign = (id, name, order, ownerKey, seatKey) => {
     regionColors: { 'dai-ly': '#d9b0ac', 'nam-han': '#d0d09c', 'chiem-thanh': '#efbdb0' },
     chieftains: CHIEFTAINS,
     rebels: REBELS,
+    // Ten days fit both what is built and how long pacts last: see docs/HUONG_DI.md.
+    calendar: { year: 966, month: 1, day: 1, daysPerTurn: 10 },
   });
 };
 campaign('loan-12-su-quan-su-chep', 'Loạn 12 sứ quân', 1, 'o2', 's2');

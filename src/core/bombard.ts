@@ -50,7 +50,7 @@ export function bombard(t: Turn): void {
   }
   for (const [province, corps] of [...byTarget].sort(([a], [b]) => a - b)) {
     const before = s.wall[province] ?? 0;
-    const wall = Math.max(0, before - w.rules.combat.bombardment(w, corps));
+    const wall = Math.max(0, before - w.rules.combat.bombardment(w, s, corps));
     s.wall[province] = wall;
     shelled.add(province);
     events.push({ type: 'bombarded', province, by: corps.some((one) => one.faction === s.player) ? s.player : (corps[0]?.faction ?? 0), factions: partiesOf(corps, holderOf(s, province) - 1), damage: before - wall, wall });

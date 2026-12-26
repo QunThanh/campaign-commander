@@ -271,3 +271,31 @@ test('a sea zone nobody can click and a code nobody declared are only reported',
   expect(bundle).not.toBeNull();
   expect(issues.map(({ path, level }) => [path, level])).toEqual([['seas[1].px', 'warning'], ['seas', 'warning']]);
 });
+
+test('a calendar is optional, but has to hold real dates', async () => {
+  const withCalendar = (change: object) => load(editJson(tinyPacks(), CAMPAIGN, (c) => { c.calendar = { year: 966, month: 1, day: 1, daysPerTurn: 10, ...change }; }));
+  expect((await load(tinyPacks())).bundle?.campaign.calendar).toBeNull();
+  expect((await withCalendar({})).bundle?.campaign.calendar).toEqual({ year: 966, month: 1, day: 1, daysPerTurn: 10 });
+  for (const [field, value] of [['month', 13], ['day', 31], ['daysPerTurn', 0], ['year', 1.5]] as const) {
+    const { bundle, issues } = await withCalendar({ [field]: value });
+    expect(bundle).toBeNull();
+    expect(issues.map(({ path }) => path)).toEqual([`calendar.${field}`]);
+  }
+});
+
+test('boons are checked: their kind, their size and the buildings they are for', async () => {
+  const withBoon = async (boon: unknown) => {
+    const { bundle, issues } = await load(editJson(tinyPacks(), BALANCE, (b) => { b.boons = { thu: boon }; }));
+    return { boon: bundle?.balance.boons.thu, paths: issues.map(({ path }) => path) };
+  };
+  expect(await withBoon({ kind: 'money', value: 500 })).toEqual({ boon: { kind: 'money', value: 500, buildings: [] }, paths: [] });
+  expect(await withBoon({ kind: 'build', value: 0.4, buildings: ['trai'] })).toEqual({ boon: { kind: 'build', value: 0.4, buildings: ['trai'] }, paths: [] });
+  expect((await withBoon({ kind: 'luck', value: 1 })).paths).toEqual(['boons.thu.kind']);
+  expect((await withBoon({ kind: 'attack', value: 0 })).paths).toEqual(['boons.thu.value']);
+  expect((await withBoon({ kind: 'money', value: 1.5 })).paths).toEqual(['boons.thu.value']);
+  expect((await withBoon({ kind: 'wage', value: 1 })).paths).toEqual(['boons.thu.value']);
+  expect((await withBoon({ kind: 'build', value: 0.4 })).paths).toEqual(['boons.thu.buildings']);
+  expect((await withBoon({ kind: 'build', value: 0.4, buildings: ['ao-ca'] })).paths).toEqual(['boons.thu.buildings[0]']);
+  const without = await load(editJson(tinyPacks(), BALANCE, (b) => { delete b.boons; }));
+  expect(without.bundle?.balance.boons).toEqual({});
+});

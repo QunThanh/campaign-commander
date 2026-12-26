@@ -4,7 +4,7 @@ import { buildGraph } from '../../src/core/graph.ts';
 import type { World } from '../../src/core/rules.ts';
 import { fromSave, toSave } from '../../src/core/save.ts';
 import { startGame } from '../../src/core/setup.ts';
-import { homecoming, menOf, type GameState } from '../../src/core/state.ts';
+import { changeHands, homecoming, menOf, type GameState } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { LUOC_DO, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 
@@ -238,8 +238,9 @@ describe('files that cannot be opened', () => {
   });
 
   test('every part is needed', () => {
-    // Older games have no annexations.
-    for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy))).filter((one) => one !== 'annexations')) {
+    // Older games do not have these.
+    const added = ['annexations', 'boons', 'story', 'history'];
+    for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy))).filter((one) => !added.includes(one))) {
       expect([key, fromSave(w.bundle, edited((file) => delete file[key])).problem]).toEqual([key, 'broken']);
     }
   });
@@ -275,4 +276,31 @@ describe('files that cannot be opened', () => {
     expect(fromSave(other.bundle, toSave(w.bundle, busy))).toEqual({ state: null, problem: 'packs' });
     for (const pack of ['map', 'rules', 'units', 'symbols']) expect(fromSave(w.bundle, edited((file) => (file.packs[pack] = 'khac'))).problem).toBe('packs');
   });
+});
+
+test('advantages are saved; older games have none, and one that is gone is forgotten', () => {
+  const rich = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 1, boons: ['port', 'port', 'calm'], story: [{ story: 'parents', option: 'fisher' }, { story: 'gone', option: 'a' }] });
+  expect(fromSave(w.bundle, toSave(w.bundle, rich)).state).toEqual(rich);
+  expect(fromSave(w.bundle, edited((file) => { delete file.boons; delete file.story; })).state).toMatchObject({ boons: [], story: [] });
+  const { state, problem } = fromSave(w.bundle, edited((file) => { file.boons = ['calm', 'gone']; }));
+  expect([problem, state?.boons]).toEqual([null, ['calm']]);
+  expect(fromSave(w.bundle, edited((file) => { file.boons = [7]; })).problem).toBe('broken');
+  expect(fromSave(w.bundle, edited((file) => { file.story = [{ story: 'parents' }]; })).problem).toBe('broken');
+});
+
+test('who owned what is saved by id; an older game begins its history where it is opened', () => {
+  const s = structuredClone(busy);
+  changeHands(s, 3, { owner: s.owner[3] === 1 ? 2 : 1 });
+  changeHands(s, 5, { owner: 0, how: 'joined' });
+  expect(fromSave(w.bundle, toSave(w.bundle, s)).state?.history).toEqual(s.history);
+  expect(s.history.changes.length).toBeGreaterThanOrEqual(2);
+  expect(JSON.parse(toSave(w.bundle, s)).history.changes.at(-1)).toEqual({ turn: s.turn, province: w.bundle.map.provinces[5]?.id, owner: null, how: 'joined' });
+  const { state } = fromSave(w.bundle, edited((file) => { delete file.history; }));
+  expect(state?.history).toEqual({ since: busy.turn, first: busy.owner, changes: [] });
+  for (const wrong of [{ owner: 'gone' }, { how: 'found' }, { turn: 0 }, { turn: 99_999 }]) {
+    const bad = { turn: 1, province: 'hoa-lu', owner: null, how: 'taken', ...wrong };
+    expect([wrong, fromSave(w.bundle, edited((file) => { file.history.changes = [bad]; })).problem]).toEqual([wrong, 'broken']);
+  }
+  // As everywhere else, a province the map does not have is the fault of the packs.
+  expect(fromSave(w.bundle, edited((file) => { file.history.changes = [{ turn: 1, province: 'gone', owner: null, how: 'taken' }]; })).problem).toBe('packs');
 });

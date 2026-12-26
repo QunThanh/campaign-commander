@@ -12,6 +12,33 @@ const LINE_SPEED = 0.05;
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
+/** The smallest box around some points, or null without any. */
+export function boxOf(points: readonly Point[]): Box | null {
+  if (points.length === 0) return null;
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], y);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], y);
+  }
+  return box;
+}
+
+/** A box made larger on every side by a share of its size. */
+export function grow([x0, y0, x1, y1]: Box, share: number): Box {
+  const dx = (x1 - x0) * share;
+  const dy = (y1 - y0) * share;
+  return [x0 - dx, y0 - dy, x1 + dx, y1 + dy];
+}
+
+/** The box made wider or higher until its width is `shape` times its height. */
+export function shaped([x0, y0, x1, y1]: Box, shape: number): Box {
+  const [w, h] = [x1 - x0, y1 - y0];
+  const [right, down] = [Math.max(0, h * shape - w) / 2, Math.max(0, w / shape - h) / 2];
+  return [x0 - right, y0 - down, x1 + right, y1 + down];
+}
+
 export const toWorld = (v: View, sx: number, sy: number): Point => [sx / v.k + v.x, sy / v.k + v.y];
 export const toScreen = (v: View, x: number, y: number): Point => [(x - v.x) * v.k, (y - v.y) * v.k];
 

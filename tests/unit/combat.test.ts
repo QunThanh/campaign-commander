@@ -130,8 +130,8 @@ test('losses depend on how close the fight was', () => {
 });
 
 test('walls lose 6 to 60 points in an assault, less when they fall at once', () => {
-  const { w, corps } = testGame({ links: 'a', factions: { me: 'a' } });
-  const damage = (men: number, won = false) => Number(w.rules.combat.wallDamage(w, [corps('me', 'a', men)], won).toFixed(6));
+  const { w, s, corps } = testGame({ links: 'a', factions: { me: 'a' } });
+  const damage = (men: number, won = false) => Number(w.rules.combat.wallDamage(w, s, [corps('me', 'a', men)], won).toFixed(6));
   expect([damage(100), damage(4000), damage(30_000)]).toEqual([6, 14, 60]);
   expect(damage(4000, true)).toBe(8.4);
 });

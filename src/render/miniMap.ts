@@ -1,5 +1,4 @@
-import type { Game } from '../core/game.ts';
-import type { Box, Raster } from '../core/packs/types.ts';
+import type { Box, Bundle, Raster } from '../core/packs/types.ts';
 import type { View } from '../core/view.ts';
 
 const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -19,10 +18,10 @@ function codeAt(rasters: readonly Raster[], x: number, y: number): number {
   return 0;
 }
 
-/** The whole map in a corner, in the colours of the owners. Drawn again only when land changes hands, in one plain pass over its pixels. */
+/** A part of the map without details, in the colours of the owners: `owner` as in the state, `colors` by faction. Drawn again only when land changes hands, in one plain pass over its pixels. */
 export class MiniMap {
   private readonly canvas: HTMLCanvasElement;
-  private readonly game: Game;
+  private readonly bundle: Bundle;
   private readonly area: Box;
   /** Province under every pixel, or -1. */
   private provinces = new Int32Array(0);
@@ -31,23 +30,22 @@ export class MiniMap {
   private image: ImageData | null = null;
   private drawn: readonly number[] | null = null;
 
-  constructor(canvas: HTMLCanvasElement, game: Game, area: Box) {
+  constructor(canvas: HTMLCanvasElement, bundle: Bundle, area: Box) {
     this.canvas = canvas;
-    this.game = game;
+    this.bundle = bundle;
     this.area = area;
   }
 
-  draw(dpr: number): void {
-    const { canvas, game } = this;
+  draw(dpr: number, { owner, colors: sides }: { owner: readonly number[]; colors: readonly string[] }): void {
+    const { canvas, bundle: { style } } = this;
     const [width, height] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
     if (width === 0 || height === 0) return;
     if (canvas.width !== width || canvas.height !== height || this.provinces.length === 0) this.measure(width, height);
-    const { state: { owner, factions }, bundle: { style } } = game;
     const context = canvas.getContext('2d');
     if (this.drawn === owner || !this.image || !context) return;
     this.drawn = owner;
     const { provinces, ground, image } = this;
-    const colors = [style.unowned, ...factions.map(({ color }) => color)].map(channels);
+    const colors = [style.unowned, ...sides].map(channels);
     const [fill, border] = [packed(colors), packed(colors.map((color) => color.map((channel) => channel * BORDER_SHADE)))];
     const pixels = new Uint32Array(image.data.buffer);
     /** Another country next to it: land nobody holds counts, sea and foreign land do not. */
@@ -77,7 +75,7 @@ export class MiniMap {
 
   private measure(width: number, height: number): void {
     Object.assign(this.canvas, { width, height });
-    const { map, campaign, style, rasters } = this.game.bundle;
+    const { map, campaign, style, rasters } = this.bundle;
     const [base, provinces] = (['base', 'provinces'] as const).map((layer) => rasters.filter(({ tile }) => tile.layer === layer)) as [Raster[], Raster[]];
     const regions = new Map(map.regions.map(({ code }, i) => [code, i + 2]));
     const colors = packed([style.sea, style.land, ...map.regions.map(({ id }) => campaign.regionColors[id] ?? style.land)].map(channels));

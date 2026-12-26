@@ -1,6 +1,7 @@
 // The computer plays every side, a simple one in place of the player, and prints the numbers used for balancing.
-// Usage: npm run selfplay [-- <games per difficulty> [<campaign id> [vassals]]]
+// Usage: npm run selfplay [-- <games per difficulty> [<campaign id> [vassals] [stories] [boons=<id>,<id>…]]]
 // With `vassals` the player wins countries over as well; without it only the computer does.
+// With `stories` chance tells the player five stories before every game; `boons` gives the player exactly those advantages.
 import path from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { fsSource } from '../electron/packFiles.ts';
@@ -21,6 +22,7 @@ import { borderingFactions, isFriend, isHated } from '../src/core/relations.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
 import { holderOf, isSea, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent, type War } from '../src/core/state.ts';
+import { boonsOf, chooseForMe, drawStories } from '../src/core/story.ts';
 import { runTurn } from '../src/core/turn.ts';
 import { bestDemand, taxFor } from '../packs/rules/co-ban/ai.ts';
 import { affordable, buildingPlans, purses, RESERVE_TURNS, type Purse } from '../packs/rules/co-ban/lib/budget.ts';
@@ -30,7 +32,12 @@ import { loadRuleModules } from './lib/ruleModules.ts';
 
 const GAMES = Number(process.argv[2] ?? 30);
 const CAMPAIGN = process.argv[3];
-const HAS_COURT = process.argv[4] === 'vassals';
+const OPTIONS = process.argv.slice(4);
+const HAS_COURT = OPTIONS.includes('vassals');
+const HAS_STORIES = OPTIONS.includes('stories');
+const BOONS = OPTIONS.find((option) => option.startsWith('boons='))?.slice('boons='.length).split(',') ?? [];
+const unknown = OPTIONS.filter((option) => !['vassals', 'stories'].includes(option) && !option.startsWith('boons='));
+if (unknown.length > 0) throw new Error(`Unknown: ${unknown.join(', ')}`);
 const MAX_TURNS = 400;
 /** A game in which no province changed its owner for this long is not going anywhere. */
 const STUCK_AFTER = 60;
@@ -388,8 +395,16 @@ function describe(w: World, s: GameState): string {
   return `${side(s.player)}; đánh với ${enemiesOf(s, s.player).map(side).join('; ') || 'không ai'}`;
 }
 
+/** What the player begins with: the boons asked for, or those of five stories answered by chance. */
+function advantages({ bundle: { balance, stories } }: World, player: string, seed: number): string[] {
+  const wrong = BOONS.filter((id) => !balance.boons[id]);
+  if (wrong.length > 0) throw new Error(`No such boon: ${wrong.join(', ')}`);
+  if (!HAS_STORIES || !stories) return BOONS;
+  return [...BOONS, ...boonsOf(stories, chooseForMe(drawStories(stories, player, seed), [], seed))];
+}
+
 function playGame(w: World, player: string, difficulty: Difficulty, seed: number): Omit<Result, 'game'> {
-  const game = new Player(w, startGame(w, { player, difficulty, seed }));
+  const game = new Player(w, startGame(w, { player, difficulty, seed, boons: advantages(w, player, seed) }));
   /** War by enemy: its size and the turn the war began. */
   const wars = new Map<number, { size: number; turn: number }>();
   const conquests: Conquest[] = [];
@@ -522,6 +537,15 @@ function printRealm(difficulty: Difficulty, results: Result[]): void {
   console.log(`| ${[NAMES[difficulty], ...counts, ...sizes].join(' | ')} |`);
 }
 
+/** Games won by every lord, over all difficulties: some begin with far less than others. */
+function printLords(names: string[], results: Result[]): void {
+  const cells = names.map((name, i) => {
+    const own = results.filter(({ game }) => (game - 1) % names.length === i);
+    return `${name} ${Math.round((own.filter(({ outcome }) => outcome === 'won').length / (own.length || 1)) * 100)}%`;
+  });
+  console.log(`\nThắng theo sứ quân, cả bốn độ khó: ${cells.join(', ')}.`);
+}
+
 async function printTable(): Promise<void> {
   const started = performance.now();
   const threads = Array.from({ length: THREADS_EACH }, (_, first) => first);
@@ -531,7 +555,9 @@ async function printTable(): Promise<void> {
   console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván | Ly khai mỗi ván (máy / người chơi) | Máy đổ bộ mỗi ván | Trận trên biển mỗi ván | Lượt lênh đênh lâu nhất |');
   console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printRow(difficulty, results);
-  const names = ['Chưa có', ...(await loadWorld()).bundle.balance.ranks.map(({ name }) => name)];
+  const { balance, campaign } = (await loadWorld()).bundle;
+  printLords(campaign.factions.map(({ name }) => name), all.flatMap(({ results }) => results));
+  const names = ['Chưa có', ...balance.ranks.map(({ name }) => name)];
   console.log(`\n| Quân đoàn theo cấp (${names.join(' / ')}) | Người chơi | Máy |\n|---|---|---|`);
   for (const { difficulty, results } of all) printRanks(names, difficulty, results);
   console.log(`\n| Kho, quân, thu, lương (trung vị) | ${BOOK_TURNS.map((turn) => `Lượt ${turn}`).join(' | ')} | Đào ngũ mỗi ván |\n|---|---|---|---|---|`);

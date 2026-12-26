@@ -94,6 +94,8 @@ test('an ally becomes a vassal, is annexed over 8 turns, and its land is mine', 
   for (let i = 0; i < 7; i++) await endTurn(page);
   const state = await stateOf(page);
   expect([state.owner, state.annexations, state.factions[1]!.alive, state.outcome]).toEqual([[1, 1, 1, 1], [], false, 'won']);
+  await page.getByRole('button', { name: 'Bỏ qua' }).click();
+  await page.getByRole('button', { name: 'Xem bản đồ' }).click();
   await setOverlayVisible(page, false);
   await expect.poll(async () => { const { x, y } = await screenOf(page, 'd'); return isClose((await colorsAt(page, [{ x: x + 60, y: y + 60 }]))[0], '#cc2200'); }).toBe(true);
   await close();

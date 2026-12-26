@@ -1,9 +1,9 @@
 import type { Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
-import { buildEverywhere, buildProblem, hasCoast, lacking } from '../../core/works.ts';
+import { buildEverywhere, buildPrice, buildProblem, hasCoast, lacking } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Icon, PackSymbol } from '../art.tsx';
-import { buildAllWords, buildRefusal, gainWords, numberWords, priceWords, placeName, TEXT, turnsWords, workWords } from '../words.ts';
+import { buildAllWords, buildRefusal, gainWords, leftWords, lengthWords, numberWords, priceWords, placeName, TEXT, workWords } from '../words.ts';
 import { Act, Head, Panel } from './parts.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
 
@@ -46,7 +46,7 @@ export function WorksPage(props: Props) {
               <button type="button" aria-label={found.name} aria-description={note} disabled={isLocked || isInland} onClick={() => onBuilding(id)}>
                 <PackSymbol className="medal building" kind="buildings" id={id} cloth={onDark(player?.color ?? bundle.style.unowned)} field="#ffffff" />
                 <span className="grow">{found.name}<small>{note}</small></span>
-                <b className="price"><span>{numberWords(plan.price)}<small>{TEXT.works.turns(plan.turns)}</small></span><Icon name="two-coins" /></b>
+                <b className="price"><span>{numberWords(buildPrice(world, state, state.player, id))}<small>{lengthWords(bundle.campaign.calendar, plan.turns)}</small></span><Icon name="two-coins" /></b>
               </button>
             </li>,
           ];
@@ -75,7 +75,7 @@ function SitesPage({ game, building, cancelling, isLocked, onRun, onBuilding, on
 
   return (
     <Panel place="details" name={TEXT.works.name} about={building}>
-      <Head title={found?.name ?? building} note={priceWords(plan?.price ?? 0, plan?.turns ?? 0)} onBack={() => onBuilding(null)} onClose={onClose} />
+      <Head title={found?.name ?? building} note={priceWords(bundle.campaign.calendar, buildPrice(world, state, state.player, building), plan?.turns ?? 0)} onBack={() => onBuilding(null)} onClose={onClose} />
       <div className="body">
         <p className="muted">{found?.note}</p>
         {sites.length === 0 && <p>{TEXT.works.everywhere}</p>}
@@ -94,7 +94,7 @@ function SitesPage({ game, building, cancelling, isLocked, onRun, onBuilding, on
           const problem = isBuilding ? null : buildProblem(world, state, state.player, province, building);
           const why = problem && (problem === 'busyBuilding' && work ? workWords(bundle, work) : buildRefusal(world, state, building, problem));
           const name = placeName(bundle, province);
-          const notes = [TEXT.works.people(numberWords(state.people[province] ?? 0)), ...(isBuilding ? [TEXT.works.building(turnsWords(work.left))] : [gainWords(world, state, province, building)].filter(Boolean))];
+          const notes = [TEXT.works.people(numberWords(state.people[province] ?? 0)), ...(isBuilding ? [TEXT.works.building(leftWords(bundle.campaign.calendar, work.left))] : [gainWords(world, state, province, building)].filter(Boolean))];
           return (
             <li key={province}>
               <button type="button" aria-label={name} aria-pressed={isBuilding} aria-description={[...notes, ...(why ? [why] : [])].join('. ')} disabled={isLocked || problem !== null} onClick={() => onSite(province)}>

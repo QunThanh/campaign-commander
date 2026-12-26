@@ -1,4 +1,5 @@
 import type { Difficulty, TaxLevel } from './packs/types.ts';
+import type { Choice } from './story.ts';
 
 export type { Difficulty };
 
@@ -76,6 +77,11 @@ export interface War { sides: [number, number]; since: number; stakes: [Stake, S
 export interface Effort { from: number; to: number; kind: 'improve' | 'provoke'; until: number }
 export interface Pact { sides: [number, number]; until: number }
 
+/** `owner` as in the state. Land joins when its country is annexed; everything else is taken. */
+export interface OwnerChange { turn: number; province: number; owner: number; how: 'taken' | 'joined' }
+/** Who owned what on turn `since`, and every change after it. */
+export interface History { since: number; first: number[]; changes: OwnerChange[] }
+
 /** Plain data. Provinces and factions are indexes; only save files use their ids. */
 export interface GameState {
   turn: number;
@@ -118,6 +124,12 @@ export interface GameState {
   /** Faction -> turn it turned down an alliance with the player. */
   allianceAsked: Record<number, number>;
   outcome: 'won' | 'lost' | null;
+  /** Advantages of the player, ids of `boons` in the balance; the same one may be there twice. Ask for them with boonOf() and cutOf(). */
+  boons: string[];
+  /** What the player chose in the stories before the campaign, in order. Only told again; the boons are what counts. */
+  story: Choice[];
+  /** Written by changeHands(), and only told at the end. */
+  history: History;
 }
 
 /** What happened, for the interface to put into words. Factions and provinces are indexes; `null` stands for land nobody owns. */
@@ -184,12 +196,13 @@ export const isSea = (s: Pick<GameState, 'owner'>, place: number): boolean => pl
  * The only way land changes its owner or occupier once a game runs (numbers as in `owner`).
  * Whatever its last holder was doing there is lost, and a new owner starts with content people.
  */
-export function changeHands(s: GameState, province: number, to: { owner?: number; occupier?: number }): void {
+export function changeHands(s: GameState, province: number, to: { owner?: number; occupier?: number; how?: OwnerChange['how'] }): void {
   const [holder, owner] = [holderOf(s, province), s.owner[province]];
   if (to.owner !== undefined && to.owner !== s.owner[province]) s.stability[province] = 100;
   s.owner[province] = to.owner ?? s.owner[province] ?? 0;
   s.occupier[province] = to.occupier ?? s.occupier[province] ?? 0;
   if (holderOf(s, province) !== holder) s.works[province] = null;
+  if (s.owner[province] !== owner) s.history.changes.push({ turn: s.turn, province, owner: s.owner[province], how: to.how ?? 'taken' });
   if (holderOf(s, province) !== holder || s.owner[province] !== owner) s.assimilation[province] = null;
 }
 
@@ -262,9 +275,9 @@ export function freeNumber(s: GameState, faction: number): number {
 }
 
 /** Gives all land and corps of a country to another one. Corps in the middle of a siege go on with it. The caller eliminates the country. */
-export function handOver(s: GameState, from: number, to: number): { provinces: number[]; men: number } {
+export function handOver(s: GameState, from: number, to: number, how: OwnerChange['how'] = 'taken'): { provinces: number[]; men: number } {
   const provinces = s.owner.flatMap((owner, province) => (owner === from + 1 ? [province] : []));
-  for (const province of provinces) changeHands(s, province, { owner: to + 1, ...(s.occupier[province] === to + 1 ? { occupier: 0 } : {}) });
+  for (const province of provinces) changeHands(s, province, { owner: to + 1, how, ...(s.occupier[province] === to + 1 ? { occupier: 0 } : {}) });
   s.occupier.forEach((holder, province) => {
     if (holder === from + 1) changeHands(s, province, { occupier: to + 1 });
   });

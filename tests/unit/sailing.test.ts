@@ -21,8 +21,8 @@ const BEFORE: [string, number, string][] = [
   [LUOC_DO, 3, '89e56915ef2eeaff287ad31bbec23be0d582b70993adeb28cb884a4e11f93f45'],
 ];
 /** A saved game without what came after the fingerprints were taken. */
-const withoutVassals = (text: string): string => {
-  const { annexations: _, ...file } = JSON.parse(text);
+const withoutLater = (text: string): string => {
+  const { annexations: _, boons: _boons, story: _story, history: _history, ...file } = JSON.parse(text);
   return JSON.stringify({ ...file, factions: file.factions.map(({ lord: _lord, restless: _restless, ...rest }: any) => rest) });
 };
 /** Rules under which nobody can win anybody over, as it was then: no alliances, and prices nobody can pay. */
@@ -36,7 +36,7 @@ test('a map without a sea plays exactly as before', async () => {
     const w = withoutCourt(landOnly(worlds[id]!));
     let s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
     for (let turn = 0; turn < 40; turn++) s = runTurn(w, s).state;
-    return [id, seed, createHash('sha256').update(withoutVassals(toSave(w.bundle, s))).digest('hex')];
+    return [id, seed, createHash('sha256').update(withoutLater(toSave(w.bundle, s))).digest('hex')];
   });
   expect(found).toEqual(BEFORE);
 }, 60_000);
