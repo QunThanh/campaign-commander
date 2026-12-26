@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, clickMap, colorsAt, isClose, openList, screenOf, setOverlayVisible, stateOf } from './helpers.ts';
+import { changeState, clickMap, colorsAt, isClose, openList, screenOf, setOverlayVisible, stateOf, stopReady } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -75,9 +75,9 @@ test('a ceasefire that is offered can be taken', async () => {
   const { page, close } = await open();
   await winning(page);
   await changeState(page, (s) => { s.ceasefireOffers = [1]; });
-  const offer = side(page).getByRole('region', { name: 'Lời xin ngưng chiến' });
-  await expect(offer).toContainText('Không trả lời là từ chối.');
-  await offer.getByRole('button', { name: 'Nhận' }).click();
+  const offer = page.getByRole('alertdialog', { name: 'Phe Xanh xin ngưng chiến' });
+  await stopReady(page);
+  await offer.getByRole('button', { name: 'Đồng ý ngưng chiến' }).click();
   await expect(offer).toHaveCount(0);
   expect((await stateOf(page)).wars).toEqual([]);
   await openList(page, 'Nhật ký');

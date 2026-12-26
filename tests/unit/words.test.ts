@@ -4,7 +4,7 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { boonWords, dateWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, vassalProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, vassalProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, warQuestion, upkeepWords } from '../../src/ui/words.ts';
 import { hasCoast } from '../../src/core/works.ts';
 import { annexOffer } from '../../src/core/annex.ts';
 import { testGame } from '../helpers/world.ts';
@@ -470,4 +470,15 @@ test('every boon is told in one short line', () => {
   w.bundle.balance.boons.attack!.value = 0.025;
   expect(boonWords(w.bundle, 'attack')).toBe('Sức đánh +2,5%');
   expect(boonWords(w.bundle, 'gone')).toBe('');
+});
+
+test('what is left of a building goes down with the days of the turn', () => {
+  const calendar = { year: 966, month: 1, day: 1, daysPerTurn: 10 };
+  expect([leftWords(calendar, 4), leftWords(calendar, 4, 3), leftWords(calendar, 1, 9), leftWords(null, 4, 3)]).toEqual(['còn 4 lượt (40 ngày)', 'còn 4 lượt (37 ngày)', 'còn 1 lượt (1 ngày)', 'còn 4 lượt']);
+  const { w } = testGame({ links: 'a-b', factions: { me: 'a b' } });
+  w.bundle.campaign.calendar = calendar;
+  const work = { building: 'market', left: 2, turns: 2, paid: 0 };
+  expect(workWords(w.bundle, work, 4)).toBe('Đang xây market, còn 2 lượt (16 ngày)');
+  // What has not begun takes as long as ever.
+  expect(priceWords(calendar, 1200, 2)).toBe('1.200 tiền, 2 lượt (20 ngày)');
 });

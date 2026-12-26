@@ -3,11 +3,10 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { editJson, tinyPacks } from '../helpers/tinyPacks.ts';
 import { lodOf } from '../../src/core/view.ts';
-import { cardsOf, changeState, clickMap, colorsAt, isClose, leaveGame, mapReady, openList, screenOf, stateOf, setOverlayVisible, type E2EHook } from './helpers.ts';
+import { cardsOf, changeState, clickMap, closeStops, colorsAt, isClose, leaveGame, mapReady, openList, screenOf, setOverlayVisible, stateOf, viewOf, type E2EHook } from './helpers.ts';
 import { launchApp, openCampaign, startCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
-const viewOf = (page: Page) => page.evaluate(() => ({ ...(globalThis as unknown as { __e2e: E2EHook }).__e2e.view() }));
 const clickProvince = async (page: Page, id: string) => { await clickMap(page, await screenOf(page, id)); };
 const panel = (page: Page) => page.getByRole('main');
 const provincePanel = (page: Page) => panel(page).getByRole('region', { name: 'Tỉnh', exact: true });
@@ -371,6 +370,8 @@ test('the last enemy falls, and the game says so and stops', async () => {
     s.corps = [{ ...s.corps[0]!, at: 2, units: [{ ...s.corps[0]!.units[0]!, men: 9000 }], order: { type: 'attack', to: 3 } }];
   });
   await button(page, 'Hết lượt').click();
+  await expect(page.getByText('Lượt 2', { exact: true })).toBeVisible();
+  await closeStops(page);
   await openList(page, 'Nhật ký');
   await expect(panel(page).getByText('Bạn tạm chiếm Tỉnh D của Phe Xanh.')).toBeVisible();
   await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.dispatch({ type: 'demandPeace', from: 1, demand: { provinces: [3], men: 0, money: 0 } }));

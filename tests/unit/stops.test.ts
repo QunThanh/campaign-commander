@@ -1,0 +1,230 @@
+import { expect, test } from 'vitest';
+import { applyCommand } from '../../src/core/commands.ts';
+import { menOf, type GameState, type TurnEvent } from '../../src/core/state.ts';
+import { gatherStops, needsAnswer, SCENES, stopActs, type SceneId, type Stop } from '../../src/ui/stops.ts';
+import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
+
+/** 0 me, 1 foe, 2 third. Provinces: home 0, field 1, edge 2, near 3, far 4, isle 5. */
+const board = (more: Partial<Setup> = {}) => testGame({
+  links: 'home-field field-edge edge-near near-far far-isle', factions: { me: 'home field edge', foe: 'near far', third: 'isle' }, wars: ['me-foe'], ...more,
+});
+const fight = (more: Partial<Extract<TurnEvent, { type: 'assault' }>> = {}): TurnEvent =>
+  ({ type: 'assault', province: 2, attacker: 1, defender: 0, factions: [0, 1], won: false, attackersLost: 100, defendersLost: 50, wall: 0, joint: 0, landed: false, ...more });
+const scenesOf = (s: GameState, events: TurnEvent[]) => gatherStops(s, events).map(({ scene, other }) => [scene, other]);
+const only = (s: GameState, events: TurnEvent[]): Stop => {
+  const [stop, ...others] = gatherStops(s, events);
+  expect(others).toEqual([]);
+  if (!stop) throw new Error('nothing to show');
+  return stop;
+};
+/** Another owner of the war: the province is held by the foe but still belongs to the player. */
+const occupy = ({ s }: TestGame, province: number) => { s.occupier[province] = 2; };
+
+const EVENTS: [string, SceneId, number | null, TurnEvent][] = [
+  ['warDeclared', 'war', 1, { type: 'warDeclared', by: 1, on: 0, just: false }],
+  ['becameEnemy', 'war', 2, { type: 'becameEnemy', faction: 2, ours: 0, theirs: 1 }],
+  ['an attack that failed', 'held', 1, fight()],
+  ['occupied', 'lost', 1, { type: 'occupied', province: 2, by: 1, from: 0 }],
+  ['captured', 'lost', 1, { type: 'captured', province: 2, by: 1, from: 0 }],
+  ['an attack that drove the player out', 'lost', 1, fight({ won: true })],
+  ['destroyed', 'gone', null, { type: 'destroyed', corps: 9, faction: 0, province: 1 }],
+  ['orderCancelled', 'back', null, { type: 'orderCancelled', corps: 1, faction: 0, province: 3 }],
+  ['ceasefire', 'truce', 1, { type: 'ceasefire', sides: [0, 1] }],
+  ['peace', 'surrender', 1, { type: 'peace', winner: 1, loser: 0, provinces: [2], men: 0, money: 0 }],
+  ['allianceEnded', 'apart', 2, { type: 'allianceEnded', sides: [0, 2], by: 2 }],
+  ['annexStopped', 'apart', 2, { type: 'annexStopped', by: 0, of: 2, why: 'money' }],
+  ['unrest', 'riot', null, { type: 'unrest', provinces: [1], to: 'riot' }],
+  ['riot', 'riot', null, { type: 'riot', province: 1 }],
+  ['seceded', 'seceded', 2, { type: 'seceded', province: 2, faction: 2, from: [0], provinces: [2] }],
+  ['vassalRestless', 'vassal', 2, { type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 4 }],
+  ['vassalLeft', 'vassal', 2, { type: 'vassalLeft', lord: 0, vassal: 2, why: 'cold' }],
+  ['deserted', 'deserted', null, { type: 'deserted', faction: 0, men: 300 }],
+];
+test.each(EVENTS)('%s gives the scene %s', (_, scene, other, event) => {
+  const { s, corps } = board();
+  corps('me', 'field', 1000);
+  expect(scenesOf(s, [event])).toEqual([[scene, other]]);
+});
+
+test('several events of one kind from one country are one pop-up, from two countries two', () => {
+  const { s } = board();
+  const events: TurnEvent[] = [{ type: 'occupied', province: 1, by: 1, from: 0 }, { type: 'occupied', province: 2, by: 2, from: 0 }, { type: 'occupied', province: 0, by: 1, from: 0 }];
+  const stops = gatherStops(s, events);
+  expect(stops.map(({ other, events: told }) => [other, told.length])).toEqual([[1, 2], [2, 1]]);
+});
+
+test('a province that was lost is told once, not as a fight and a loss', () => {
+  const { s } = board();
+  const taken: TurnEvent[] = [fight({ won: true, attacker: 2, defendersLost: 700 }), { type: 'occupied', province: 2, by: 1, from: 0 }];
+  // Whoever holds it now is the one to talk to, even when somebody else led the attack.
+  expect(only(s, taken)).toEqual({ scene: 'lost', other: 1, events: taken });
+});
+
+test('they come in the order of SCENES, offers first', () => {
+  const { s } = board();
+  s.ceasefireOffers = [1];
+  const events: TurnEvent[] = [{ type: 'deserted', faction: 0, men: 1 }, { type: 'riot', province: 1 }, { type: 'warDeclared', by: 2, on: 0, just: true }, { type: 'occupied', province: 2, by: 1, from: 0 }];
+  const scenes = gatherStops(s, events).map(({ scene }) => scene);
+  expect(scenes).toEqual(['offer', 'lost', 'war', 'riot', 'deserted']);
+  expect(scenes).toEqual(SCENES.filter((scene) => scenes.includes(scene)));
+});
+
+test('an offer is there without any event, and gone once it is answered', () => {
+  const { w, s } = board();
+  s.ceasefireOffers = [1];
+  const stop = only(s, []);
+  expect([stop.scene, stop.other, needsAnswer(stop)]).toEqual(['offer', 1, true]);
+  const { state } = applyCommand(w, s, { type: 'answerCeasefire', from: 1, accept: false });
+  expect(gatherStops(state, [])).toEqual([]);
+  // The event of the turn that brought the offer does not tell it twice.
+  expect(scenesOf(s, [{ type: 'ceasefireOffered', by: 1, to: 0, refused: false }])).toEqual([['offer', 1]]);
+});
+
+test('gameOver gives no pop-up', () => {
+  const { s } = board();
+  s.ceasefireOffers = [1];
+  s.outcome = 'lost';
+  expect(gatherStops(s, [{ type: 'occupied', province: 2, by: 1, from: 0 }, { type: 'gameOver', outcome: 'lost' }])).toEqual([]);
+});
+
+test('who beat a corps is known from the fight right before, and from nothing else', () => {
+  const { s, corps } = board();
+  const [one, engines] = [corps('me', 'field', 1000), corps('me', 'home', 1000, { engines: 2 })];
+  const clash: TurnEvent = { type: 'clash', province: 3, winner: 1, loser: 0, factions: [0, 1], winnerLost: 1, loserLost: 1 };
+  const cancelled = (id: number): TurnEvent => ({ type: 'orderCancelled', corps: id, faction: 0, province: 3 });
+  const gone: TurnEvent = { type: 'destroyed', corps: 9, faction: 0, province: 3 };
+  const told = (reasons: TurnEvent[], events: TurnEvent[]) => gatherStops(s, reasons, events).map(({ scene, other }) => [scene, other]);
+  const back = cancelled(one.id);
+  expect(told([gone, back], [clash, gone, back])).toEqual([['gone', 1], ['back', 1]]);
+  expect(told([back], [back, clash])).toEqual([['back', null]]);
+  expect(told([back], [clash, { type: 'marched', corps: 5, faction: 1, from: 3, to: 4 }, back])).toEqual([['back', null]]);
+  // Engines may have given up firing at a wall right after somebody else was beaten.
+  const wall = cancelled(engines.id);
+  expect(told([wall], [clash, wall])).toEqual([['back', null]]);
+  const flight: TurnEvent[] = [fight({ won: true }), { type: 'occupied', province: 2, by: 1, from: 0 }, back];
+  expect(told([back], flight)).toEqual([['back', 1]]);
+});
+
+test('an order that a corps gave up is not told when the corps is gone', () => {
+  const { s } = board();
+  expect(gatherStops(s, [{ type: 'orderCancelled', corps: 77, faction: 0, province: 3 }])).toEqual([]);
+});
+
+const actsOf = (game: TestGame, events: TurnEvent[]) => stopActs(game.w, game.s, only(game.s, events));
+
+test.each<[string, TurnEvent, string[]]>([
+  ['war', { type: 'warDeclared', by: 1, on: 0, just: false }, ['goToBorder', 'guardBorder']],
+  ['held', fight({ wall: 40 }), ['goTo', 'repair']],
+  ['lost', { type: 'occupied', province: 2, by: 1, from: 0 }, ['retake', 'propose']],
+  ['gone', { type: 'destroyed', corps: 9, faction: 0, province: 1 }, ['raise', 'army']],
+  ['back', { type: 'orderCancelled', corps: 1, faction: 0, province: 3 }, ['reorder']],
+  ['truce', { type: 'ceasefire', sides: [0, 2] }, ['improve', 'seeCountry']],
+  ['surrender', { type: 'peace', winner: 2, loser: 0, provinces: [], men: 0, money: 0 }, ['seeOwn', 'raise']],
+  ['apart', { type: 'allianceEnded', sides: [0, 2], by: 2 }, ['improve', 'seeCountry']],
+  ['riot', { type: 'riot', province: 1 }, ['lowerTax', 'goTo']],
+  ['seceded', { type: 'seceded', province: 5, faction: 2, from: [0], provinces: [5] }, ['goTo', 'seeCountry']],
+  ['vassal', { type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 4 }, ['improve', 'seeCountry']],
+  ['deserted', { type: 'deserted', faction: 0, men: 300 }, ['tax', 'army']],
+])('%s offers its two actions, and the first is the main one', (scene, event, ids) => {
+  const game = board({ buildings: { edge: ['wall'] } });
+  game.corps('me', 'field', 3000);
+  game.corps('me', 'edge', 2000);
+  game.s.wall[2] = 40;
+  if (scene === 'lost') { occupy(game, 2); game.s.corps.pop(); }
+  const acts = actsOf(game, [event]);
+  expect(acts.map(({ id }) => id)).toEqual(ids);
+  expect(acts.map(({ kind }) => kind)).toEqual(ids.map((_, i) => (i === 0 ? 'main' : undefined)));
+});
+
+test('an offer is answered at once, either way', () => {
+  const { w, s } = board();
+  s.ceasefireOffers = [1];
+  expect(stopActs(w, s, only(s, []))).toEqual([
+    { id: 'accept', kind: 'main', deed: { type: 'command', commands: [{ type: 'answerCeasefire', from: 1, accept: true }] } },
+    { id: 'refuse', kind: 'danger', deed: { type: 'command', commands: [{ type: 'answerCeasefire', from: 1, accept: false }] } },
+  ]);
+});
+
+test('an act that the game would refuse is left out', () => {
+  const game = board({ people: { home: 0, field: 0, edge: 0 } });
+  const { s, corps } = game;
+  occupy(game, 2);
+  const lost: TurnEvent[] = [{ type: 'occupied', province: 2, by: 1, from: 0 }];
+  // Nobody is there to take it back.
+  expect(actsOf(game, lost).map(({ id }) => id)).toEqual(['propose']);
+  // Neither engines nor those who are fighting can go.
+  corps('me', 'field', 3000, { engines: 3 });
+  corps('me', 'field', 3000, { engaged: true, order: { type: 'attack', to: 2 } });
+  expect(actsOf(game, lost).map(({ id }) => id)).toEqual(['propose']);
+  s.refusals = [{ sides: [0, 1], until: 9 }];
+  expect(actsOf(game, lost)).toEqual([]);
+  // Nobody left to call up.
+  expect(actsOf(game, [{ type: 'destroyed', corps: 9, faction: 0, province: 1 }]).map(({ id }) => id)).toEqual(['army']);
+  // The wall stands, or is being repaired already.
+  expect(actsOf(game, [fight()]).map(({ id }) => id)).toEqual(['goTo']);
+});
+
+test('what can be bought in the end is not offered against somebody who is gone', () => {
+  const game = board();
+  const gone = game.s.factions[2];
+  if (gone) gone.alive = false;
+  expect(actsOf(game, [{ type: 'annexStopped', by: 0, of: 2, why: 'lost' }])).toEqual([]);
+});
+
+test('taking back is given to the corps that is there first, idle ones before others', () => {
+  const game = board();
+  occupy(game, 2);
+  const lost: TurnEvent[] = [{ type: 'occupied', province: 2, by: 1, from: 0 }];
+  const [busy, slow, quick] = [game.corps('me', 'field', 5000, { order: { type: 'defend' } }), game.corps('me', 'home', 3000, { resting: true }), game.corps('me', 'field', 1000)];
+  const taker = () => actsOf(game, lost).find(({ id }) => id === 'retake')?.deed;
+  const by = (id: number) => ({ type: 'command', commands: [{ type: 'order', corps: id, order: { type: 'attack', to: 2 } }] });
+  expect(taker()).toEqual(by(quick.id));
+  quick.order = { type: 'defend' };
+  expect(taker()).toEqual(by(slow.id));
+  slow.order = { type: 'defend' };
+  // All have something to do: the first to arrive, and the stronger of two that arrive together.
+  expect(menOf(busy)).toBeGreaterThan(menOf(quick));
+  expect(taker()).toEqual(by(busy.id));
+});
+
+test('nobody is sent over the sea without being asked', () => {
+  const game = testGame({ links: 'home edge-near', seas: 'bay', seaLinks: 'home-bay edge-bay', factions: { me: 'home edge', foe: 'near' }, wars: ['me-foe'], buildings: { home: ['port'] } });
+  game.corps('me', 'home', 3000);
+  game.s.occupier[game.p('edge')] = 2;
+  expect(actsOf(game, [{ type: 'occupied', province: game.p('edge'), by: 1, from: 0 }]).map(({ id }) => id)).toEqual(['propose']);
+});
+
+test('the border that is guarded worst is shown, and only those without an order are told to guard', () => {
+  const game = testGame({ links: 'home-near field-near', factions: { me: 'home field', foe: 'near' } });
+  const { corps, p } = game;
+  const [idle, busy] = [corps('me', 'home', 3000), corps('me', 'field', 500, { order: { type: 'attack', to: p('near') } })];
+  const war: TurnEvent[] = [{ type: 'warDeclared', by: 1, on: 0, just: true }];
+  expect(actsOf(game, war).map(({ deed }) => deed)).toEqual([
+    { type: 'centre', province: p('field') }, { type: 'command', commands: [{ type: 'order', corps: idle.id, order: { type: 'defend' } }] },
+  ]);
+  idle.order = { type: 'defend' };
+  expect([actsOf(game, war).length, busy.order?.type]).toEqual([1, 'attack']);
+  // A country far away has no border to go to, only a panel.
+  expect(actsOf(board(), [{ type: 'warDeclared', by: 2, on: 0, just: true }]).map(({ id }) => id)).toEqual(['seeCountry']);
+});
+
+test('at the lowest tax there is nothing to lower', () => {
+  const game = board();
+  const riot: TurnEvent[] = [{ type: 'unrest', provinces: [1, 2], to: 'riot' }];
+  game.s.stability[2] = 40;
+  const me = game.s.factions[0]!;
+  expect(actsOf(game, riot).map(({ deed }) => deed)).toEqual([{ type: 'command', commands: [{ type: 'setTax', level: 'low' }] }, { type: 'centre', province: 2 }]);
+  me.taxLevel = 'low';
+  expect(actsOf(game, riot).map(({ id }) => id)).toEqual(['goTo']);
+  // A level has to be kept for some turns.
+  me.taxLevel = 'high';
+  me.taxed = { level: 'high', turns: 1 };
+  expect(actsOf(game, riot).map(({ id }) => id)).toEqual(['goTo']);
+});
+
+test('men are raised where most of them can be', () => {
+  const game = board({ people: { home: 4000, field: 9000, edge: 2000 } });
+  expect(actsOf(game, [{ type: 'destroyed', corps: 9, faction: 0, province: 1 }])[0]?.deed).toEqual({ type: 'raise', province: 1 });
+  game.s.occupier[1] = 2;
+  expect(actsOf(game, [{ type: 'destroyed', corps: 9, faction: 0, province: 1 }])[0]?.deed).toEqual({ type: 'raise', province: 0 });
+});

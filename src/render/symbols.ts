@@ -42,8 +42,8 @@ function rasterise(image: CanvasImageSource, width: number, height: number): HTM
   return levels;
 }
 
-/** Pictures of buildings, units, and marks for what goes on in a province. */
-export type SymbolKind = 'buildings' | 'units' | 'marks';
+/** Pictures of buildings, units, and marks for what goes on in a province, and of events that stop the time. */
+export type SymbolKind = 'buildings' | 'units' | 'marks' | 'events';
 
 /** Reads a picture from the first folder that has it. Buildings may look different in every era. */
 export async function readSymbol(source: PackSource, dirs: readonly string[], era: string, kind: SymbolKind, id: string): Promise<string | null> {

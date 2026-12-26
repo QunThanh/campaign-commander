@@ -7,8 +7,9 @@ import { isSea, type Corps } from '../../core/state.ts';
 import type { SendAction } from '../../core/targets.ts';
 import { Icon, SiegeIcon } from '../art.tsx';
 import { groupOrder, isTogether, mergeCommands } from '../group.ts';
-import { useKey } from '../keys.ts';
+import { useButtonKey } from '../keys.ts';
 import type { Selection } from '../selection.ts';
+import type { ShortcutId } from '../shortcuts.ts';
 import { kindName, numberWords, PROBLEM_WORDS, targetHint, TEXT } from '../words.ts';
 import { Act } from './parts.tsx';
 
@@ -29,10 +30,11 @@ export const ORDER_ICONS: Record<SendAction | 'defend' | 'merge', ReactNode> = {
   attack: <Icon name="crossed-swords" />, bombard: <SiegeIcon />, move: <Icon name="walking-boot" />, defend: <Icon name="round-shield" />, merge: <Icon name="backup" />,
 };
 
-interface OrderProps { name: string; icon: ReactNode; isPressed?: boolean; isOff: boolean; why?: string | undefined; tip?: string | undefined; onClick: () => void }
-const Order = ({ name, icon, isPressed, isOff, why, tip, onClick }: OrderProps) => (
-  <button type="button" aria-pressed={isPressed} disabled={isOff} title={isOff ? why : tip} onClick={onClick}><span className="medal">{icon}</span>{name}</button>
-);
+interface OrderProps { id: ShortcutId; name: string; icon: ReactNode; isPressed?: boolean; isOff: boolean; why?: string | undefined; onClick: () => void }
+function Order({ id, name, icon, isPressed, isOff, why, onClick }: OrderProps) {
+  const key = useButtonKey(id, isOff, onClick);
+  return <button type="button" {...key} aria-pressed={isPressed} disabled={isOff} title={isOff ? why : TEXT.keyTip(key['data-key'] ?? '')} onClick={onClick}><span className="medal">{icon}</span>{name}</button>;
+}
 
 export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, onDisband, onReinforce }: Props) {
   const isGroup = corps.length > 1;
@@ -53,19 +55,17 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, 
   const room = first && !isGroup && isHome(game.state, game.state.player, first.at) ? roomIn(first) : null;
   const isAtSea = first !== undefined && isSea(game.state, first.at);
   const choose = (id: Selection['action']) => onAction(action === id ? null : id);
-  const isAttackOff = isOff || isTooSmall || !canUse.attack;
-  useKey('KeyA', isAttackOff ? null : () => choose('attack'));
   const onMerge = () => (merging ? onCommands(merging) : choose('merge'));
 
   return (
     <section className="row" aria-label={TEXT.orders.name}>
       <div className="orders">
-        {SEND.filter((id) => canUse[id]).map((id) => <Order key={id} name={TEXT.orders[id]} icon={ORDER_ICONS[id]} isPressed={action === id} isOff={isOff || (id === 'attack' && isTooSmall)} why={id === 'attack' && isTooSmall ? fewMen : undefined} tip={id === 'attack' ? TEXT.orders.attackKey : undefined} onClick={() => choose(id)} />)}
-        <Order name={TEXT.orders.defend} icon={ORDER_ICONS.defend} isOff={isOff || isDefending} why={isDefending ? TEXT.orders.defending : undefined} onClick={() => onCommands(groupOrder(corps, { type: 'defend' }))} />
-        <Order name={TEXT.orders.merge} icon={ORDER_ICONS.merge} isPressed={action === 'merge'} isOff={isOff || (isGroup && !merging)} why={isApart ? TEXT.orders.apart : undefined} onClick={onMerge} />
-        <Order name={TEXT.orders.split} icon={<Icon name="split-arrows" />} isOff={isOff || isApart} why={isApart ? TEXT.orders.apart : undefined} onClick={() => onCommands(corps.map(({ id }) => ({ type: 'split', corps: id })))} />
+        {SEND.filter((id) => canUse[id]).map((id) => <Order key={id} id={id} name={TEXT.orders[id]} icon={ORDER_ICONS[id]} isPressed={action === id} isOff={isOff || (id === 'attack' && isTooSmall)} why={id === 'attack' && isTooSmall ? fewMen : undefined} onClick={() => choose(id)} />)}
+        <Order id="defend" name={TEXT.orders.defend} icon={ORDER_ICONS.defend} isOff={isOff || isDefending} why={isDefending ? TEXT.orders.defending : undefined} onClick={() => onCommands(groupOrder(corps, { type: 'defend' }))} />
+        <Order id="merge" name={TEXT.orders.merge} icon={ORDER_ICONS.merge} isPressed={action === 'merge'} isOff={isOff || (isGroup && !merging)} why={isApart ? TEXT.orders.apart : undefined} onClick={onMerge} />
+        <Order id="split" name={TEXT.orders.split} icon={<Icon name="split-arrows" />} isOff={isOff || isApart} why={isApart ? TEXT.orders.apart : undefined} onClick={() => onCommands(corps.map(({ id }) => ({ type: 'split', corps: id })))} />
         <Order
-          name={TEXT.orders.clear} icon={<Icon name="cancel" />} isOff={isOff || !hasOrder} why={hasOrder ? undefined : TEXT.orders.noOrders}
+          id="clear" name={TEXT.orders.clear} icon={<Icon name="cancel" />} isOff={isOff || !hasOrder} why={hasOrder ? undefined : TEXT.orders.noOrders}
           onClick={() => onCommands(corps.flatMap(({ id, order }) => (order ? [{ type: 'clearOrder', corps: id }] : [])))}
         />
       </div>
@@ -73,7 +73,7 @@ export function OrderBar({ game, corps, action, isLocked, onAction, onCommands, 
       {isTooSmall && !isEngaged && <p className="muted">{fewMen}</p>}
       {withEngines > 0 && <p className="muted">{TEXT.orders.engines(siege)}</p>}
       {merging && withEngines > 0 && withEngines < corps.length && <p className="muted">{TEXT.orders.mergeEngines(siege)}</p>}
-      {room !== null && <Act name={TEXT.corps.reinforce} note={room > 0 ? TEXT.corps.reinforceNote(numberWords(room)) : PROBLEM_WORDS.fullCorps} icon="team-upgrade" isOff={isOff || room === 0} onClick={onReinforce} />}
+      {room !== null && <Act shortcut="men" name={TEXT.corps.reinforce} note={room > 0 ? TEXT.corps.reinforceNote(numberWords(room)) : PROBLEM_WORDS.fullCorps} icon="team-upgrade" isOff={isOff || room === 0} onClick={onReinforce} />}
       {!isGroup && <Act name={TEXT.orders.disband} note={isAtSea ? PROBLEM_WORDS.atSea : TEXT.orders.disbandNote} icon="three-friends" isOff={isOff || isAtSea} onClick={onDisband} />}
     </section>
   );

@@ -1,0 +1,177 @@
+import { applyCommand, isHeld, orderProblem, type Command } from '../core/commands.ts';
+import { planOf, voyageOf } from '../core/march.ts';
+import { TAX_LEVELS } from '../core/packs/types.ts';
+import { isHome, payable, raiseProblem } from '../core/recruit.ts';
+import type { World } from '../core/rules.ts';
+import { holderOf, menOf, type Corps, type GameState, type Order, type TurnEvent } from '../core/state.ts';
+
+// What stops the time, sorted into pop-ups: what each one shows and what can be done about it at once. The words are in words.ts.
+
+/** In the order they are shown in. */
+export const SCENES = ['offer', 'surrender', 'lost', 'seceded', 'war', 'gone', 'held', 'riot', 'deserted', 'vassal', 'apart', 'back', 'truce'] as const;
+export type SceneId = (typeof SCENES)[number];
+/** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. */
+export interface Stop { scene: SceneId; other: number | null; events: readonly TurnEvent[] }
+
+export const needsAnswer = ({ scene }: Stop): boolean => scene === 'offer';
+
+/** Whoever has just beaten a corps: what becomes of the beaten follows their fight in the list, with nothing in between. */
+function victorOver(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): number | null {
+  const at = events.indexOf(event);
+  const before = events.slice(0, Math.max(0, at)).findLast(({ type }) => type !== 'orderCancelled' && type !== 'destroyed');
+  // Corps with engines also give up firing at a wall, which has nothing to do with a fight.
+  if (event.type === 'orderCancelled' && s.corps.some(({ id, engines }) => id === event.corps && engines > 0)) return null;
+  if (before?.type === 'clash') return before.winner === s.player ? null : before.winner;
+  return before?.type === 'occupied' || before?.type === 'captured' ? before.by : null;
+}
+
+const otherOf = ([a, b]: readonly [number, number], me: number): number => (a === me ? b : a);
+
+/** The pop-up an event belongs to, or null when it has none. */
+function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): [SceneId, number | null] | null {
+  switch (event.type) {
+    case 'warDeclared': return ['war', event.by];
+    case 'becameEnemy': return ['war', event.faction];
+    case 'assault': {
+      if (!event.won) return ['held', event.attacker];
+      const taken = events.find((other) => (other.type === 'occupied' || other.type === 'captured') && other.province === event.province);
+      return ['lost', taken && 'by' in taken ? taken.by : event.attacker];
+    }
+    case 'occupied': case 'captured': return ['lost', event.by];
+    case 'destroyed': return ['gone', victorOver(s, event, events)];
+    case 'orderCancelled': return s.corps.some(({ id }) => id === event.corps) ? ['back', victorOver(s, event, events)] : null;
+    case 'ceasefire': return ['truce', otherOf(event.sides, s.player)];
+    case 'peace': return ['surrender', event.winner];
+    case 'allianceEnded': return ['apart', otherOf(event.sides, s.player)];
+    case 'annexStopped': return ['apart', event.of];
+    case 'unrest': case 'riot': return ['riot', null];
+    case 'seceded': return ['seceded', event.faction];
+    case 'vassalRestless': case 'vassalLeft': return ['vassal', event.vassal];
+    case 'deserted': return ['deserted', null];
+    // Offers are read from the state.
+    default: return null;
+  }
+}
+
+/**
+ * The pop-ups for what stops the time. Offers come from the state and not from the events, so that they are asked again after loading.
+ * `events`: everything that happened in the turn, in its order.
+ */
+export function gatherStops(s: GameState, reasons: readonly TurnEvent[], events: readonly TurnEvent[] = reasons): Stop[] {
+  if (s.outcome) return [];
+  const stops = new Map<string, { scene: SceneId; other: number | null; events: TurnEvent[] }>();
+  for (const event of reasons) {
+    const found = sceneOf(s, event, events);
+    if (!found) continue;
+    const [scene, other] = found;
+    const stop = stops.get(found.join()) ?? { scene, other, events: [] };
+    stop.events.push(event);
+    stops.set(found.join(), stop);
+  }
+  const offers = s.ceasefireOffers.map((other): Stop => ({ scene: 'offer', other, events: [] }));
+  return [...offers, ...stops.values()].sort((a, b) => SCENES.indexOf(a.scene) - SCENES.indexOf(b.scene));
+}
+
+// ---------- What can be done ----------
+
+export type Deed =
+  /** Done at once, then the next pop-up. */
+  | { type: 'command'; commands: readonly Command[] }
+  /** These lead away from the pop-up. */
+  | { type: 'centre'; province: number } | { type: 'corps'; corps: number } | { type: 'raise'; province: number }
+  | { type: 'country'; faction: number } | { type: 'tax' } | { type: 'army' };
+export type ActId = 'accept' | 'refuse' | 'goTo' | 'goToBorder' | 'guardBorder' | 'repair' | 'retake' | 'propose' | 'raise' | 'army' | 'reorder' | 'improve' | 'seeCountry' | 'seeOwn' | 'lowerTax' | 'tax';
+export interface StopAct { id: ActId; kind?: 'main' | 'danger'; deed: Deed }
+
+/** The provinces a pop-up is about, each once. */
+export const provincesOf = ({ events }: Stop): number[] =>
+  [...new Set(events.flatMap((event) => (event.type === 'unrest' ? event.provinces : 'province' in event ? [event.province] : [])))];
+
+const ownCorps = (s: GameState): Corps[] => s.corps.filter(({ faction }) => faction === s.player);
+export const menAt = (s: GameState, province: number): number => ownCorps(s).reduce((sum, corps) => (corps.at === province ? sum + menOf(corps) : sum), 0);
+
+/** Provinces the player holds beside land another country holds. */
+export function borderWith(w: World, s: GameState, other: number | null): number[] {
+  if (other === null) return [];
+  return s.owner.flatMap((_, province) => (isHeld(s, province) && w.graph.neighbours[province]?.some((next) => holderOf(s, next) === other + 1) ? [province] : []));
+}
+
+/** Where most men can be called up, or null when nobody can be. */
+export function bestMuster(w: World, s: GameState): { province: number; men: number } | null {
+  return s.owner.reduce<{ province: number; men: number } | null>((best, _, province) => {
+    if (!isHome(s, s.player, province)) return best;
+    const men = payable(w, s, province, 'infantry');
+    if (men <= (best?.men ?? 0) || raiseProblem(w, s, s.player, province, 'infantry', men) !== null) return best;
+    return { province, men };
+  }, null);
+}
+
+/** The own corps that can take one of the provinces back: rather one without an order, then the first to arrive, then the strongest. */
+export function retakerOf(w: World, s: GameState, stop: Stop): { corps: Corps; province: number } | null {
+  const ways = provincesOf(stop).filter((province) => !isHeld(s, province)).flatMap((province) => ownCorps(s).flatMap((corps) => {
+    const order: Order = { type: 'attack', to: province };
+    const sent = { ...corps, order };
+    // A voyage costs double wages, which the player is asked about first.
+    if (orderProblem(w, s, corps, order) !== null || voyageOf(w, s, sent) !== null) return [];
+    const plan = planOf(w, s, sent);
+    return plan ? [{ corps, province, turns: plan.turns }] : [];
+  }));
+  const [best] = ways.sort((a, b) => Number(a.corps.order !== null) - Number(b.corps.order !== null) || a.turns - b.turns || menOf(b.corps) - menOf(a.corps) || a.corps.id - b.corps.id);
+  return best ?? null;
+}
+
+/** Of several provinces the one whose people are least content. */
+const worstOf = (s: GameState, provinces: readonly number[]): number | undefined => [...provinces].sort((a, b) => (s.stability[a] ?? 0) - (s.stability[b] ?? 0))[0];
+
+/** At most two, the first is the main one. What cannot be done now is left out. */
+export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
+  const { scene, other } = stop;
+  // Only whether it is refused may be looked at: the rest would tell how the computer is going to answer.
+  const isPossible = (command: Command) => applyCommand(w, s, command).problem === null;
+  const order = (id: ActId, commands: readonly Command[]): StopAct[] => {
+    const possible = commands.filter(isPossible);
+    return possible.length > 0 ? [{ id, deed: { type: 'command', commands: possible } }] : [];
+  };
+  const centre = (id: ActId, province: number | undefined): StopAct[] => (province === undefined ? [] : [{ id, deed: { type: 'centre', province } }]);
+  const lead = (id: ActId, deed: Deed): StopAct[] => [{ id, deed }];
+  const improve = () => (other === null ? [] : order('improve', [{ type: 'effort', on: other, kind: 'improve' }]));
+  const seeCountry = () => (other !== null && s.factions[other]?.alive ? lead('seeCountry', { type: 'country', faction: other }) : []);
+  const raise = () => {
+    const best = bestMuster(w, s);
+    return best ? lead('raise', { type: 'raise', province: best.province }) : [];
+  };
+
+  const actsOf: Record<SceneId, () => StopAct[]> = {
+    offer: () => (other === null ? [] : [...order('accept', [{ type: 'answerCeasefire', from: other, accept: true }]), ...order('refuse', [{ type: 'answerCeasefire', from: other, accept: false }])]),
+    war: () => {
+      const border = borderWith(w, s, other);
+      if (border.length === 0) return seeCountry();
+      const idle = ownCorps(s).filter(({ at, order: given }) => given === null && border.includes(at));
+      return [...centre('goToBorder', [...border].sort((a, b) => menAt(s, a) - menAt(s, b))[0]), ...order('guardBorder', idle.map(({ id }) => ({ type: 'order', corps: id, order: { type: 'defend' } })))];
+    },
+    held: () => {
+      const provinces = provincesOf(stop);
+      return [...centre('goTo', provinces[0]), ...order('repair', provinces.filter((province) => !s.repairing[province]).map((province) => ({ type: 'toggleRepair', province })))];
+    },
+    lost: () => {
+      const taker = retakerOf(w, s, stop);
+      return [
+        ...(taker ? order('retake', [{ type: 'order', corps: taker.corps.id, order: { type: 'attack', to: taker.province } }]) : []),
+        ...(other === null ? [] : order('propose', [{ type: 'proposeCeasefire', to: other }])),
+      ];
+    },
+    gone: () => [...raise(), ...lead('army', { type: 'army' })],
+    back: () => stop.events.flatMap((event) => (event.type === 'orderCancelled' ? lead('reorder', { type: 'corps', corps: event.corps }) : [])).slice(0, 1),
+    truce: () => [...improve(), ...seeCountry()],
+    surrender: () => [...lead('seeOwn', { type: 'country', faction: s.player }), ...raise()],
+    apart: () => [...improve(), ...seeCountry()],
+    riot: () => [...(s.factions[s.player]?.taxLevel === TAX_LEVELS[0] ? [] : order('lowerTax', [{ type: 'setTax', level: TAX_LEVELS[0] }])), ...centre('goTo', worstOf(s, provincesOf(stop)))],
+    seceded: () => [...centre('goTo', provincesOf(stop)[0]), ...seeCountry()],
+    vassal: () => [...improve(), ...seeCountry()],
+    deserted: () => [...lead('tax', { type: 'tax' }), ...lead('army', { type: 'army' })],
+  };
+  return actsOf[scene]().map((act, i) => {
+    if (act.id === 'refuse') return { ...act, kind: 'danger' };
+    return i === 0 ? { ...act, kind: 'main' } : act;
+  });
+}

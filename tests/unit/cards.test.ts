@@ -10,7 +10,7 @@ const widthOf = (text: string, size: number) => text.length * size * 0.5;
 const game = () => testGame({ links: 'home-open home-walled walled-behind', factions: { me: 'home', enemy: 'open walled behind' }, buildings: { walled: ['wall'], behind: ['wall'] }, wars: ['me-enemy'] });
 /** Provinces lie 10 units apart on a line; the test map is "mid" from 1 and "near" from 2 pixels per unit. */
 const view = (k: number, x = -50): View => ({ x, y: -100, k, w: 800, h: 600 });
-const place = (scene: Scene, bundle: Bundle, at: View) => placeCards(scene, bundle, at, widthOf, new Crossings(bundle.map));
+const place = (scene: Scene, bundle: Bundle, at: View, share = 0) => placeCards(scene, bundle, at, widthOf, new Crossings(bundle.map), share);
 const overlap = (a: CardBox, b: CardBox) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 test('two corps in one province are stacked without covering each other', () => {
@@ -174,4 +174,94 @@ test('a corps that sails on is shown between the two zones', () => {
   const [box] = place(sceneOf(g.w, g.s, []), g.w.bundle, view(1.5)).filter(({ corps }) => corps === ship.id);
   // The zones lie at 0 and 10, seen from -50 with 1.5 pixels per unit.
   expect(box!.x + box!.w / 2).toBeCloseTo(82.5);
+});
+
+/** Where the only corps with a card is shown, in units of the map. */
+const along = ({ w, s }: Pick<ReturnType<typeof testGame>, 'w' | 's'>, share: number) => {
+  const [box] = place(sceneOf(w, s, []), w.bundle, view(1.5), share).filter((one) => one.corps !== null);
+  const [x, y] = middleOf(box) as [number, number];
+  return { x: x / 1.5 - 50, y: y / 1.5 - 100 };
+};
+const row = () => testGame({ links: 'home-next next-last', factions: { me: 'home next last' } });
+const at = ({ w, p }: Pick<ReturnType<typeof testGame>, 'w' | 'p'>, id: string) => w.bundle.map.provinces[p(id)]!;
+
+test('at the start of a turn a card stands where it always did', () => {
+  const { w, s, p, corps } = game();
+  s.owner[p('open')] = 2;
+  corps('me', 'home', 5000).order = { type: 'attack', to: p('open') };
+  corps('me', 'home', 900).order = { type: 'defend' };
+  corps('me', 'home', 900);
+  const scene = sceneOf(w, s, []);
+  expect(place(scene, w.bundle, view(1.5), 0)).toEqual(placeCards(scene, w.bundle, view(1.5), widthOf, new Crossings(w.bundle.map)));
+  const [going, ...staying] = place(scene, w.bundle, view(1.5), 0).toReversed();
+  const later = place(scene, w.bundle, view(1.5), 0.5).toReversed();
+  expect(later.slice(1)).toEqual(staying);
+  expect(later[0]!.cx).toBeGreaterThan(going!.cx);
+});
+
+test('a corps that moves is at its goal when the turn is over', () => {
+  const g = row();
+  g.corps('me', 'home', 5000).order = { type: 'move', to: g.p('next') };
+  expect(along(g, 0).x).toBeCloseTo((at(g, 'home').x + at(g, 'next').x) / 2);
+  expect(along(g, 0.5).x).toBeCloseTo(at(g, 'home').x * 0.25 + at(g, 'next').x * 0.75);
+  expect(along(g, 1).x).toBeCloseTo(at(g, 'next').x);
+  expect(along(g, 1).y).toBeCloseTo(at(g, 'next').y);
+});
+
+test('a corps that attacks stops before its goal', () => {
+  const g = game();
+  g.corps('me', 'home', 5000).order = { type: 'attack', to: g.p('open') };
+  expect(along(g, 1).x).toBeCloseTo(at(g, 'home').x * 0.3 + at(g, 'open').x * 0.7);
+});
+
+test('a fast corps goes as far as this turn takes it', () => {
+  const g = row();
+  const riders = g.corps('me', 'home', 5000);
+  riders.units[0]!.class = 'horse';
+  riders.order = { type: 'move', to: g.p('last') };
+  expect(along(g, 0).x).toBeCloseTo((at(g, 'home').x + at(g, 'next').x) / 2);
+  expect(along(g, 1).x).toBeCloseTo(at(g, 'last').x);
+});
+
+test('on a longer way it goes no further than the stop of this turn', () => {
+  const g = row();
+  g.corps('me', 'home', 5000).order = { type: 'move', to: g.p('last') };
+  expect(along(g, 1).x).toBeCloseTo(at(g, 'next').x);
+});
+
+test('a corps that rests this turn does not move', () => {
+  const g = row();
+  Object.assign(g.corps('me', 'home', 5000), { order: { type: 'move', to: g.p('next') }, resting: true });
+  expect(along(g, 1)).toEqual(along(g, 0));
+});
+
+test('corps that go in opposite directions part without a jump', () => {
+  const { w, s, p, corps } = testGame({ links: 'home-next', factions: { me: 'home next' } });
+  corps('me', 'home', 5000).order = { type: 'move', to: p('next') };
+  corps('me', 'next', 900).order = { type: 'move', to: p('home') };
+  const cards = (share: number) => place(sceneOf(w, s, []), w.bundle, view(1.5), share).filter((box) => box.corps !== null);
+  const [start, soon, end] = [cards(0), cards(0.01), cards(1)];
+  expect(soon.map(({ corps: id }) => id)).toEqual(start.map(({ corps: id }) => id));
+  soon.forEach((box, i) => expect(Math.hypot(box.x - start[i]!.x, box.y - start[i]!.y)).toBeLessThan(1));
+  expect(Math.sign(end[0]!.x - start[0]!.x)).toBe(-Math.sign(end[1]!.x - start[1]!.x));
+});
+
+test('a card on its way is picked where it is drawn', () => {
+  const g = row();
+  const mine = g.corps('me', 'home', 5000);
+  mine.order = { type: 'move', to: g.p('next') };
+  const { x, y } = along(g, 0.5);
+  const boxes = place(sceneOf(g.w, g.s, []), g.w.bundle, view(1.5), 0.5);
+  expect(cardAt(boxes, (x + 50) * 1.5, (y + 100) * 1.5)?.corps).toBe(mine.id);
+});
+
+test('something travels only when a corps goes somewhere this turn', () => {
+  const g = row();
+  const mine = g.corps('me', 'home', 5000);
+  const travels = () => sceneOf(g.w, g.s, []).orders.some((order) => new Crossings(g.w.bundle.map).travels(order));
+  expect(travels()).toBe(false);
+  mine.order = { type: 'move', to: g.p('next') };
+  expect(travels()).toBe(true);
+  mine.resting = true;
+  expect(travels()).toBe(false);
 });

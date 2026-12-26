@@ -10,14 +10,15 @@ import { SymbolSet } from '../render/symbols.ts';
 import { Icon } from './art.tsx';
 import { exposeForTests, packSource } from './bridge.ts';
 import type { IconName } from './icons.ts';
-import { isFreeSpace, isTaken } from './keys.ts';
+import { isFreeSpace, isTaken, tapSpace, useButtonKey } from './keys.ts';
 import { COVERED } from './layout.ts';
+import type { ShortcutId } from './shortcuts.ts';
+import type { RunningClock } from './runningClock.ts';
 import { TEXT } from './words.ts';
 
 const DRAG_START = 6; // CSS pixels before a press becomes a drag
 const PICK_REACH = 14; // CSS pixels around a centre that still pick the province
 const KEY_PAN = 80;
-const KEY_ZOOM = 1.25;
 const BUTTON_ZOOM = 1.5;
 /** The most room the small map takes, in CSS pixels. */
 const MINI = { w: 181, h: 232 };
@@ -35,6 +36,8 @@ interface Drag { startX: number; startY: number; x: number; y: number; moving: b
 export interface MapHandle { centreOn: (province: number) => void }
 interface Props {
   game: Game;
+  /** Cards of corps on their way move with it. */
+  clock: RunningClock | null;
   marks: Marks;
   /** The corps whose cards are pointed out. */
   corps: readonly number[];
@@ -45,11 +48,9 @@ interface Props {
   /** The own corps in a box the player drew. */
   onBox: (corps: number[]) => void;
   onEscape: () => void;
-  /** Space was pressed without moving the map with it. */
-  onSpace: () => void;
 }
 
-export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, onEscape, onSpace }: Props) {
+export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, onBox, onEscape }: Props) {
   const { bundle } = game;
   const { selected } = marks;
   const [failure, setFailure] = useState('');
@@ -222,13 +223,16 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
     paintRef.current = () => {
       const shown = shownRef.current;
       layer.draw(viewRef.current, shown.marks, devicePixelRatio);
-      overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio);
+      overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio, clock?.share);
       mini.draw(devicePixelRatio, { owner: game.state.owner, colors: game.state.factions.map(({ color }) => color) });
       const [left, top, width, height] = mini.frameOf(viewRef.current).map((share) => `${share * 100}%`);
       if (frameBoxRef.current) Object.assign(frameBoxRef.current.style, { left, top, width, height });
       cardsRef.current = overlay.cards;
     };
     const stopGame = game.subscribe(requestPaint);
+    const stopClock = clock?.onFrame(() => {
+      if (overlay.isMoving) requestPaint();
+    });
 
     const measure = () => {
       const { clientWidth: w, clientHeight: h } = stage;
@@ -269,13 +273,14 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       density?.removeEventListener('change', onDensityChange);
       observer.disconnect();
       stopGame();
+      stopClock?.();
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;
       paintRef.current = () => {};
       layer.dispose();
       exposeForTests(undefined);
     };
-  }, [bundle, game, limits, moveTo, requestPaint, wholeMap]);
+  }, [bundle, clock, game, limits, moveTo, requestPaint, wholeMap]);
 
   useEffect(() => {
     const pan = (dx: number, dy: number) => moveTo(panBy(viewRef.current, dx, dy, limits));
@@ -284,9 +289,6 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       ArrowRight: () => pan(-KEY_PAN, 0),
       ArrowUp: () => pan(0, KEY_PAN),
       ArrowDown: () => pan(0, -KEY_PAN),
-      '+': () => zoomCentre(KEY_ZOOM),
-      '=': () => zoomCentre(KEY_ZOOM),
-      '-': () => zoomCentre(1 / KEY_ZOOM),
       Escape: () => (dragRef.current ? dropDrag() : onEscape()),
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -295,7 +297,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       spaceRef.current = null;
       event.preventDefault();
       // Held while the map was dragged, it only moved the map.
-      if (!held.hasMoved && !dragRef.current) onSpace();
+      if (!held.hasMoved && !dragRef.current) tapSpace();
     };
     const onBlur = () => {
       spaceRef.current = null;
@@ -321,7 +323,7 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onBlur);
     };
-  }, [dropDrag, limits, moveTo, onEscape, onSpace, zoomCentre]);
+  }, [dropDrag, limits, moveTo, onEscape]);
 
   return (
     <>
@@ -337,10 +339,10 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
       </div>
       <aside className="mini" aria-label={TEXT.map.small}>
         <nav>
-          <Tool icon="minus" name={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)} />
-          <Tool icon="plus" name={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)} />
+          <Tool shortcut="zoomOut" icon="minus" name={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)} />
+          <Tool shortcut="zoomIn" icon="plus" name={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)} />
           <Tool icon="magnifying-glass" name={TEXT.map.province} isOff={!bundle.map.provinces[selected ?? -1]} onClick={onShowProvince} />
-          <Tool icon="position-marker" name={TEXT.map.home} onClick={() => moveTo(fit(viewRef.current, bundle.map.home, limits))} />
+          <Tool shortcut="home" icon="position-marker" name={TEXT.map.home} onClick={() => moveTo(fit(viewRef.current, bundle.map.home, limits))} />
           <Tool icon="world" name={TEXT.map.whole} onClick={() => moveTo(fit(viewRef.current, wholeMap, limits))} />
         </nav>
         <div className="small-map" style={miniSize} onPointerDown={onMiniPointer} onPointerMove={onMiniPointer}>
@@ -353,7 +355,8 @@ export function MapStage({ game, marks, corps, isPicking, ref, onPick, onBox, on
   );
 }
 
-interface ToolProps { icon: IconName; name: string; isOff?: boolean; onClick: () => void }
-const Tool = ({ icon, name, isOff = false, onClick }: ToolProps) => (
-  <button type="button" className="plain" aria-label={name} data-tip={name} disabled={isOff} onClick={onClick}><Icon name={icon} /></button>
-);
+interface ToolProps { shortcut?: ShortcutId; icon: IconName; name: string; isOff?: boolean; onClick: () => void }
+function Tool({ shortcut, icon, name, isOff = false, onClick }: ToolProps) {
+  const key = useButtonKey(shortcut, isOff, onClick);
+  return <button type="button" {...key} className="plain" aria-label={name} data-tip={name} disabled={isOff} onClick={onClick}><Icon name={icon} /></button>;
+}

@@ -1,14 +1,17 @@
-import { dateOf } from '../../core/calendar.ts';
 import { booksOf, type Books } from '../../core/economy.ts';
 import type { Game } from '../../core/game.ts';
 import { mostCorps } from '../../core/recruit.ts';
 import { menOf } from '../../core/state.ts';
 import { Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
-import { dateWords, moneyWords, numberWords, placeName, TEXT } from '../words.ts';
+import { useButtonKey } from '../keys.ts';
+import type { RunningClock } from '../runningClock.ts';
+import { moneyWords, numberWords, placeName, TEXT } from '../words.ts';
 import { FlagOf } from './parts.tsx';
+import { Today } from './TimeBar.tsx';
 
-interface Props { game: Game; isEnding: boolean; onEndTurn: () => void; onFaction: (faction: number) => void; onMenu: () => void }
+interface Props { game: Game; clock: RunningClock | null; isEnding: boolean; onEndTurn: () => void; /** Opens the page of the own country, or closes it. */
+  onCountry: () => void; onMenu: () => void }
 
 const Stat = ({ icon, name, value }: { icon: IconName; name: string; value: string }) => (
   <span className="stat" tabIndex={0} role="img" aria-label={`${name}: ${value}`} data-tip={name}><Icon name={icon} />{value}</span>
@@ -29,16 +32,19 @@ function Treasury({ books }: { books: Books }) {
   );
 }
 
-export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) {
+export function TopBar({ game, clock, isEnding, onEndTurn, onCountry, onMenu }: Props) {
   const { world, state, bundle } = game;
   const { calendar } = bundle.campaign;
   const player = state.factions[state.player];
+  const isOver = isEnding || state.outcome !== null;
+  const endKey = useButtonKey('endTurn', isOver, onEndTurn);
+  const countryKey = useButtonKey('country', false, onCountry);
   const own = state.corps.filter(({ faction }) => faction === state.player);
   const [provinces, people] = state.owner.reduce(([count, sum], owner, i) => (owner === state.player + 1 ? [count + 1, sum + (state.people[i] ?? 0)] : [count, sum]), [0, 0] as [number, number]);
   return (
     <>
       <header className="top-left">
-        <button type="button" className="home" aria-label={player?.name} onClick={() => onFaction(state.player)}>
+        <button type="button" {...countryKey} className="home" aria-label={player?.name} onClick={onCountry}>
           <FlagOf game={game} faction={state.player} />
           <span><strong>{player?.name}</strong><small>{placeName(bundle, player?.capital ?? -1)}</small></span>
         </button>
@@ -52,8 +58,8 @@ export function TopBar({ game, isEnding, onEndTurn, onFaction, onMenu }: Props) 
       </header>
       <div className="top-right">
         <button type="button" className="plain" aria-label={TEXT.game.menu} onClick={onMenu}><Icon name="hamburger-menu" /></button>
-        <strong className="turn">{calendar && <span>{dateWords(dateOf(calendar, state.turn))}</span>}<span>{TEXT.game.turn(state.turn)}</span></strong>
-        <button type="button" className="end" title={TEXT.game.endTurnKey} aria-keyshortcuts="Space" disabled={isEnding || state.outcome !== null} data-ending={isEnding} onClick={onEndTurn}>
+        <strong className="turn">{calendar && <Today calendar={calendar} turn={state.turn} clock={clock} />}<span>{TEXT.game.turn(state.turn)}</span></strong>
+        <button type="button" {...endKey} className="end" title={TEXT.keyTip(endKey['data-key'] ?? '')} disabled={isOver} data-ending={isEnding} onClick={onEndTurn}>
           <span className="dial"><Icon name="hourglass" /></span>
           <span className="label">{isEnding ? TEXT.game.ending : TEXT.game.endTurn}</span>
         </button>

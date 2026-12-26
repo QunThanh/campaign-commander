@@ -6,6 +6,7 @@ import { holderOf } from '../../core/state.ts';
 import { Banner, Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
 import { hasLife, Life } from '../Life.tsx';
+import type { RunningClock } from '../runningClock.ts';
 import type { Selection } from '../selection.ts';
 import { changeWords, numberWords, placeName, standingWords, TAX_NAMES, TEXT } from '../words.ts';
 import { CulturePage } from './CulturePage.tsx';
@@ -15,6 +16,7 @@ import { WorksPage } from './WorksPage.tsx';
 
 interface Props {
   game: Game;
+  clock: RunningClock | null;
   page: Selection['country'];
   building: string | null;
   cancelling: number | null;
@@ -31,7 +33,7 @@ interface Props {
 const { country: LABEL } = TEXT;
 
 /** The country of the player: how it stands, and the way to its taxes and buildings. */
-export function CountryPage({ game, page, building, cancelling, isLocked, onRun, onPage, onShow, onBuilding, onCancelling, onClose }: Props) {
+export function CountryPage({ game, clock, page, building, cancelling, isLocked, onRun, onPage, onShow, onBuilding, onCancelling, onClose }: Props) {
   const { world, state, bundle } = game;
   const { player } = state;
   const country = state.factions[player];
@@ -39,7 +41,7 @@ export function CountryPage({ game, page, building, cancelling, isLocked, onRun,
 
   const onBack = () => onPage(null);
   if (page === 'tax') return <TaxPage game={game} isLocked={isLocked} onRun={onRun} onBack={onBack} onClose={onClose} />;
-  if (page === 'build') return <WorksPage game={game} building={building} cancelling={cancelling} isLocked={isLocked} onRun={onRun} onBuilding={onBuilding} onCancelling={onCancelling} onBack={onBack} onClose={onClose} />;
+  if (page === 'build') return <WorksPage game={game} clock={clock} building={building} cancelling={cancelling} isLocked={isLocked} onRun={onRun} onBuilding={onBuilding} onCancelling={onCancelling} onBack={onBack} onClose={onClose} />;
 
   if (page === 'culture') return <CulturePage game={game} isLocked={isLocked} onRun={onRun} onShow={onShow} onBack={onBack} onClose={onClose} />;
 

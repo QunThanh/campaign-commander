@@ -73,19 +73,22 @@ const menText = ({ men }: CardItem): string => men?.toLocaleString('vi-VN') ?? '
 const nameHeight = (size: number): number => Math.max(11.5, size * 0.36);
 const textHeight = (size: number): number => Math.max(8, size * 0.3);
 
+interface OnTheWay { road: string; middle: Point; /** How far it has come since the turn began, in units of the map. */ gone: Point }
 /** Where corps that are told to go somewhere are shown, by corps. Those on the way between the same two provinces share a `road`. */
-function placesOnTheWay(scene: Scene, crossings: Crossings): Map<number, { road: string; middle: Point }> {
+function placesOnTheWay(scene: Scene, crossings: Crossings, share: number): Map<number, OnTheWay> {
   return new Map(scene.orders.flatMap((order) => {
     const middle = order.type === 'bombard' ? null : crossings.middleOf(order);
-    return middle ? [[order.corps, { road: order.path.slice(0, 2).sort((a, b) => a - b).join('/'), middle }] as const] : [];
+    if (!middle) return [];
+    const [x, y] = crossings.placeOn(order, share) ?? middle;
+    return [[order.corps, { road: order.path.slice(0, 2).sort((a, b) => a - b).join('/'), middle, gone: [x - middle[0], y - middle[1]] }] as const];
   }));
 }
 
 /**
  * Finds a place for every card in the window: above the symbol of its province and stacked upwards,
- * or around the middle of its arrow while it has an order to go somewhere.
+ * or around the middle of its arrow while it has an order to go somewhere. From there it goes on as `share` of the turn goes by.
  */
-export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: WidthOf, crossings: Crossings): CardBox[] {
+export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: WidthOf, crossings: Crossings, share = 0): CardBox[] {
   const lod = lodOf(view.k, bundle.map.zoom);
   if (lod === 'far') return [];
   const boxes: CardBox[] = [];
@@ -99,14 +102,17 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
     const { left, right, frameH, tabH, keel } = cardLayout(scale);
     return { scale, left, right, frameH, keel, h: frameH + tabH + keel };
   };
+  const places = placesOnTheWay(scene, crossings, share);
   /** Puts a card with the middle of its frame at `cx`, and returns where the next one above it ends. */
   const put = ({ scale, left, right, frameH, keel, h }: ReturnType<typeof measure>, cx: number, bottom: number): number => {
-    const box = { ...scale, corps: scale.item.corps, province: scale.item.province, x: cx - left, y: bottom - h, w: left + right, h, cx, cy: bottom - keel - frameH / 2 };
+    const { corps, province } = scale.item;
+    // Stacked where they start, so that nobody changes places on the way.
+    const [dx, dy] = (places.get(corps ?? -1)?.gone ?? [0, 0]).map((units) => units * view.k) as Point;
+    const box = { ...scale, corps, province, x: cx - left + dx, y: bottom - h + dy, w: left + right, h, cx: cx + dx, cy: bottom - keel - frameH / 2 + dy };
     if (box.x <= view.w && box.x + box.w >= 0 && box.y <= view.h && box.y + h >= 0) boxes.push(box);
     return bottom - h - GAP;
   };
 
-  const places = placesOnTheWay(scene, crossings);
   const roads = new Map<string, { middle: Point; items: CardItem[] }>();
   for (const [index, items] of scene.cards) {
     const staying = items.filter((item) => {

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { applyCommand, type Command } from '../../src/core/commands.ts';
 import { menOf } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
-import { groupOrder, groupTargets, mergeCommands, sendAll } from '../../src/ui/group.ts';
+import { groupOrder, groupTargets, mergeCommands, nextIdle, sendAll } from '../../src/ui/group.ts';
 import { testGame, type TestGame } from '../helpers/world.ts';
 
 const board = () => testGame({ links: 'a-b b-x x-y c-z', factions: { me: 'a b c', enemy: 'x y z' }, people: { a: 0 }, wars: ['me-enemy'] });
@@ -48,4 +48,18 @@ test('corps apart, alone or in a fight cannot merge', () => {
   const { corps } = board();
   const [one, two, away] = [corps('me', 'a', 1000), corps('me', 'a', 1000), corps('me', 'b', 1000)];
   expect([mergeCommands([one]), mergeCommands([one, away]), mergeCommands([one, { ...two, engaged: true }])]).toEqual([null, null, null]);
+});
+
+test('corps without an order are gone through by their number, round and round', () => {
+  const { s, corps } = board();
+  const [one, two, three] = [corps('me', 'a', 1000, { number: 3 }), corps('me', 'b', 1000, { number: 1 }), corps('me', 'c', 1000, { number: 2, order: { type: 'defend' } })];
+  corps('enemy', 'x', 1000);
+  corps('me', 'b', 1000, { number: 4, order: { type: 'attack', to: 2 }, engaged: true });
+  expect(nextIdle(s, [])).toBe(two.id);
+  expect(nextIdle(s, [two.id])).toBe(one.id);
+  expect(nextIdle(s, [one.id])).toBe(two.id);
+  // From one that is busy it goes on to the next idle one.
+  expect(nextIdle(s, [three.id])).toBe(one.id);
+  for (const own of [one, two]) own.order = { type: 'defend' };
+  expect(nextIdle(s, [one.id])).toBeNull();
 });

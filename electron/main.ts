@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { gameMenu } from './menu.ts';
 import { fsSource } from './packFiles.ts';
 import { saveStore } from './saves.ts';
 
@@ -57,6 +58,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  Menu.setApplicationMenu(gameMenu(!app.isPackaged && process.env.ELECTRON_RENDERER_URL !== undefined));
   servePacks();
   serveSaves();
   createWindow();

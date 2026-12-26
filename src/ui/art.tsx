@@ -5,6 +5,7 @@ import { mix } from '../render/colors.ts';
 import { readSymbol, tint } from '../render/symbols.ts';
 import { packSource } from './bridge.ts';
 import { ICONS, type IconName } from './icons.ts';
+import type { SceneId } from './stops.ts';
 
 // The interface has no decoration of its own era or country: colours, land, flags and soldiers all come from the campaign.
 
@@ -63,6 +64,21 @@ export function PackSymbol({ kind, id, cloth, field, className = '', fallback = 
   const source = useMemo(() => (svg ? `data:image/svg+xml,${encodeURIComponent(tint(svg, cloth, field))}` : ''), [cloth, field, svg]);
   if (svg === null) return fallback;
   return <img className={className} alt="" draggable={false} src={source || undefined} />;
+}
+
+/** Goes last into a picture that must not move. Rules about motion inside of a picture do not hear what the player has asked for. */
+const STILL = '<style>*{animation:none!important}</style></svg>';
+
+/** The picture of an event in the colours of both countries, or nothing when the pack has none. */
+export function EventPicture({ scene, ours, theirs }: { scene: SceneId; ours: string; theirs: string }) {
+  const svg = usePicture(`events/${scene}`, ({ symbolsDirs, campaign }) => readSymbol(packSource, symbolsDirs, campaign.era, 'events', scene));
+  const source = useMemo(() => {
+    if (!svg) return '';
+    const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const picture = tint(svg, ours, theirs);
+    return `data:image/svg+xml,${encodeURIComponent(isStill ? picture.replace(/<\/svg>\s*$/, STILL) : picture)}`;
+  }, [ours, svg, theirs]);
+  return source ? <img alt="" draggable={false} src={source} /> : null;
 }
 
 /** The engines that the era of the campaign breaks walls with. */

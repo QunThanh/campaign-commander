@@ -5,6 +5,7 @@ import type { World } from '../core/rules.ts';
 import { toSave } from '../core/save.ts';
 import { holderOf, isSea, type GameState } from '../core/state.ts';
 import { attackable } from '../core/march.ts';
+import { stopReasons } from './clock.ts';
 import type { SendAction } from '../core/targets.ts';
 import { BundleContext } from './art.tsx';
 import { createAutosave } from './autosave.ts';
@@ -12,7 +13,8 @@ import { saves } from './bridge.ts';
 import type { Marks } from '../render/mapLayer.ts';
 import { toggleProvince, viewDraft, type Draft } from './demand.ts';
 import { Ending } from './ending/Ending.tsx';
-import { groupOrder, groupTargets, sendAll } from './group.ts';
+import { groupOrder, groupTargets, nextIdle, sendAll } from './group.ts';
+import { ShortcutGate, useHintKey, useShortcut } from './keys.ts';
 import { LAYOUT } from './layout.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
@@ -24,7 +26,6 @@ import { FactionPanel } from './panel/FactionPanel.tsx';
 import { GroupPanel } from './panel/GroupPanel.tsx';
 import { LogPanel } from './panel/LogPanel.tsx';
 import { MenuPanel } from './panel/MenuPanel.tsx';
-import { Offers } from './panel/Offers.tsx';
 import { OrderBar, OrderHint } from './panel/OrderBar.tsx';
 import { Act, Ask } from './panel/parts.tsx';
 import { PeaceTable } from './panel/PeaceTable.tsx';
@@ -34,16 +35,23 @@ import { RealmQuestion } from './panel/RealmQuestion.tsx';
 import { ReinforcePage } from './panel/ReinforcePage.tsx';
 import { SailQuestion } from './panel/SailQuestion.tsx';
 import { SeaPanel } from './panel/SeaPanel.tsx';
+import { StopPopup, WaitingStop } from './panel/StopPopup.tsx';
+import { TimeBar } from './panel/TimeBar.tsx';
 import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
+import { RunningClock } from './runningClock.ts';
 import { NOTHING_SELECTED, select, shownList, type Selection } from './selection.ts';
 import { useSettled } from './settled.ts';
+import { gatherStops, type Deed } from './stops.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
-import { OUTCOME_WORDS, refusalWords, sailQuestion, TEXT } from './words.ts';
+import { useStops } from './useStops.ts';
+import { eventWords, OUTCOME_WORDS, refusalWords, sailQuestion, TEXT } from './words.ts';
 
 /** Small games are worked out in a few milliseconds; without this pause a double click would end two turns. */
 const SHORTEST_TURN = 500;
+/** ms until the interface says that a turn is worked out which ended by itself. Before that nothing blinks, and a field keeps the focus. */
+const SLOW_TURN = 150;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 interface Props { world: World; start: GameState; onExit: (world: World) => void }
@@ -65,7 +73,9 @@ export function GameScreen({ world, start, onExit }: Props) {
   /** How much of the ending is shown once the game is over. A game that was over when it was opened has been told already. */
   const [ending, setEnding] = useState<'all' | 'page' | null>(start.outcome ? 'page' : 'all');
   // State updates arrive too late to stop the second click of a double click.
-  const endingRef = useRef(false);
+  const endingRef = useRef<Promise<void> | null>(null);
+  /** When the time last ended a turn by itself. */
+  const turnedAtRef = useRef(-Infinity);
   const mapRef = useRef<MapHandle>(null);
   useSyncExternalStore(useCallback((listener) => game.subscribe(listener), [game]), () => game.revision);
 
@@ -84,6 +94,8 @@ export function GameScreen({ world, start, onExit }: Props) {
   }, [autosave, game, world]);
 
   const { state, revision } = game;
+  const stops = useStops(game);
+  const { show: showStops, add: addStops } = stops;
   const { action, confirmWar, confirmSail, draft, faction, realm } = selection;
   const corps = state.corps.filter(({ id }) => selection.corps.includes(id));
   const isOwn = corps.length > 0 && corps.every((one) => one.faction === state.player);
@@ -104,12 +116,18 @@ export function GameScreen({ world, start, onExit }: Props) {
 
   /** Carries out what it can, and says why the rest was refused. Returns whether anything was done. */
   const run = useCallback((commands: readonly Command[]): boolean => {
+    const known = game.events.length;
     const { done, refused } = sendAll((command) => game.dispatch(command), commands);
     setProblem(refusalWords(refused, commands.length));
     if (done === 0) return false;
     save();
+    if (!commands.some(({ type }) => type === 'proposeCeasefire')) return true;
+    // They answer at once. Whoever accepts an offer of theirs knows already that there is peace.
+    const answers = game.events.slice(known);
+    addStops(gatherStops(game.state, answers.filter(({ type }) => type === 'ceasefire')));
+    setProblem(answers.flatMap((event) => (event.type === 'ceasefireOffered' ? (eventWords(game, event) ?? []) : [])).join(' '));
     return true;
-  }, [game, save]);
+  }, [addStops, game, save]);
   const onCommands = useCallback((commands: readonly Command[]) => {
     if (run(commands)) send({ type: 'done' });
   }, [run]);
@@ -185,32 +203,107 @@ export function GameScreen({ world, start, onExit }: Props) {
     send({ type: 'escape' });
   }, [isMenuOpen]);
 
-  const onEndTurn = useCallback(async () => {
-    if (endingRef.current) return;
-    endingRef.current = true;
-    setIsEnding(true);
+  /** Ends the turn, which takes at least `shortest` ms. Whoever asks for it while a turn is being worked out waits for that one. */
+  const finishTurn = useCallback((shortest: number): Promise<void> => {
+    if (endingRef.current) return endingRef.current;
+    const showEnding = setTimeout(() => setIsEnding(true), shortest > 0 ? 0 : SLOW_TURN);
     setHasFailed(false);
+    const before = game.events;
     const turn = game.endTurn().then((outcome) => {
-      if (outcome === 'done') save();
+      if (outcome !== 'done') return outcome;
+      save();
+      setProblem('');
+      showStops(gatherStops(game.state, stopReasons(game.state, game.events, before), game.events));
       return outcome;
     });
-    const [result] = await Promise.all([turn, pause(SHORTEST_TURN)]);
-    endingRef.current = false;
-    setIsEnding(false);
-    setHasFailed(result === 'failed');
-  }, [game, save]);
+    endingRef.current = Promise.all([turn, pause(shortest)]).then(([result]) => {
+      clearTimeout(showEnding);
+      endingRef.current = null;
+      setIsEnding(false);
+      setHasFailed(result === 'failed');
+    });
+    return endingRef.current;
+  }, [game, save, showStops]);
+  const { calendar } = world.bundle.campaign;
+  const clock = useMemo(() => (calendar ? new RunningClock(calendar.daysPerTurn, async () => {
+    await finishTurn(0);
+    turnedAtRef.current = performance.now();
+  }) : null), [calendar, finishTurn]);
+  const onEndTurn = useCallback(() => {
+    // Meant for the turn that has just ended by itself.
+    if (performance.now() - turnedAtRef.current < SHORTEST_TURN) return;
+    void finishTurn(SHORTEST_TURN);
+  }, [finishTurn]);
 
-  /** A question comes first: Space must not end the turn behind it. */
-  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null || selection.realm !== null;
-  const onSpace = useCallback(() => {
-    if (!isLocked && !isAsking) void onEndTurn();
-  }, [isAsking, isLocked, onEndTurn]);
+  /** A question comes first: no key may act behind it. */
+  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null || selection.realm !== null || stops.isShown;
+  const isOver = state.outcome !== null;
+  // What waits for an answer comes before the time.
+  const onToggle = () => (stops.current ? stops.reopen() : clock?.toggle());
+  // With a calendar the bar of the time has this key.
+  useShortcut('pause', clock || isLocked || isAsking ? null : stops.current ? stops.reopen : onEndTurn);
+  useEffect(() => clock?.hold(isAsking || isEnding), [clock, isAsking, isEnding]);
+  // It only runs on when the player says so.
+  useEffect(() => {
+    if (stops.isShown || isOver) clock?.stop();
+  }, [clock, isOver, stops.isShown]);
+  useEffect(() => {
+    if (!clock) return;
+    let { turn } = game.state;
+    const leave = game.subscribe(() => {
+      if (game.state.turn === turn) return;
+      turn = game.state.turn;
+      clock.startTurn();
+    });
+    const onHidden = () => {
+      if (document.hidden) clock.stop();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      leave();
+      document.removeEventListener('visibilitychange', onHidden);
+      clock.dispose();
+    };
+  }, [clock, game]);
+  useShortcut('nextIdle', isAsking ? null : () => {
+    const next = nextIdle(game.state, selection.corps);
+    if (next !== null) onCorps(next);
+  });
+
+  /** Read and closed: what was refused on it is over as well. */
+  const onNextStop = () => {
+    setProblem('');
+    stops.next();
+  };
+  /** An action of a pop-up: carried out at once, or a way to where it can be done, while the other pop-ups wait. */
+  const onDeed = (deed: Deed) => {
+    if (deed.type === 'command') {
+      if (run(deed.commands)) stops.next();
+      return;
+    }
+    stops.leave();
+    setProblem('');
+    if (deed.type === 'centre') return onShow(deed.province);
+    if (deed.type === 'corps') return onCorps(deed.corps);
+    if (deed.type === 'country') return onFaction(deed.faction);
+    if (deed.type === 'raise') {
+      onShow(deed.province);
+      return send({ type: 'page', page: 'raise' });
+    }
+    if (deed.type === 'army') {
+      if (shownList(selection) !== 'army') send({ type: 'list', list: 'army' });
+      return;
+    }
+    onFaction(state.player);
+    send({ type: 'country', page: 'tax' });
+  };
 
   const onLeave = useCallback(async () => {
+    clock?.stop();
     setIsMenuOpen(false);
     if (await autosave.flush()) return onExit(world);
     setIsLeaving(true);
-  }, [autosave, onExit, world]);
+  }, [autosave, clock, onExit, world]);
 
   const onMap = useCallback(() => setEnding(null), []);
   // Whoever cannot be saved is asked about in the game itself.
@@ -225,6 +318,7 @@ export function GameScreen({ world, start, onExit }: Props) {
   useEffect(save, [save]);
 
   const isSettled = useSettled();
+  const hasKeys = useHintKey();
   const list = shownList(selection);
   const onClose = () => {
     setProblem('');
@@ -250,7 +344,7 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (faction === state.player) {
       return (
         <CountryPage
-          game={game} page={selection.country} building={selection.building} cancelling={selection.cancelling} isLocked={isLocked} onRun={(command) => run([command])} onShow={(province) => mapRef.current?.centreOn(province)}
+          game={game} clock={clock} page={selection.country} building={selection.building} cancelling={selection.cancelling} isLocked={isLocked} onRun={(command) => run([command])} onShow={(province) => mapRef.current?.centreOn(province)}
           onPage={(page) => { setProblem(''); send({ type: 'country', page }); }} onBuilding={(building) => { setProblem(''); send({ type: 'building', building }); }} onCancelling={onCancelling} onClose={onCloseCountry}
         />
       );
@@ -272,23 +366,25 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (isSea(state, selection.province)) return <SeaPanel game={game} zone={selection.province} onCorps={onCorps} onClose={onClose} />;
     return (
       <ProvincePanel
-        game={game} province={selection.province} page={selection.page} isCancelling={selection.cancelling === selection.province} isLocked={isLocked} onCommand={onCommand} onCancelling={onCancelling} onCorps={onCorps} onFaction={onFaction}
+        game={game} clock={clock} province={selection.province} page={selection.page} isCancelling={selection.cancelling === selection.province} isLocked={isLocked} onCommand={onCommand} onCancelling={onCancelling} onCorps={onCorps} onFaction={onFaction}
         onPage={(page) => send({ type: 'page', page })} onClose={onClose}
       />
     );
   };
 
   return (
-    <BundleContext value={world.bundle}>
-      <main className="game-screen" style={LAYOUT} inert={!isSettled}>
-        <MapStage ref={mapRef} game={game} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} onSpace={onSpace} />
+    <BundleContext value={world.bundle}><ShortcutGate value={!isAsking}>
+      <main className={hasKeys ? 'game-screen show-keys' : 'game-screen'} style={LAYOUT} inert={!isSettled}>
+        <MapStage ref={mapRef} game={game} clock={clock} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} />
         <div className="hud">
           {renderList()}
           {renderDetails()}
           <Rail game={game} open={list} onList={(next) => { setProblem(''); send({ type: 'list', list: next }); }} />
-          <TopBar game={game} isEnding={isEnding} onEndTurn={onEndTurn} onFaction={onFaction} onMenu={() => setIsMenuOpen(!isMenuOpen)} />
+          <TopBar game={game} clock={clock} isEnding={isEnding} onEndTurn={onEndTurn} onCountry={() => (faction === state.player ? send({ type: 'closeFaction' }) : onFaction(state.player))} onMenu={() => setIsMenuOpen(!isMenuOpen)} />
+          {clock && <TimeBar clock={clock} isLocked={isOver} onToggle={onToggle} />}
+          <WaitingStop game={game} stops={stops} />
           <div className="notices">
-            {isMenuOpen && <MenuPanel onExit={onLeave} onClose={() => setIsMenuOpen(false)} />}
+            {isMenuOpen && <MenuPanel hasTime={clock !== null} onExit={onLeave} onClose={() => setIsMenuOpen(false)} />}
             {isLeaving && (
               <Ask icon="cancel" name={TEXT.game.leaving} title={TEXT.game.leaving} text={TEXT.game.leavingQuestion}>
                 <Act name={TEXT.game.stay} onClick={() => setIsLeaving(false)} />
@@ -309,11 +405,11 @@ export function GameScreen({ world, start, onExit }: Props) {
             {confirmSail && sailing && <SailQuestion question={sailing} onYes={() => sendCorps(confirmSail.action, confirmSail.to, true)} onNo={onEscape} />}
             {selection.isDisbanding && isOwn && corps[0] && <DisbandQuestion game={game} corps={corps[0]} onYes={() => onCommand({ type: 'disband', corps: corps[0]?.id ?? -1 })} onNo={onEscape} />}
             {!confirmWar && !sailing && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}
-            <Offers game={game} isLocked={isLocked} onCommand={onCommand} />
           </div>
         </div>
+        {!isLeaving && !isMenuOpen && <StopPopup game={game} stops={{ ...stops, next: onNextStop }} problem={problem} canRun={clock !== null} onDeed={onDeed} onRun={() => clock?.toggle()} />}
         {state.outcome && ending && <Ending game={game} isSeen={ending === 'page'} onMap={onMap} onExit={onEndExit} />}
       </main>
-    </BundleContext>
+    </ShortcutGate></BundleContext>
   );
 }

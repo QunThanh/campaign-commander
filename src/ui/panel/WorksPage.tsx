@@ -3,12 +3,16 @@ import type { Game } from '../../core/game.ts';
 import { buildEverywhere, buildPrice, buildProblem, hasCoast, lacking } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Icon, PackSymbol } from '../art.tsx';
+import type { RunningClock } from '../runningClock.ts';
 import { buildAllWords, buildRefusal, gainWords, leftWords, lengthWords, numberWords, priceWords, placeName, TEXT, workWords } from '../words.ts';
 import { Act, Head, Panel } from './parts.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
+import { useDay } from './TimeBar.tsx';
 
 interface Props {
   game: Game;
+  /** What is being built has fewer days left as they go by. */
+  clock: RunningClock | null;
   /** The building whose provinces are shown; null for the list of buildings. */
   building: string | null;
   /** The province where it is asked if the building should be given up. */
@@ -57,7 +61,8 @@ export function WorksPage(props: Props) {
 }
 
 /** The provinces without one building. A click builds it there, another one gives it up. */
-function SitesPage({ game, building, cancelling, isLocked, onRun, onBuilding, onCancelling, onClose }: Props & { building: string }) {
+function SitesPage({ game, clock, building, cancelling, isLocked, onRun, onBuilding, onCancelling, onClose }: Props & { building: string }) {
+  const day = useDay(clock);
   const { world, state, bundle } = game;
   const found = bundle.units.buildings.find(({ id }) => id === building);
   const plan = bundle.balance.construction[building];
@@ -92,9 +97,9 @@ function SitesPage({ game, building, cancelling, isLocked, onRun, onBuilding, on
           const work = state.works[province];
           const isBuilding = work?.building === building;
           const problem = isBuilding ? null : buildProblem(world, state, state.player, province, building);
-          const why = problem && (problem === 'busyBuilding' && work ? workWords(bundle, work) : buildRefusal(world, state, building, problem));
+          const why = problem && (problem === 'busyBuilding' && work ? workWords(bundle, work, day) : buildRefusal(world, state, building, problem));
           const name = placeName(bundle, province);
-          const notes = [TEXT.works.people(numberWords(state.people[province] ?? 0)), ...(isBuilding ? [TEXT.works.building(leftWords(bundle.campaign.calendar, work.left))] : [gainWords(world, state, province, building)].filter(Boolean))];
+          const notes = [TEXT.works.people(numberWords(state.people[province] ?? 0)), ...(isBuilding ? [TEXT.works.building(leftWords(bundle.campaign.calendar, work.left, day))] : [gainWords(world, state, province, building)].filter(Boolean))];
           return (
             <li key={province}>
               <button type="button" aria-label={name} aria-pressed={isBuilding} aria-description={[...notes, ...(why ? [why] : [])].join('. ')} disabled={isLocked || problem !== null} onClick={() => onSite(province)}>

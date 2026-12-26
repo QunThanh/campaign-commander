@@ -37,3 +37,10 @@ export function sendAll(dispatch: (command: Command) => Refusal | null, commands
   const refused = commands.flatMap((command) => dispatch(command) ?? []);
   return { done: commands.length - refused.length, refused };
 }
+
+/** The own corps without an order that comes after the selected one, by number and round again, or null when all have one. */
+export function nextIdle(s: GameState, selected: readonly number[]): number | null {
+  const idle = s.corps.filter(({ faction, order, engaged }) => faction === s.player && !order && !engaged).sort((a, b) => a.number - b.number);
+  const from = s.corps.find(({ id }) => id === selected[0])?.number ?? 0;
+  return (idle.find(({ number }) => number > from) ?? idle[0])?.id ?? null;
+}

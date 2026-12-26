@@ -1,3 +1,5 @@
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Game } from '../../src/core/game.ts';
@@ -70,5 +72,56 @@ test('no long frames while a turn of 10,000 provinces at war is worked out', asy
   console.log(`turn: ${busy.length} frames, longest ${Math.max(...busy).toFixed(1)} ms; frame with the result ${result.toFixed(1)} ms; longest after it ${save.toFixed(1)} ms`);
   expect(busy.length).toBeGreaterThan(2);
   expect(Math.max(...busy)).toBeLessThanOrEqual(50);
+  await app.close();
+});
+
+test('no long frames while the days run and 200 corps are on their way', async () => {
+  test.setTimeout(60_000);
+  // The packs of this bench have no calendar, and without one there are no days.
+  const packs = mkdtempSync(path.join(os.tmpdir(), 'packs-days-'));
+  cpSync(path.resolve('packs-stress'), packs, { recursive: true });
+  const file = path.join(packs, 'campaigns/thu-tai/campaign.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), calendar: { year: 966, month: 1, day: 1, daysPerTurn: 10 } }));
+  const { app, page } = await openCampaign({ PACKS_DIR: packs });
+  const { times, turn, travellers } = await page.evaluate(async () => {
+    const { game, view, moveTo } = (globalThis as unknown as { __e2e: { game: Game; view: () => View; moveTo: (v: View) => void } }).__e2e;
+    const { player } = game.state;
+    const state = structuredClone(game.state);
+    const neighbours = game.world.graph.neighbours;
+    const own = [...neighbours.keys()].slice(0, 400);
+    for (const at of own) state.owner[at] = player + 1;
+    const pattern = state.corps[0]!;
+    const orders = own.flatMap((at) => (neighbours[at] ?? []).filter((to) => own.includes(to)).slice(0, 1).map((to) => ({ at, to }))).slice(0, 200);
+    state.corps = orders.map(({ at, to }, i) => ({ ...structuredClone(pattern), id: i + 1, number: i + 1, faction: player, at, order: { type: 'move' as const, to } }));
+    state.nextCorpsId = orders.length + 1;
+    state.wars = [];
+    state.factions[player]!.money = 10_000_000;
+    game.replace(state);
+    const first = game.bundle.map.provinces[own[100]!]!;
+    const v = view();
+    moveTo({ ...v, k: 1.2, x: first.x - v.w / 2.4, y: first.y - v.h / 2.4 });
+    const nextFrame = () => new Promise<number>((done) => requestAnimationFrame(done));
+    for (let i = 0; i < 30; i++) await nextFrame();
+    const press = (name: string) => [...document.querySelectorAll('button')].find((one) => (one.ariaLabel ?? one.textContent) === name)?.click();
+    press('x5');
+    press('Chạy');
+    const times: number[] = [];
+    let last = await nextFrame();
+    let { turn } = game.state;
+    let skip = 0;
+    const start = last;
+    while (game.state.turn < 3 && last - start < 15_000) {
+      const now = await nextFrame();
+      // The frame that takes the result of a turn is measured above.
+      if (game.state.turn !== turn) [turn, skip] = [game.state.turn, 3];
+      if (skip === 0) times.push(now - last);
+      skip = Math.max(0, skip - 1);
+      last = now;
+    }
+    return { times: times.sort((a, b) => a - b), turn: game.state.turn, travellers: orders.length };
+  });
+  console.log(`days: ${times.length} frames, median ${times[times.length >> 1]?.toFixed(1)} ms, longest ${times.at(-1)?.toFixed(1)} ms`);
+  expect([turn, travellers]).toEqual([3, 200]);
+  expect(times.at(-1)).toBeLessThanOrEqual(33.4);
   await app.close();
 });

@@ -13,6 +13,7 @@ interface Props {
   isOpening: boolean;
   onNew: (id: string) => void;
   onContinue: (id: string) => void;
+  onSettings: () => void;
 }
 
 function Issues({ issues, level }: { issues: PackIssue[]; level: PackIssue['level'] }) {
@@ -33,7 +34,7 @@ function Issues({ issues, level }: { issues: PackIssue[]; level: PackIssue['leve
   );
 }
 
-export function CampaignMenu({ campaigns, packIssues, isOpening, onNew, onContinue }: Props) {
+export function CampaignMenu({ campaigns, packIssues, isOpening, onNew, onContinue, onSettings }: Props) {
   return (
     <main className="menu">
       <h1>Campaign Commander</h1>
@@ -58,6 +59,7 @@ export function CampaignMenu({ campaigns, packIssues, isOpening, onNew, onContin
           );
         })}
       </ul>
+      <button type="button" onClick={onSettings}>{TEXT.settings.name}</button>
       {packIssues.length > 0 && (
         <section className="pack-errors">
           <h2>{TEXT.menu.packIssues}</h2>

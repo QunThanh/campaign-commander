@@ -1,0 +1,29 @@
+import path from 'node:path';
+import { beforeAll, expect, test } from 'vitest';
+import { fsSource } from '../../electron/packFiles.ts';
+import { loadBundle } from '../../src/core/packs/bundle.ts';
+import { loadCatalog } from '../../src/core/packs/catalog.ts';
+import type { Bundle } from '../../src/core/packs/types.ts';
+import { readSymbol } from '../../src/render/symbols.ts';
+import { SCENES } from '../../src/ui/stops.ts';
+
+// The pictures of the events that are shipped with the game. The packs of the other tests have none, which is no problem either.
+const source = fsSource(path.resolve('packs'));
+let bundles: Bundle[] = [];
+beforeAll(async () => {
+  const catalog = await loadCatalog(source);
+  const loaded = await Promise.all([...catalog.packs.campaigns.keys()].map((id) => loadBundle(source, catalog, id)));
+  bundles = loaded.flatMap(({ bundle }) => bundle ?? []);
+});
+
+test.each(SCENES)('every campaign has a picture of "%s" in the colours of the countries', async (scene) => {
+  expect(bundles.length).toBeGreaterThan(0);
+  for (const { symbolsDirs, campaign } of bundles) {
+    const svg = await readSymbol(source, symbolsDirs, campaign.era, 'events', scene) ?? '';
+    expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[-\d. ]+"/);
+    // Unrest among the own people has no flag at all, and a declaration of war only that of the other side.
+    if (scene !== 'riot') expect(svg).toMatch(/#CLOTH|#FIELD/);
+    expect(svg.replace('http://www.w3.org/2000/svg', '')).not.toMatch(/<script|<animate|http|href|NaN|undefined/);
+    expect(svg.length).toBeLessThan(40 * 1024);
+  }
+});

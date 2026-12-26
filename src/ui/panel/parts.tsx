@@ -6,6 +6,8 @@ import { cardColors } from '../../render/colors.ts';
 import { imageOf } from '../../render/scene.ts';
 import { Banner, BundleContext, Flag, Icon, PackSymbol } from '../art.tsx';
 import type { IconName } from '../icons.ts';
+import { useButtonKey } from '../keys.ts';
+import type { ShortcutId } from '../shortcuts.ts';
 import { TEXT } from '../words.ts';
 
 interface PanelProps {
@@ -75,14 +77,19 @@ interface ActProps {
   icon?: IconName;
   kind?: 'main' | 'danger';
   isOff?: boolean;
+  /** The key that does the same. */
+  shortcut?: ShortcutId;
   onClick: () => void;
 }
-export const Act = ({ name, note, icon, kind, isOff = false, onClick }: ActProps) => (
-  <button type="button" className={kind ? `act ${kind}` : 'act'} aria-label={name} aria-description={note} disabled={isOff} onClick={onClick}>
-    {icon && <Icon name={icon} />}
-    <span>{name}{note && <small>{note}</small>}</span>
-  </button>
-);
+export function Act({ name, note, icon, kind, isOff = false, shortcut, onClick }: ActProps) {
+  const key = useButtonKey(shortcut, isOff, onClick);
+  return (
+    <button type="button" {...key} className={kind ? `act ${kind}` : 'act'} aria-label={name} aria-description={note} disabled={isOff} onClick={onClick}>
+      {icon && <Icon name={icon} />}
+      <span>{name}{note && <small>{note}</small>}</span>
+    </button>
+  );
+}
 
 /** The flag of a country in a running game. */
 export function FlagOf({ game, faction: index }: { game: Game; faction: number }) {

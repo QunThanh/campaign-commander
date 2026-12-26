@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickMap, mapReady, openList, screenOf, stateOf } from './helpers.ts';
+import { clickMap, closeStops, mapReady, openList, screenOf, stateOf } from './helpers.ts';
 import { launchApp, newUserData, openCampaign } from './launch.ts';
 
 const side = (page: Page) => page.getByRole('main');
@@ -17,6 +17,7 @@ const endTurn = async (page: Page) => {
   const { turn } = await stateOf(page);
   await button(page, 'Hết lượt').click();
   await expect(page.getByText(`Lượt ${turn + 1}`, { exact: true })).toBeVisible();
+  await closeStops(page);
   await expect(button(page, 'Hết lượt')).toBeEnabled();
   await expect(page.getByRole('alert')).toHaveCount(0);
 };

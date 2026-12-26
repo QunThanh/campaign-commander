@@ -15,6 +15,7 @@ export const mapReady = (page: Page) => page.waitForFunction(() => {
 });
 
 export const stateOf = (page: Page): Promise<GameState> => page.evaluate(() => (globalThis as HookWindow).__e2e!.game.state);
+export const viewOf = (page: Page): Promise<View> => page.evaluate(() => (globalThis as HookWindow).__e2e!.view());
 
 /** Puts a changed copy of the state into the game. `change` runs in the page, so it can only use its arguments. */
 export const changeState = <T = undefined>(page: Page, change: (state: GameState, value: T) => void, value?: T): Promise<void> =>
@@ -115,3 +116,20 @@ export const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.
 
 export const isClose = (actual: number[] | undefined, hex: string, tolerance = 3): boolean =>
   actual !== undefined && rgb(hex).every((channel, i) => Math.abs(channel - (actual[i] ?? NaN)) <= tolerance);
+
+/** A pop-up about an event takes nothing in its first moment, so that nobody answers it by accident. */
+export const stopReady = (page: Page) => page.waitForFunction(() => document.querySelector('.event[data-ready="true"]') !== null);
+
+/** Closes the pop-up that is shown and waits until it is gone, or another one is there. */
+export const nextStop = async (page: Page): Promise<void> => {
+  await stopReady(page);
+  const title = await page.locator('.event h2').innerText();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((old) => document.querySelector('.event h2')?.textContent !== old, title);
+};
+
+/** Reads and closes every pop-up of the last turn. Does nothing when there is none. */
+export const closeStops = async (page: Page): Promise<void> => {
+  await painted(page);
+  while (await page.locator('.event').count() > 0) await nextStop(page);
+};

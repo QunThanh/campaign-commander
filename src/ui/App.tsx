@@ -9,13 +9,17 @@ import { Paints } from './art.tsx';
 import { newSeed, packSource } from './bridge.ts';
 import { CampaignMenu, type CampaignEntry } from './CampaignMenu.tsx';
 import { GameScreen } from './GameScreen.tsx';
+import { ShortcutContext } from './keys.ts';
 import { loadWorld } from './loadWorld.ts';
 import { readSaved, type SavedNote } from './savedGames.ts';
 import { SetupScreen, type Picked, type Way } from './SetupScreen.tsx';
+import { SettingsScreen } from './SettingsScreen.tsx';
+import { readShortcuts, writeShortcuts, type Shortcuts } from './shortcuts.ts';
 import { StoryScreen } from './StoryScreen.tsx';
 
 type Screen =
   | { kind: 'menu' }
+  | { kind: 'settings' }
   /** `saved` is the game that starting a new one would replace. */
   | { kind: 'setup'; world: World; saved: SavedNote | null; seed: number; picked: Picked | null }
   /** `seed` decides the stories, and stays the same when the player goes back to choose a lord. */
@@ -34,6 +38,7 @@ export function App() {
   const [campaigns, setCampaigns] = useState<CampaignEntry[] | null>(null);
   const [screen, setScreen] = useState<Screen>({ kind: 'menu' });
   const [isOpening, setIsOpening] = useState(false);
+  const [shortcuts, setShortcuts] = useState(readShortcuts);
   // State updates arrive too late to stop the second click of a double click.
   const openingRef = useRef(false);
   const openCountRef = useRef(0);
@@ -86,6 +91,11 @@ export function App() {
     setScreen({ kind: 'menu' });
   }, [update]);
 
+  const onShortcuts = useCallback((all: Shortcuts) => {
+    setShortcuts(all);
+    writeShortcuts(all);
+  }, []);
+
   const onCancel = useCallback(() => setScreen({ kind: 'menu' }), []);
 
   useEffect(() => {
@@ -116,7 +126,8 @@ export function App() {
     if (screen.kind === 'game') return <GameScreen key={screen.key} world={screen.world} start={screen.start} onExit={onExit} />;
     if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} picked={screen.picked} onStart={onPicked} onCancel={onCancel} />;
     if (screen.kind === 'story') return renderStory(screen);
-    return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} />;
+    if (screen.kind === 'settings') return <SettingsScreen shortcuts={shortcuts} onChange={onShortcuts} onBack={onCancel} />;
+    return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} onSettings={() => setScreen({ kind: 'settings' })} />;
   };
-  return <><Paints />{renderScreen()}</>;
+  return <ShortcutContext value={shortcuts}><Paints />{renderScreen()}</ShortcutContext>;
 }

@@ -8,14 +8,19 @@ import { corpsAt, holderOf, menOf } from '../../core/state.ts';
 import { buildableAt, buildPrice, buildProblem } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Banner, Icon, PackSymbol } from '../art.tsx';
+import { useButtonKey } from '../keys.ts';
+import type { RunningClock } from '../runningClock.ts';
 import type { Selection } from '../selection.ts';
 import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, lengthWords, mainCultureWords, numberWords, priceWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
 import { Act, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
 import { RaisePage } from './RaisePage.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
+import { useDay } from './TimeBar.tsx';
 
 interface Props {
   game: Game;
+  /** What is being built has fewer days left as they go by. */
+  clock: RunningClock | null;
   province: number;
   page: Selection['page'];
   /** Whether it is asked if the building here should be given up. */
@@ -30,8 +35,9 @@ interface Props {
 }
 
 export function ProvincePanel(props: Props) {
-  const { game, province: index, page, isCancelling, isLocked, onCommand, onCancelling, onCorps, onFaction, onPage, onClose } = props;
+  const { game, clock, province: index, page, isCancelling, isLocked, onCommand, onCancelling, onCorps, onFaction, onPage, onClose } = props;
   const { world, state, bundle } = game;
+  const day = useDay(clock);
   const { map, campaign, units, balance, style } = bundle;
   const province = map.provinces[index];
   if (!province) return null;
@@ -93,10 +99,10 @@ export function ProvincePanel(props: Props) {
         <div className="row">
           <h3>{TEXT.province.buildings}</h3>
           <Buildings key={index} buildings={buildings} color={onDark(color)} onAdd={!work && buildable.length > 0 ? () => onPage('build') : null} />
-          {work && !isCancelling && <Act name={TEXT.works.cancel} note={`${workWords(bundle, work)}. ${TEXT.works.cancelNote}`} icon="hammer" isOff={isLocked} onClick={() => (work.left < work.turns ? onCancelling(index) : onCancel())} />}
+          {work && !isCancelling && <Act name={TEXT.works.cancel} note={`${workWords(bundle, work, day)}. ${TEXT.works.cancelNote}`} icon="hammer" isOff={isLocked} onClick={() => (work.left < work.turns ? onCancelling(index) : onCancel())} />}
           {work && isCancelling && <WorkQuestion game={game} province={index} isLocked={isLocked} onYes={onCancel} onNo={() => onCancelling(null)} />}
         </div>
-        {isMine && <Act name={TEXT.province.raise} icon="team-upgrade" kind="main" isOff={isLocked} onClick={() => onPage('raise')} />}
+        {isMine && <Act shortcut="men" name={TEXT.province.raise} icon="team-upgrade" kind="main" isOff={isLocked} onClick={() => onPage('raise')} />}
         {!isMine && isHeld(state, index) && <p className="muted">{TEXT.province.noRaise}</p>}
         {!isMine && faction && <Act name={TEXT.province.showCountry(faction.name)} icon="shaking-hands" kind="main" onClick={() => onFaction(owner)} />}
       </div>
@@ -120,6 +126,7 @@ function Mood({ game: { world, state }, province }: { game: Game; province: numb
 /** Pictures of what stands in a province. The line below tells about the one that is pointed at. */
 function Buildings({ buildings, color, onAdd }: { buildings: Building[]; color: string; onAdd: (() => void) | null }) {
   const [shown, setShown] = useState<string | null>(null);
+  const key = useButtonKey('build', onAdd === null, () => onAdd?.());
   const building = buildings.find(({ id }) => id === shown);
   const hint = buildings.length > 0 ? TEXT.province.buildingHint : TEXT.province.noBuildings;
   return (
@@ -130,7 +137,7 @@ function Buildings({ buildings, color, onAdd }: { buildings: Building[]; color: 
             <PackSymbol kind="buildings" id={id} cloth={color} field="#ffffff" />
           </button>
         ))}
-        {onAdd && <button type="button" className="add" aria-label={TEXT.province.addBuilding} title={TEXT.province.addBuilding} onClick={onAdd}><Icon name="plus" /></button>}
+        {onAdd && <button type="button" {...key} className="add" aria-label={TEXT.province.addBuilding} title={TEXT.province.addBuilding} onClick={onAdd}><Icon name="plus" /></button>}
       </div>
       <p className="muted">{building ? TEXT.province.aboutBuilding(building.name, building.note) : hint}</p>
     </>

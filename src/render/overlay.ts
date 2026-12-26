@@ -37,6 +37,8 @@ export class Overlay {
   private readonly zoneLines = new Path2D();
   private capitalOf = new Map<number, number>();
   private scene: Scene | null = null;
+  private hasTravellers = false;
+  private lod: Lod = 'far';
   private sceneAt = -1;
   private boxes: CardBox[] = [];
   private readonly showAt: Map<string, 'mid' | 'near'>;
@@ -73,7 +75,13 @@ export class Overlay {
     return this.boxes;
   }
 
-  draw(view: View, marks: Marks, selected: ReadonlySet<number>, dpr: number): void {
+  /** Whether any card moves with the days, so that nothing is painted for nothing. */
+  get isMoving(): boolean {
+    return this.hasTravellers && this.lod !== 'far';
+  }
+
+  /** `share`: how much of the turn has gone by. */
+  draw(view: View, marks: Marks, selected: ReadonlySet<number>, dpr: number, share = 0): void {
     this.dpr = dpr;
     const { canvas, context, game } = this;
     const width = Math.round(view.w * dpr);
@@ -84,6 +92,7 @@ export class Overlay {
     context.clearRect(0, 0, view.w, view.h);
 
     const lod = lodOf(view.k, game.bundle.map.zoom);
+    this.lod = lod;
     if (lod !== 'far') {
       this.drawZoneLines(view, dpr);
       this.drawRivers(view, dpr);
@@ -94,7 +103,7 @@ export class Overlay {
     if (lod !== 'far') this.edges.draw(context, view, dpr, scene.edges);
     this.drawChosen(view, dpr, marks);
     drawOrders(context, view, scene, this.crossings, style);
-    this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700), this.crossings);
+    this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700), this.crossings, share);
     const labels = this.geographyLabels(view);
     const signs: Taken[] = [];
     map.provinces.forEach((province, i) => {
@@ -117,6 +126,7 @@ export class Overlay {
     if (this.scene && this.sceneAt === revision) return this.scene;
     this.sceneAt = revision;
     this.scene = sceneOf(world, state, events);
+    this.hasTravellers = this.scene.orders.some((order) => this.crossings.travels(order));
     this.capitalOf = new Map(state.factions.flatMap((faction, i) => (faction.alive ? [[faction.capital, i] as const] : [])));
     return this.scene;
   }

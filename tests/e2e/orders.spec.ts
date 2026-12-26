@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Command } from '../../src/core/commands.ts';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { cardsOf, changeState, clickMap, colorsAt, isClose, stateOf, worldToPage, type E2EHook } from './helpers.ts';
+import { cardsOf, changeState, clickMap, closeStops, colorsAt, isClose, stateOf, worldToPage, type E2EHook } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -141,6 +141,8 @@ test('a refused command says why, and a corps that dies closes its panel', async
   await changeState(page, (s) => { s.corps[0]!.units[0]!.men = 1; s.occupier = s.occupier.map(() => 2); });
   await button(page, 'Hết lượt').click();
   await expect(page.getByText('Lượt 2', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: 'Một quân đoàn đã tan rã ở Tỉnh A' })).toBeVisible();
+  await closeStops(page);
   await expect(side(page).getByRole('heading', { name: 'Quân đoàn 1' })).toHaveCount(0);
   await expect(side(page).getByRole('heading', { name: 'Tỉnh A' })).toBeVisible();
   await app.close();
