@@ -13,6 +13,11 @@ export type SceneId = (typeof SCENES)[number];
 /** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. */
 export interface Stop { scene: SceneId; other: number | null; events: readonly TurnEvent[] }
 
+/** Those the player may do without. An offer is not among them: silence counts as a refusal. */
+export type OptionalScene = Exclude<SceneId, 'offer'>;
+export const OPTIONAL_SCENES: readonly OptionalScene[] = SCENES.filter((scene) => scene !== 'offer');
+export const wantedStops = (stops: readonly Stop[], skipped: readonly OptionalScene[]): Stop[] => stops.filter(({ scene }) => scene === 'offer' || !skipped.includes(scene));
+
 export const needsAnswer = ({ scene }: Stop): boolean => scene === 'offer';
 
 /** Whoever has just beaten a corps: what becomes of the beaten follows their fight in the list, with nothing in between. */

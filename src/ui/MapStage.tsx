@@ -2,7 +2,10 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 import type { Game } from '../core/game.ts';
 import { placeAt } from '../core/places.ts';
 import { boxOf, fit, grow, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type View } from '../core/view.ts';
+import { BattlePictures, battleKind } from '../render/battle/pictures.ts';
+import { BattlePlay, NOTHING_WATCHED, type Watched } from '../render/battle/play.ts';
 import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
+import type { Fight } from '../render/fights.ts';
 import { MapLayer, type Marks } from '../render/mapLayer.ts';
 import { MiniMap } from '../render/miniMap.ts';
 import { Overlay } from '../render/overlay.ts';
@@ -14,7 +17,7 @@ import { isFreeSpace, isTaken, tapSpace, useButtonKey } from './keys.ts';
 import { COVERED } from './layout.ts';
 import type { ShortcutId } from './shortcuts.ts';
 import type { RunningClock } from './runningClock.ts';
-import { TEXT } from './words.ts';
+import { BATTLE_WORDS, TEXT } from './words.ts';
 
 const DRAG_START = 6; // CSS pixels before a press becomes a drag
 const PICK_REACH = 14; // CSS pixels around a centre that still pick the province
@@ -33,7 +36,11 @@ export interface Picked { province: number | null; corps: number | null; isAddin
 /** A press of the mouse from where it began to where it is now, which moves the map or draws a box. */
 interface Drag { startX: number; startY: number; x: number; y: number; moving: boolean; button: number; pans: boolean }
 /** What the panels can ask of the map. */
-export interface MapHandle { centreOn: (province: number) => void }
+export interface MapHandle {
+  centreOn: (province: number) => void;
+  /** Shows the fights of the last turn, and tells what there is to watch. To be called after every turn: it ends the scenes of the one before. */
+  play: (fights: readonly Fight[]) => Watched;
+}
 interface Props {
   game: Game;
   /** Cards of corps on their way move with it. */
@@ -79,6 +86,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   const frameBoxRef = useRef<HTMLElement>(null);
   const paintRef = useRef<() => void>(() => {});
   const frameRef = useRef(0);
+  const beginRef = useRef<(fights: readonly Fight[]) => Watched>(() => NOTHING_WATCHED);
 
   /** Many events can arrive per frame; the map is painted once. */
   const requestPaint = useCallback(() => {
@@ -102,7 +110,19 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     const [x, y] = [place.x - (view.w + COVERED) / view.k / 2, place.y - view.h / view.k / 2];
     moveTo(panBy({ ...view, x, y }, 0, 0, limits));
   }, [bundle, limits, moveTo]);
-  useImperativeHandle(ref, () => ({ centreOn }), [centreOn]);
+  const play = useCallback((fights: readonly Fight[]) => {
+    const isStill = fights.length > 0 && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (isStill) return beginRef.current([]);
+    const [view, box] = [viewRef.current, stageRef.current?.getBoundingClientRect()];
+    // Nobody waits for a fight that a panel hides.
+    return beginRef.current(fights.filter((fight) => {
+      const place = placeAt(bundle.map, fight.place);
+      if (!place || !box) return false;
+      const [x, y] = toScreen(view, place.x, place.y);
+      return !document.elementFromPoint(box.left + x, box.top + y)?.closest('.hud, .mini');
+    }));
+  }, [bundle]);
+  useImperativeHandle(ref, () => ({ centreOn, play }), [centreOn, play]);
 
   const zoomCentre = useCallback((factor: number) => {
     const view = viewRef.current;
@@ -210,12 +230,14 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
       setMissing((known) => (known.length === symbols.missing.length ? known : [...symbols.missing]));
       requestPaint();
     });
+    const pictures = new BattlePictures(packSource, bundle.symbolsDirs, battleKind(bundle), requestPaint);
+    pictures.prepare([bundle.style.clothColor, bundle.style.enemyColor]);
     const mini = new MiniMap(miniRef.current, bundle, wholeMap);
     let layer: MapLayer;
     let overlay: Overlay;
     try {
       layer = new MapLayer(mapRef.current, game);
-      overlay = new Overlay(overlayRef.current, game, symbols);
+      overlay = new Overlay(overlayRef.current, game, symbols, new BattlePlay(bundle, pictures, BATTLE_WORDS));
     } catch (cause) {
       setFailure(cause instanceof Error ? cause.message : String(cause));
       return;
@@ -223,11 +245,17 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     paintRef.current = () => {
       const shown = shownRef.current;
       layer.draw(viewRef.current, shown.marks, devicePixelRatio);
-      overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio, clock?.share);
+      overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio, clock?.share, performance.now());
+      if (overlay.isPlaying) requestPaint();
       mini.draw(devicePixelRatio, { owner: game.state.owner, colors: game.state.factions.map(({ color }) => color) });
       const [left, top, width, height] = mini.frameOf(viewRef.current).map((share) => `${share * 100}%`);
       if (frameBoxRef.current) Object.assign(frameBoxRef.current.style, { left, top, width, height });
       cardsRef.current = overlay.cards;
+    };
+    beginRef.current = (fights) => {
+      const watched = overlay.begin(fights, viewRef.current, performance.now());
+      requestPaint();
+      return watched;
     };
     const stopGame = game.subscribe(requestPaint);
     const stopClock = clock?.onFrame(() => {
@@ -277,6 +305,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;
       paintRef.current = () => {};
+      beginRef.current = () => NOTHING_WATCHED;
       layer.dispose();
       exposeForTests(undefined);
     };

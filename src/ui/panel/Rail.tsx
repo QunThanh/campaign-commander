@@ -3,8 +3,8 @@ import { Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
 import { useButtonKey } from '../keys.ts';
 import type { ListName } from '../selection.ts';
+import type { TurnLog } from '../turnLog.ts';
 import { TEXT } from '../words.ts';
-import { logLines } from './LogPanel.tsx';
 
 interface ItemProps { id: ListName; icon: IconName; tip: string; count: number; isAlert?: boolean; isPressed: boolean; onClick: () => void }
 function Item({ id, icon, tip, count, isAlert, isPressed, onClick }: ItemProps) {
@@ -17,10 +17,10 @@ function Item({ id, icon, tip, count, isAlert, isPressed, onClick }: ItemProps) 
   );
 }
 
-interface Props { game: Game; open: ListName | null; onList: (list: ListName) => void }
+interface Props { game: Game; log: TurnLog; open: ListName | null; onList: (list: ListName) => void }
 
 /** Opens the lists. The numbers say where something waits for the player. */
-export function Rail({ game, open, onList }: Props) {
+export function Rail({ game, log, open, onList }: Props) {
   const { state } = game;
   const idle = state.corps.filter(({ faction, order }) => faction === state.player && !order).length;
   const names = TEXT.game.listNames;
@@ -28,7 +28,7 @@ export function Rail({ game, open, onList }: Props) {
     { id: 'army', icon: 'rally-the-troops', tip: TEXT.game.idle(idle), count: idle },
     { id: 'countries', icon: 'shaking-hands', tip: names.countries, count: 0 },
     { id: 'wars', icon: 'sword-clash', tip: names.wars, count: state.wars.filter(({ sides }) => sides.includes(state.player)).length, isAlert: true },
-    { id: 'log', icon: 'scroll-quill', tip: names.log, count: logLines(game).length },
+    { id: 'log', icon: 'scroll-quill', tip: names.log, count: log.groups[0]?.lines.length ?? 0 },
   ];
   return (
     <nav className="rail" aria-label={TEXT.game.lists}>

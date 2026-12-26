@@ -12,7 +12,7 @@ export const newUserData = (): string => mkdtempSync(path.join(os.tmpdir(), 'cam
 /** Runs on freshly imported packs unless told otherwise (see globalSetup.ts), so editing packs/ never breaks tests. */
 export async function launchApp(env: Record<string, string> = {}, userData = newUserData()): Promise<Started> {
   const app = await _electron.launch({
-    args: ['.', '--force-color-profile=srgb', `--user-data-dir=${userData}`],
+    args: ['.', '--force-color-profile=srgb', '--mute-audio', `--user-data-dir=${userData}`],
     env: { ...process.env, E2E: '1', PACKS_DIR: process.env.IMPORTED_PACKS ?? '', ...env } as Record<string, string>,
   });
   const page = await app.firstWindow();

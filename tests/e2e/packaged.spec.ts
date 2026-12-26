@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { _electron, expect, test } from '@playwright/test';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
+import { soundsOf } from './helpers.ts';
 import { newUserData, startCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -11,7 +12,7 @@ const executablePath = path.resolve('release/mac-arm64/Campaign Commander.app/Co
 test('the packaged app finds its own packs from any folder and ignores PACKS_DIR', async () => {
   test.skip(!existsSync(executablePath), 'run "npm run dist:mac" first');
   const app = await _electron.launch({
-    executablePath, args: [`--user-data-dir=${newUserData()}`], cwd: os.tmpdir(), env: { ...process.env, E2E: '1', PACKS_DIR: await writePacks(tinyPacks()) } as Record<string, string>,
+    executablePath, args: ['--mute-audio', `--user-data-dir=${newUserData()}`], cwd: os.tmpdir(), env: { ...process.env, E2E: '1', PACKS_DIR: await writePacks(tinyPacks()) } as Record<string, string>,
   });
   const page = await app.firstWindow();
   await expect(page.getByRole('button', { name: 'Ván mới' }).first()).toBeEnabled();
@@ -20,6 +21,8 @@ test('the packaged app finds its own packs from any folder and ignores PACKS_DIR
   await page.getByRole('button', { name: 'Ván mới' }).first().click();
   await page.getByRole('button', { name: 'Kể chuyện đời tôi' }).click();
   await expect(page.locator('.answers li')).not.toHaveCount(0);
+  // So does the music, which the rules for the page have to allow as well.
+  await expect.poll(() => soundsOf(page)).toEqual(['opening']);
   // Decoding fails for a picture that is missing or broken.
   await expect.poll(() => page.locator('.scene image').evaluateAll(async (pictures) => {
     const sources = pictures.map((picture) => picture.getAttribute('href') ?? '');

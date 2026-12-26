@@ -1,5 +1,5 @@
 import type { PackSource } from '../core/packs/source.ts';
-import type { SymbolStyle } from '../core/packs/types.ts';
+import type { BattleKind, SymbolStyle } from '../core/packs/types.ts';
 
 const PLACEHOLDER_SIZE = 100;
 const SIZES = [256, 128, 64, 32]; // device pixels, largest first
@@ -42,11 +42,27 @@ function rasterise(image: CanvasImageSource, width: number, height: number): HTM
   return levels;
 }
 
+/** Null when it cannot be read or shows nothing. */
+export async function decodeSvg(svg: string): Promise<HTMLImageElement | null> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+    // An SVG with zero width or height loads but shows nothing.
+    return image.naturalWidth > 0 && image.naturalHeight > 0 ? image : null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** Pictures of buildings, units, and marks for what goes on in a province, and of events that stop the time. */
 export type SymbolKind = 'buildings' | 'units' | 'marks' | 'events';
 
 /** Reads a picture from the first folder that has it. Buildings may look different in every era. */
-export async function readSymbol(source: PackSource, dirs: readonly string[], era: string, kind: SymbolKind, id: string): Promise<string | null> {
+export async function readSymbol(source: PackSource, dirs: readonly string[], era: string, kind: SymbolKind | `battle/${BattleKind}`, id: string): Promise<string | null> {
   const files = kind === 'buildings' ? [`${id}-${era}`, id] : [id];
   for (const path of dirs.flatMap((dir) => files.map((file) => `${dir}/${kind}/${file}.svg`))) {
     const svg = await source.readText(path);
@@ -91,25 +107,10 @@ export class SymbolSet {
   private async load(kind: SymbolKind, id: string, cloth: string, field: string): Promise<HTMLCanvasElement[]> {
     const svg = await readSymbol(this.source, this.dirs, this.era, kind, id);
     if (svg === null && kind === 'marks') return [];
-    const image = svg === null ? null : await this.decode(tint(svg, cloth, field));
-    // An SVG with zero width or height loads but shows nothing.
-    if (image && image.naturalWidth > 0 && image.naturalHeight > 0) return rasterise(image, image.naturalWidth, image.naturalHeight);
+    const image = svg === null ? null : await decodeSvg(tint(svg, cloth, field));
+    if (image) return rasterise(image, image.naturalWidth, image.naturalHeight);
     const name = `${kind}/${id}`;
     if (!this.missing.includes(name)) this.missing.push(name);
     return this.fallback;
-  }
-
-  private async decode(svg: string): Promise<HTMLImageElement | null> {
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    const image = new Image();
-    image.src = url;
-    try {
-      await image.decode();
-      return image;
-    } catch {
-      return null;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
   }
 }

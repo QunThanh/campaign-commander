@@ -178,6 +178,9 @@ export interface UnitsPack { eras: Era[]; classes: UnitClass[]; buildings: Build
 
 /** How large a corps is: strokes (I, II, III) or crosses (X, XX), from a number of men. */
 export interface SizeMark { from: number; mark: string }
+/** Battles are shown hand to hand or with guns. */
+export const BATTLE_KINDS = ['melee', 'guns'] as const;
+export type BattleKind = (typeof BATTLE_KINDS)[number];
 export interface SymbolStyle {
   sea: string; coast: string; land: string; unowned: string; river: string; mountain: string;
   /** Symbols of the player, of allies, of enemies; `ink` is for everybody else. */
@@ -187,6 +190,8 @@ export interface SymbolStyle {
   /** From the smallest number of men upwards, starting at 0. */
   sizeMarks: SizeMark[];
   provinceBorderPx: number; factionBorderPx: number;
+  /** Era -> how its battles look; hand to hand when it is not named. */
+  battleEras: Record<string, BattleKind>;
 }
 
 export interface Culture { id: string; name: string }

@@ -4,7 +4,7 @@ import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import { checkPictures, checkStoryCodes, readHeroes, readStories, type StoryPack } from './stories.ts';
 import {
-  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, TERRAINS, WHOLE_KINDS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, BATTLE_KINDS, TERRAINS, WHOLE_KINDS, withNeeds,
 } from './types.ts';
 import type {
   Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
@@ -441,6 +441,7 @@ const readStyle = ({ json, check }: Document): SymbolStyle => ({
   allyColor: check.color(json.allyColor, 'allyColor'), enemyColor: check.color(json.enemyColor, 'enemyColor'),
   neutralColor: check.color(json.neutralColor, 'neutralColor'), sizeMarks: readSizeMarks(json.sizeMarks, check),
   provinceBorderPx: check.positive(json.provinceBorderPx, 'provinceBorderPx'), factionBorderPx: check.positive(json.factionBorderPx, 'factionBorderPx'),
+  battleEras: json.battleEras === undefined ? {} : Object.fromEntries(Object.entries(check.record(json.battleEras, 'battleEras')).map(([era, kind]) => [era, check.oneOf(kind, `battleEras.${era}`, BATTLE_KINDS)])),
 });
 
 function readNewcomers(value: unknown, field: 'chieftains' | 'rebels', check: Checker): Chieftains | null {

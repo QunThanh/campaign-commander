@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyCommand } from '../../src/core/commands.ts';
 import { menOf, type GameState, type TurnEvent } from '../../src/core/state.ts';
-import { gatherStops, needsAnswer, SCENES, stopActs, type SceneId, type Stop } from '../../src/ui/stops.ts';
+import { gatherStops, needsAnswer, OPTIONAL_SCENES, SCENES, stopActs, wantedStops, type SceneId, type Stop } from '../../src/ui/stops.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /** 0 me, 1 foe, 2 third. Provinces: home 0, field 1, edge 2, near 3, far 4, isle 5. */
@@ -227,4 +227,17 @@ test('men are raised where most of them can be', () => {
   expect(actsOf(game, [{ type: 'destroyed', corps: 9, faction: 0, province: 1 }])[0]?.deed).toEqual({ type: 'raise', province: 1 });
   game.s.occupier[1] = 2;
   expect(actsOf(game, [{ type: 'destroyed', corps: 9, faction: 0, province: 1 }])[0]?.deed).toEqual({ type: 'raise', province: 0 });
+});
+
+test('twelve kinds can be switched off, an offer cannot', () => {
+  expect(OPTIONAL_SCENES).toHaveLength(12);
+  expect(OPTIONAL_SCENES).not.toContain('offer');
+});
+
+test('a kind that is switched off has no pop-up, the others keep their order', () => {
+  const { s } = board();
+  s.ceasefireOffers = [1];
+  const stops = gatherStops(s, [{ type: 'riot', province: 1 }, { type: 'occupied', province: 2, by: 1, from: 0 }]);
+  expect(wantedStops(stops, ['riot', 'war']).map(({ scene }) => scene)).toEqual(['offer', 'lost']);
+  expect(wantedStops(stops, [])).toEqual(stops);
 });

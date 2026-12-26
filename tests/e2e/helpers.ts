@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Game } from '../../src/core/game.ts';
-import type { GameState } from '../../src/core/state.ts';
+import type { GameState, TurnEvent } from '../../src/core/state.ts';
 import type { View } from '../../src/core/view.ts';
 import type { CardBox } from '../../src/render/cards.ts';
 
@@ -128,8 +128,29 @@ export const nextStop = async (page: Page): Promise<void> => {
   await page.waitForFunction((old) => document.querySelector('.event h2')?.textContent !== old, title);
 };
 
-/** Reads and closes every pop-up of the last turn. Does nothing when there is none. */
+/** Reads and closes every pop-up of the last turn, once its battles are over. Does nothing when there is none. */
 export const closeStops = async (page: Page): Promise<void> => {
   await painted(page);
+  await page.waitForFunction(() => document.querySelector('.watching') === null);
   while (await page.locator('.event').count() > 0) await nextStop(page);
 };
+
+/** The next turn brings these events, and changes nothing else but what `change` does. That one runs in the page, so it can only use its argument. */
+export const nextTurnBrings = (page: Page, events: readonly TurnEvent[], change: (state: GameState) => void = () => {}): Promise<void> =>
+  page.evaluate(([given, code]) => {
+    const { game } = (globalThis as HookWindow).__e2e!;
+    const own = game as unknown as { runTurn: (state: GameState) => Promise<{ state: GameState; events: readonly TurnEvent[] }> };
+    const before = own.runTurn;
+    // Made now: later the page forbids it.
+    // eslint-disable-next-line no-new-func
+    const apply = new Function(`return (${code})`)() as (s: GameState) => void;
+    own.runTurn = async (state) => {
+      own.runTurn = before;
+      const next = { ...structuredClone(state), turn: state.turn + 1 };
+      apply(next);
+      return { state: next, events: given };
+    };
+  }, [events, change.toString()] as const);
+
+/** The sounds that have begun since the app was started. */
+export const soundsOf = (page: Page): Promise<string[]> => page.evaluate(() => [...((globalThis as { __sounds?: string[] }).__sounds ?? [])]);

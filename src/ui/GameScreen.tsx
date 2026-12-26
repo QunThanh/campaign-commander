@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { realmCommand, type Command } from '../core/commands.ts';
 import { Game } from '../core/game.ts';
 import type { World } from '../core/rules.ts';
 import { toSave } from '../core/save.ts';
-import { holderOf, isSea, type GameState } from '../core/state.ts';
+import { holderOf, isSea, type GameState, type TurnEvent } from '../core/state.ts';
 import { attackable } from '../core/march.ts';
 import { stopReasons } from './clock.ts';
 import type { SendAction } from '../core/targets.ts';
 import { BundleContext } from './art.tsx';
 import { createAutosave } from './autosave.ts';
 import { saves } from './bridge.ts';
+import { NOTHING_WATCHED } from '../render/battle/play.ts';
+import { battleKind } from '../render/battle/pictures.ts';
+import { fightsOf } from '../render/fights.ts';
 import type { Marks } from '../render/mapLayer.ts';
 import { toggleProvince, viewDraft, type Draft } from './demand.ts';
 import { Ending } from './ending/Ending.tsx';
@@ -34,6 +37,7 @@ import { Rail } from './panel/Rail.tsx';
 import { RealmQuestion } from './panel/RealmQuestion.tsx';
 import { ReinforcePage } from './panel/ReinforcePage.tsx';
 import { SailQuestion } from './panel/SailQuestion.tsx';
+import { SceneCover } from './panel/SceneCover.tsx';
 import { SeaPanel } from './panel/SeaPanel.tsx';
 import { StopPopup, WaitingStop } from './panel/StopPopup.tsx';
 import { TimeBar } from './panel/TimeBar.tsx';
@@ -41,10 +45,15 @@ import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
 import { RunningClock } from './runningClock.ts';
+import { PreferencesContext } from './preferences.ts';
 import { NOTHING_SELECTED, select, shownList, type Selection } from './selection.ts';
 import { useSettled } from './settled.ts';
-import { gatherStops, type Deed } from './stops.ts';
+import { SoundContext } from './soundBox.ts';
+import { EFFECTS, newsSound, sceneCues, stopSound } from './soundOf.ts';
+import { gatherStops, needsAnswer, wantedStops, type Deed } from './stops.ts';
+import { TurnLog } from './turnLog.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
+import { useAftermath } from './useAftermath.ts';
 import { useStops } from './useStops.ts';
 import { eventWords, OUTCOME_WORDS, refusalWords, sailQuestion, TEXT } from './words.ts';
 
@@ -58,11 +67,17 @@ interface Props { world: World; start: GameState; onExit: (world: World) => void
 
 function open(world: World, start: GameState) {
   const turns = createTurnRunner(world.bundle, spawnTurnWorker);
-  return { game: new Game(world, start, turns.run), close: turns.dispose };
+  const game = new Game(world, start, turns.run);
+  const log = new TurnLog(game);
+  const close = () => {
+    log.dispose();
+    turns.dispose();
+  };
+  return { game, log, close };
 }
 
 export function GameScreen({ world, start, onExit }: Props) {
-  const [{ game, close }] = useState(() => open(world, start));
+  const [{ game, log, close }] = useState(() => open(world, start));
   const [selection, send] = useReducer(select, NOTHING_SELECTED);
   const [problem, setProblem] = useState('');
   const [isEnding, setIsEnding] = useState(false);
@@ -93,8 +108,28 @@ export function GameScreen({ world, start, onExit }: Props) {
     autosave.save(() => toSave(world.bundle, state));
   }, [autosave, game, world]);
 
+  const { preferences, onPreferences } = useContext(PreferencesContext);
+  // Read when something happens: a change of them must not begin anything anew.
+  const preferencesRef = useRef(preferences);
+  useEffect(() => {
+    preferencesRef.current = preferences;
+  }, [preferences]);
+
+  const sounds = useContext(SoundContext);
+  useEffect(() => {
+    sounds?.prepare(EFFECTS);
+    return () => sounds?.hush();
+  }, [sounds]);
+  const onNews = useCallback((events: readonly TurnEvent[]) => {
+    const sound = newsSound(game.state.player, events);
+    if (sound) sounds?.play(sound);
+  }, [game, sounds]);
+
   const { state, revision } = game;
-  const stops = useStops(game);
+  const { isHeld, isWatching, hold, release, begin, skip } = useAftermath();
+  const pile = useStops(game);
+  // Offers are read from the state, which is there before its battles have been watched.
+  const stops = isHeld ? { ...pile, current: null, isShown: false } : pile;
   const { show: showStops, add: addStops } = stops;
   const { action, confirmWar, confirmSail, draft, faction, realm } = selection;
   const corps = state.corps.filter(({ id }) => selection.corps.includes(id));
@@ -121,13 +156,14 @@ export function GameScreen({ world, start, onExit }: Props) {
     setProblem(refusalWords(refused, commands.length));
     if (done === 0) return false;
     save();
+    const news = game.events.slice(known);
+    onNews(news);
     if (!commands.some(({ type }) => type === 'proposeCeasefire')) return true;
     // They answer at once. Whoever accepts an offer of theirs knows already that there is peace.
-    const answers = game.events.slice(known);
-    addStops(gatherStops(game.state, answers.filter(({ type }) => type === 'ceasefire')));
-    setProblem(answers.flatMap((event) => (event.type === 'ceasefireOffered' ? (eventWords(game, event) ?? []) : [])).join(' '));
+    addStops(gatherStops(game.state, news.filter(({ type }) => type === 'ceasefire')));
+    setProblem(news.flatMap((event) => (event.type === 'ceasefireOffered' ? (eventWords(game, event) ?? []) : [])).join(' '));
     return true;
-  }, [addStops, game, save]);
+  }, [addStops, game, onNews, save]);
   const onCommands = useCallback((commands: readonly Command[]) => {
     if (run(commands)) send({ type: 'done' });
   }, [run]);
@@ -203,18 +239,47 @@ export function GameScreen({ world, start, onExit }: Props) {
     send({ type: 'escape' });
   }, [isMenuOpen]);
 
+  /** Shows the battles of a turn on the map and lets them be heard. Returns for how many ms. They are only there to look at: when that fails, the game goes on without them. */
+  const showBattles = useCallback((old: GameState): number => {
+    try {
+      const { length, fights } = mapRef.current?.play(fightsOf(world, old, game.events, game.state)) ?? NOTHING_WATCHED;
+      if (length > 0) sounds?.playScene(sceneCues(fights, battleKind(world.bundle)));
+      return length;
+    } catch (cause) {
+      console.error(cause);
+      return 0;
+    }
+  }, [game, sounds, world]);
+
   /** Ends the turn, which takes at least `shortest` ms. Whoever asks for it while a turn is being worked out waits for that one. */
   const finishTurn = useCallback((shortest: number): Promise<void> => {
     if (endingRef.current) return endingRef.current;
     const showEnding = setTimeout(() => setIsEnding(true), shortest > 0 ? 0 : SLOW_TURN);
     setHasFailed(false);
-    const before = game.events;
+    const { events: before, state: old } = game;
+    hold();
     const turn = game.endTurn().then((outcome) => {
-      if (outcome !== 'done') return outcome;
+      if (outcome !== 'done') {
+        release();
+        return outcome;
+      }
       save();
       setProblem('');
-      showStops(gatherStops(game.state, stopReasons(game.state, game.events, before), game.events));
+      const wanted = wantedStops(gatherStops(game.state, stopReasons(game.state, game.events, before), game.events), preferencesRef.current.skipped);
+      const isUrgent = wanted.length > 0 || game.state.outcome !== null;
+      const { events } = game;
+      const length = showBattles(old);
+      showStops(wanted);
+      // A pop-up has a sound of its own, and so has the end of the game.
+      begin(length, isUrgent, () => {
+        if (!isUrgent) onNews(events);
+      });
       return outcome;
+    }).catch((cause: unknown) => {
+      // The turn itself is over. Whatever went wrong afterwards must not lock the game.
+      console.error(cause);
+      release();
+      return null;
     });
     endingRef.current = Promise.all([turn, pause(shortest)]).then(([result]) => {
       clearTimeout(showEnding);
@@ -223,7 +288,7 @@ export function GameScreen({ world, start, onExit }: Props) {
       setHasFailed(result === 'failed');
     });
     return endingRef.current;
-  }, [game, save, showStops]);
+  }, [begin, game, hold, onNews, release, save, showBattles, showStops]);
   const { calendar } = world.bundle.campaign;
   const clock = useMemo(() => (calendar ? new RunningClock(calendar.daysPerTurn, async () => {
     await finishTurn(0);
@@ -235,18 +300,41 @@ export function GameScreen({ world, start, onExit }: Props) {
     void finishTurn(SHORTEST_TURN);
   }, [finishTurn]);
 
+  /** What has been heard of the pop-ups of a turn. */
+  const heardRef = useRef<{ turn: number; stops: Set<unknown>; hasRung: boolean }>({ turn: 0, stops: new Set(), hasRung: false });
+  const shownStop = stops.isShown ? stops.current : null;
+  useEffect(() => {
+    if (!shownStop) return;
+    const { turn } = game.state;
+    if (heardRef.current.turn !== turn) heardRef.current = { turn, stops: new Set(), hasRung: false };
+    const heard = heardRef.current;
+    // Offers are read from the state anew after every change.
+    const id = needsAnswer(shownStop) ? shownStop.other : shownStop;
+    if (heard.stops.has(id)) return;
+    heard.stops.add(id);
+    const sound = stopSound(shownStop, heard.hasRung);
+    if (sound === 'stop') heard.hasRung = true;
+    if (sound) sounds?.play(sound);
+  }, [game, shownStop, sounds]);
+
   /** A question comes first: no key may act behind it. */
-  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null || selection.realm !== null || stops.isShown;
+  const isAsking = isMenuOpen || isLeaving || isDrafting || confirmWar !== null || sailing !== null || selection.isDisbanding || selection.cancelling !== null || selection.leaving !== null || selection.realm !== null || stops.isShown || isWatching;
   const isOver = state.outcome !== null;
   // What waits for an answer comes before the time.
   const onToggle = () => (stops.current ? stops.reopen() : clock?.toggle());
   // With a calendar the bar of the time has this key.
   useShortcut('pause', clock || isLocked || isAsking ? null : stops.current ? stops.reopen : onEndTurn);
-  useEffect(() => clock?.hold(isAsking || isEnding), [clock, isAsking, isEnding]);
+  useEffect(() => clock?.hold(isAsking || isEnding || isHeld), [clock, isAsking, isEnding, isHeld]);
   // It only runs on when the player says so.
   useEffect(() => {
     if (stops.isShown || isOver) clock?.stop();
   }, [clock, isOver, stops.isShown]);
+  useEffect(() => {
+    clock?.setSpeed(preferencesRef.current.speed);
+    return clock?.subscribe(() => {
+      if (clock.speed !== preferencesRef.current.speed) onPreferences({ speed: clock.speed });
+    });
+  }, [clock, onPreferences]);
   useEffect(() => {
     if (!clock) return;
     let { turn } = game.state;
@@ -328,7 +416,7 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (list === 'army') return <CorpsList game={game} onCorps={onCorps} onClose={onClose} />;
     if (list === 'countries') return <CountriesPanel game={game} onFaction={onFaction} onClose={onClose} />;
     if (list === 'wars') return <WarsPanel game={game} onFaction={onFaction} onClose={onClose} />;
-    return list && <LogPanel game={game} startTurn={start.turn} onShow={onShow} onClose={onClose} />;
+    return list && <LogPanel game={game} log={log} startTurn={start.turn} onShow={onShow} onClose={onClose} />;
   };
   const renderDetails = () => {
     if (draft && demand) {
@@ -379,7 +467,7 @@ export function GameScreen({ world, start, onExit }: Props) {
         <div className="hud">
           {renderList()}
           {renderDetails()}
-          <Rail game={game} open={list} onList={(next) => { setProblem(''); send({ type: 'list', list: next }); }} />
+          <Rail game={game} log={log} open={list} onList={(next) => { setProblem(''); send({ type: 'list', list: next }); }} />
           <TopBar game={game} clock={clock} isEnding={isEnding} onEndTurn={onEndTurn} onCountry={() => (faction === state.player ? send({ type: 'closeFaction' }) : onFaction(state.player))} onMenu={() => setIsMenuOpen(!isMenuOpen)} />
           {clock && <TimeBar clock={clock} isLocked={isOver} onToggle={onToggle} />}
           <WaitingStop game={game} stops={stops} />
@@ -408,7 +496,8 @@ export function GameScreen({ world, start, onExit }: Props) {
           </div>
         </div>
         {!isLeaving && !isMenuOpen && <StopPopup game={game} stops={{ ...stops, next: onNextStop }} problem={problem} canRun={clock !== null} onDeed={onDeed} onRun={() => clock?.toggle()} />}
-        {state.outcome && ending && <Ending game={game} isSeen={ending === 'page'} onMap={onMap} onExit={onEndExit} />}
+        {isWatching && <SceneCover onSkip={skip} />}
+        {state.outcome && ending && !isHeld && <Ending game={game} isSeen={ending === 'page'} onMap={onMap} onExit={onEndExit} />}
       </main>
     </ShortcutGate></BundleContext>
   );

@@ -29,5 +29,9 @@
     }
   ],
   "provinceBorderPx": 0.8,
-  "factionBorderPx": 1.7
+  "factionBorderPx": 1.7,
+  "battleEras": {
+    "thuoc-sung": "guns",
+    "can-dai": "guns"
+  }
 }

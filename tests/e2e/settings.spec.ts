@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_KEYS } from '../../src/ui/shortcuts.ts';
 import { keyWords, SHORTCUT_WORDS } from '../../src/ui/words.ts';
 import { editJson, tinyPacks } from '../helpers/tinyPacks.ts';
-import { cardsOf, changeState, clickMap, mapReady, stateOf, stopReady } from './helpers.ts';
+import { cardsOf, changeState, clickMap, mapReady, openList, stateOf, stopReady } from './helpers.ts';
 import { launchApp, newUserData } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -48,7 +48,7 @@ test('in the smallest window everything is reached by scrolling down', async () 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(960, 600));
   await button(page, 'Cài đặt').click();
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
-  const { across, down } = await page.locator('.settings .keys').evaluate((one) => ({ across: one.scrollWidth - one.clientWidth, down: one.scrollHeight - one.clientHeight }));
+  const { across, down } = await page.locator('.settings .choices').evaluate((one) => ({ across: one.scrollWidth - one.clientWidth, down: one.scrollHeight - one.clientHeight }));
   expect(across).toBe(0);
   expect(down).toBeGreaterThan(0);
   await close();
@@ -190,5 +190,77 @@ test('no key held with Cmd loads the page again or makes it larger', async () =>
   });
   for (const role of ['reload', 'forcereload', 'zoomin', 'zoomout', 'resetzoom', 'toggledevtools']) expect(roles).not.toContain(role);
   for (const role of ['copy', 'paste', 'minimize', 'quit']) expect(roles).toContain(role);
+  await close();
+});
+
+const checkOf = (page: Page, name: string) => settings(page).getByRole('checkbox', { name, exact: true });
+/** At the end of this turn the other side takes c, and nobody can do anything else. */
+const loseLand = (page: Page) => changeState(page, (s) => {
+  s.random = 1;
+  s.owner = [1, 1, 1, 2];
+  s.occupier = [0, 0, 0, 0];
+  s.wall = s.wall.map(() => 0);
+  s.truces = [];
+  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
+  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }] }];
+  const corps = (id: number, faction: number, at: number, men: number) => ({ ...s.corps[0]!, id, number: id, faction, at, order: null, engaged: false, resting: false, raised: men, full: men, lost: 0, units: [{ ...s.corps[0]!.units[0]!, men }] });
+  s.corps = [corps(1, 0, 0, 3000), { ...corps(2, 1, 3, 15_000), order: { type: 'attack', to: 2 } }];
+  s.nextCorpsId = 3;
+});
+
+test('what does not stop the time is only told in the log, also after the app was closed', async () => {
+  const { app, page, userData } = await open();
+  await button(page, 'Cài đặt').click();
+  await expect(settings(page).getByRole('checkbox', { name: 'Xin ngưng chiến (luôn dừng)' })).toBeDisabled();
+  await checkOf(page, 'Mất tỉnh').uncheck();
+  await app.close();
+
+  const again = await open(userData);
+  await button(again.page, 'Cài đặt').click();
+  await expect(checkOf(again.page, 'Mất tỉnh')).not.toBeChecked();
+  await expect(checkOf(again.page, 'Giữ được đất')).toBeChecked();
+  await button(again.page, 'Quay lại').click();
+  await play(again.page);
+  await loseLand(again.page);
+  await button(again.page, 'x5').click();
+  await button(again.page, 'Chạy').click();
+  await expect.poll(async () => (await stateOf(again.page)).turn).toBe(2);
+  expect((await stateOf(again.page)).occupier[2]).toBe(2);
+  await openList(again.page, 'Nhật ký');
+  await expect(again.page.getByRole('region', { name: 'Nhật ký' })).toContainText('Tỉnh C');
+  await expect(again.page.locator('.event')).toHaveCount(0);
+  await expect(button(again.page, 'Dừng')).toBeVisible();
+  await again.close();
+});
+
+test('the speed is remembered, but the days wait to be let run', async () => {
+  const { app, page, userData } = await open();
+  await play(page);
+  await button(page, 'x4').click();
+  await expect(button(page, 'x4')).toHaveAttribute('aria-pressed', 'true');
+  await app.close();
+
+  const again = await open(userData);
+  await button(again.page, /^Chơi tiếp/).first().click();
+  await mapReady(again.page);
+  await expect(button(again.page, 'x4')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(again.page, 'Chạy')).toBeVisible();
+  await again.close();
+});
+
+test('the keys and what stops the time go back to their defaults apart from each other', async () => {
+  const { page, close } = await open();
+  await button(page, 'Cài đặt').click();
+  await checkOf(page, 'Ngưng chiến').uncheck();
+  await keyOf(page, 'Tiến công').click();
+  await page.keyboard.press('j');
+  await button(page, 'Về mặc định').click();
+  await expect(keyOf(page, 'Tiến công')).toHaveText('A');
+  await expect(checkOf(page, 'Ngưng chiến')).not.toBeChecked();
+  await keyOf(page, 'Tiến công').click();
+  await page.keyboard.press('j');
+  await button(page, 'Dừng khi có mọi việc').click();
+  await expect(checkOf(page, 'Ngưng chiến')).toBeChecked();
+  await expect(keyOf(page, 'Tiến công')).toHaveText('J');
   await close();
 });

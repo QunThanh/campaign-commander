@@ -59,6 +59,24 @@ test('time stands until the player lets it run; then it ends one turn after the 
   await close();
 });
 
+test('the log goes back several turns, under the day each began', async () => {
+  const { page, close } = await open();
+  const build = (building: string) => changeState(page, (s, id) => { s.works = s.works.map((_, i) => (i === 0 ? { building: id, left: 1, turns: 1, paid: 0 } : null)); }, building);
+  const log = page.getByRole('region', { name: 'Nhật ký' });
+  const count = page.getByRole('button', { name: 'Nhật ký', exact: true }).locator('.count');
+  for (const turn of [2, 3]) {
+    await build('trai');
+    await button(page, 'Hết lượt').click();
+    await expect.poll(() => turnOf(page)).toBe(turn);
+    await expect(button(page, 'Hết lượt')).toBeEnabled();
+    await expect(count).toHaveText('1');
+  }
+  await openList(page, 'Nhật ký');
+  await expect(log.getByRole('heading', { level: 3 })).toHaveText(['21 tháng 1 năm 966 · Lượt 3', '11 tháng 1 năm 966 · Lượt 2']);
+  await expect(log.getByRole('listitem')).toHaveCount(2);
+  await close();
+});
+
 test('Space lets it run and stops it, also right after a click on the button; plus and minus change the speed', async () => {
   const { page, close } = await open();
   await button(page, 'Chạy').click();

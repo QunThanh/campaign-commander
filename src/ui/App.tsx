@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCatalog } from '../core/packs/catalog.ts';
 import type { Catalog, PackIssue } from '../core/packs/types.ts';
 import type { World } from '../core/rules.ts';
@@ -6,7 +6,7 @@ import { startGame } from '../core/setup.ts';
 import type { GameState } from '../core/state.ts';
 import { boonsOf, type Choice } from '../core/story.ts';
 import { Paints } from './art.tsx';
-import { newSeed, packSource } from './bridge.ts';
+import { exposeForTests, newSeed, packSource } from './bridge.ts';
 import { CampaignMenu, type CampaignEntry } from './CampaignMenu.tsx';
 import { GameScreen } from './GameScreen.tsx';
 import { ShortcutContext } from './keys.ts';
@@ -14,7 +14,9 @@ import { loadWorld } from './loadWorld.ts';
 import { readSaved, type SavedNote } from './savedGames.ts';
 import { SetupScreen, type Picked, type Way } from './SetupScreen.tsx';
 import { SettingsScreen } from './SettingsScreen.tsx';
+import { PreferencesContext, readPreferences, writePreferences, type Preferences } from './preferences.ts';
 import { readShortcuts, writeShortcuts, type Shortcuts } from './shortcuts.ts';
+import { SoundBox, SoundContext } from './soundBox.ts';
 import { StoryScreen } from './StoryScreen.tsx';
 
 type Screen =
@@ -33,12 +35,21 @@ async function noteOf(world: World): Promise<SavedNote | null> {
   return saved && { turn: saved.state?.turn ?? null, problem: saved.problem };
 }
 
+/** One for the app: a sound may outlast the screen it began on. */
+function openSounds(): SoundBox {
+  const heard: string[] = [];
+  exposeForTests(heard, '__sounds');
+  return new SoundBox(packSource, undefined, (id) => heard.push(id));
+}
+
 export function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignEntry[] | null>(null);
   const [screen, setScreen] = useState<Screen>({ kind: 'menu' });
   const [isOpening, setIsOpening] = useState(false);
   const [shortcuts, setShortcuts] = useState(readShortcuts);
+  const [preferences, setPreferences] = useState(readPreferences);
+  const [sounds] = useState(openSounds);
   // State updates arrive too late to stop the second click of a double click.
   const openingRef = useRef(false);
   const openCountRef = useRef(0);
@@ -62,7 +73,10 @@ export function App() {
     }
   }, [catalog, update]);
 
-  const play = useCallback((world: World, start: GameState) => setScreen({ kind: 'game', world, start, key: ++openCountRef.current }), []);
+  const play = useCallback((world: World, start: GameState) => {
+    sounds.use(world.bundle.symbolsDirs);
+    setScreen({ kind: 'game', world, start, key: ++openCountRef.current });
+  }, [sounds]);
 
   const onNew = useCallback((id: string) => withWorld(id, async (world) => {
     setScreen({ kind: 'setup', world, saved: await noteOf(world), seed: newSeed(), picked: null });
@@ -83,8 +97,9 @@ export function App() {
     if (screen.kind !== 'setup') return;
     const { world, saved, seed } = screen;
     if (way === 'plain') return start(world, picked, []);
+    sounds.use(world.bundle.symbolsDirs);
     setScreen({ kind: 'story', world, saved, seed, picked, isRandom: way === 'random' });
-  }, [screen, start]);
+  }, [screen, sounds, start]);
 
   const onExit = useCallback(async (world: World) => {
     update(world.bundle.manifest.id, { saved: await noteOf(world) });
@@ -95,6 +110,11 @@ export function App() {
     setShortcuts(all);
     writeShortcuts(all);
   }, []);
+
+  const onPreferences = useCallback((change: Partial<Preferences>) => setPreferences((all) => ({ ...all, ...change })), []);
+  useEffect(() => writePreferences(preferences), [preferences]);
+  useEffect(() => sounds.setOn(preferences.hasSound), [preferences.hasSound, sounds]);
+  const choice = useMemo(() => ({ preferences, onPreferences }), [onPreferences, preferences]);
 
   const onCancel = useCallback(() => setScreen({ kind: 'menu' }), []);
 
@@ -129,5 +149,5 @@ export function App() {
     if (screen.kind === 'settings') return <SettingsScreen shortcuts={shortcuts} onChange={onShortcuts} onBack={onCancel} />;
     return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} onSettings={() => setScreen({ kind: 'settings' })} />;
   };
-  return <ShortcutContext value={shortcuts}><Paints />{renderScreen()}</ShortcutContext>;
+  return <ShortcutContext value={shortcuts}><PreferencesContext value={choice}><SoundContext value={sounds}><Paints />{renderScreen()}</SoundContext></PreferencesContext></ShortcutContext>;
 }

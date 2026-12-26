@@ -1,5 +1,7 @@
 import type { Game } from '../core/game.ts';
 import { placeAt } from '../core/places.ts';
+import type { BattlePlay, Watched } from './battle/play.ts';
+import type { Fight } from './fights.ts';
 import { holderOf } from '../core/state.ts';
 import { lodOf, toScreen, type Lod, type View } from '../core/view.ts';
 import { FONT, placeCards, symbolRadius, type CardBox } from './cards.ts';
@@ -30,6 +32,7 @@ export class Overlay {
   private readonly context: CanvasRenderingContext2D;
   private readonly game: Game;
   private readonly symbols: SymbolSet;
+  private readonly battles: BattlePlay;
   private readonly edges: EdgeLayer;
   private readonly crossings: Crossings;
   private readonly rivers: { path: Path2D; width: number }[];
@@ -41,12 +44,14 @@ export class Overlay {
   private lod: Lod = 'far';
   private sceneAt = -1;
   private boxes: CardBox[] = [];
+  /** With the cards that a scene draws itself. */
+  private placed: CardBox[] = [];
   private readonly showAt: Map<string, 'mid' | 'near'>;
   private readonly widths = new Map<string, number>();
   private readonly outlines = new Map<number, Path2D>();
   private dpr = 1;
 
-  constructor(canvas: HTMLCanvasElement, game: Game, symbols: SymbolSet) {
+  constructor(canvas: HTMLCanvasElement, game: Game, symbols: SymbolSet, battles: BattlePlay) {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Không tạo được lớp vẽ nhãn.');
     const { map, units } = game.bundle;
@@ -54,6 +59,7 @@ export class Overlay {
     this.context = context;
     this.game = game;
     this.symbols = symbols;
+    this.battles = battles;
     this.edges = new EdgeLayer(game.bundle);
     this.crossings = new Crossings(map);
     this.showAt = new Map(units.buildings.map((building) => [building.id, building.showAt]));
@@ -80,8 +86,18 @@ export class Overlay {
     return this.hasTravellers && this.lod !== 'far';
   }
 
-  /** `share`: how much of the turn has gone by. */
-  draw(view: View, marks: Marks, selected: ReadonlySet<number>, dpr: number, share = 0): void {
+  /** Plays the fights of the last turn that are in the window, from where the last frame has shown the cards. */
+  begin(fights: readonly Fight[], view: View, now: number): Watched {
+    return this.battles.begin(fights, view, this.placed, now);
+  }
+
+  /** Whether the next frame will look different although nothing has changed. */
+  get isPlaying(): boolean {
+    return this.battles.isPlaying;
+  }
+
+  /** `share`: how much of the turn has gone by. `now`: ms, for the scenes. */
+  draw(view: View, marks: Marks, selected: ReadonlySet<number>, dpr: number, share = 0, now = 0): void {
     this.dpr = dpr;
     const { canvas, context, game } = this;
     const width = Math.round(view.w * dpr);
@@ -103,7 +119,11 @@ export class Overlay {
     if (lod !== 'far') this.edges.draw(context, view, dpr, scene.edges);
     this.drawChosen(view, dpr, marks);
     drawOrders(context, view, scene, this.crossings, style);
-    this.boxes = placeCards(scene, game.bundle, view, (text, size) => this.widthOf(text, size, 700), this.crossings, share);
+    const widthOf = (text: string, size: number) => this.widthOf(text, size, 700);
+    this.placed = placeCards(scene, game.bundle, view, widthOf, this.crossings, share);
+    this.battles.update(now);
+    // What a scene moves around is neither drawn twice nor clicked.
+    this.boxes = this.placed.filter((box) => !this.battles.takes(box, now));
     const labels = this.geographyLabels(view);
     const signs: Taken[] = [];
     map.provinces.forEach((province, i) => {
@@ -112,12 +132,14 @@ export class Overlay {
       this.drawProvince(i, x, y, view.k, lod, labels, signs, scene);
     });
     if (lod === 'near') labels.push(...this.zoneLabels(view));
-    const fights = lod === 'far' ? [] : drawMarks(context, view, scene, map, style);
+    const fights = lod === 'far' ? [] : drawMarks(context, view, { ...scene, fights: scene.fights.filter((place) => !this.battles.isOpen(place, now)) }, map, style);
     const taken = [...fights, ...signs, ...this.boxes.map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2, w, h: h + 4 }))];
     for (const label of placeLabels(labels, taken)) this.drawText(label);
     const look = { symbols: this.symbols, style, dpr };
+    if (lod !== 'far') this.battles.drawGround(context, view, now);
     for (const box of this.boxes) drawCard(context, box, box.corps !== null && selected.has(box.corps), look);
-    if (lod === 'far') this.drawFarMarks(view, scene);
+    if (lod === 'far') return this.drawFarMarks(view, scene);
+    this.battles.draw(context, view, now, dpr, this.placed, widthOf, (target, box) => drawCard(target, box, false, look));
   }
 
   /** Worked out once per change of the state, never per frame. */

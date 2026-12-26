@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dateOf } from '../core/calendar.ts';
 import { STAGES, type Story, type StoryPack } from '../core/packs/stories.ts';
 import type { World } from '../core/rules.ts';
@@ -8,6 +8,7 @@ import { newSeed } from './bridge.ts';
 import { Life, Star } from './Life.tsx';
 import { Scene } from './Scene.tsx';
 import { useSettled } from './settled.ts';
+import { SoundContext } from './soundBox.ts';
 import { boonWords, startWords, STAGE_NAMES, TEXT } from './words.ts';
 
 const { story: LABEL } = TEXT;
@@ -28,6 +29,11 @@ interface Props {
 export function StoryScreen({ world, stories, player, seed, isRandom, onStart, onBack }: Props) {
   const { bundle } = world;
   const { campaign } = bundle;
+  const sounds = useContext(SoundContext);
+  useEffect(() => {
+    sounds?.play('opening', { isLoop: true });
+    return () => sounds?.hush();
+  }, [sounds]);
   const drawn = useMemo(() => drawStories(stories, player, seed), [player, seed, stories]);
   // Always the answers to the first stories, without gaps.
   const [choices, setChoices] = useState<Choice[]>(() => (isRandom ? chooseForMe(drawn, [], newSeed()) : []));

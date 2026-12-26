@@ -11,7 +11,7 @@ const GAP = 6;
 const REACH = 3; // CSS pixels around a card that still pick it
 const MARGIN = 120;
 
-type WidthOf = (text: string, size: number) => number;
+export type WidthOf = (text: string, size: number) => number;
 
 /** A card on the screen, in CSS pixels. The frame stands around (cx, cy), `size` sets the scale of all parts. */
 export interface CardBox {
@@ -73,6 +73,21 @@ const menText = ({ men }: CardItem): string => men?.toLocaleString('vi-VN') ?? '
 const nameHeight = (size: number): number => Math.max(11.5, size * 0.36);
 const textHeight = (size: number): number => Math.max(8, size * 0.3);
 
+const scaleOf = (item: CardItem, size: number, widthOf: WidthOf): Pick<CardBox, 'size' | 'tabW' | 'menW' | 'item'> => {
+  const name = nameOf(item);
+  return {
+    size, item, menW: item.men === null ? textHeight(size) * 0.9 : widthOf(menText(item), textHeight(size) * 1.35),
+    tabW: name ? widthOf(name, nameHeight(size)) + size * 0.36 : 0,
+  };
+};
+
+/** A card with the middle of its frame at (cx, cy). */
+export function cardBoxAt(item: CardItem, cx: number, cy: number, size: number, widthOf: WidthOf): CardBox {
+  const scale = scaleOf(item, size, widthOf);
+  const { left, right, frameH, tabH, keel } = cardLayout(scale);
+  return { ...scale, corps: item.corps, province: item.province, x: cx - left, y: cy - frameH / 2 - tabH, w: left + right, h: frameH + tabH + keel, cx, cy };
+}
+
 interface OnTheWay { road: string; middle: Point; /** How far it has come since the turn began, in units of the map. */ gone: Point }
 /** Where corps that are told to go somewhere are shown, by corps. Those on the way between the same two provinces share a `road`. */
 function placesOnTheWay(scene: Scene, crossings: Crossings, share: number): Map<number, OnTheWay> {
@@ -93,12 +108,7 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
   if (lod === 'far') return [];
   const boxes: CardBox[] = [];
   const measure = (item: CardItem) => {
-    const size = sizeOf(item, view.k, lod === 'near');
-    const name = nameOf(item);
-    const scale = {
-      size, item, menW: item.men === null ? textHeight(size) * 0.9 : widthOf(menText(item), textHeight(size) * 1.35),
-      tabW: name ? widthOf(name, nameHeight(size)) + size * 0.36 : 0,
-    };
+    const scale = scaleOf(item, sizeOf(item, view.k, lod === 'near'), widthOf);
     const { left, right, frameH, tabH, keel } = cardLayout(scale);
     return { scale, left, right, frameH, keel, h: frameH + tabH + keel };
   };
@@ -140,7 +150,8 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
   return boxes;
 }
 
-function sizeOf({ men, relation }: CardItem, k: number, isNear: boolean): number {
+/** The size of a card at a zoom; `isNear`: at the near level. */
+export function sizeOf({ men, relation }: Pick<CardItem, 'men' | 'relation'>, k: number, isNear: boolean): number {
   if (men === null) return isNear ? 32 : 22;
   if (isNear) return 40;
   return k < SMALL_BELOW || relation === 'other' ? 24 : 27;

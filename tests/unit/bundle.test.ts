@@ -196,6 +196,18 @@ test('a mistake in a parent pack is reported in the parent file', async () => {
   expect((await load(partial)).issues).toMatchObject([{ file: 'packs/symbols/kieu-mot/style.json', path: 'sea' }]);
 });
 
+test('a style may name the eras that fight with guns', async () => {
+  const STYLE = 'symbols/kieu-mot/style.json';
+  expect((await load(tinyPacks())).bundle?.style.battleEras).toEqual({});
+  expect((await load(editJson(tinyPacks(), STYLE, (s) => (s.battleEras = { sau: 'bombs' })))).issues).toMatchObject([{ level: 'error', file: `packs/${STYLE}`, path: 'battleEras.sau' }]);
+
+  let files = editJson(tinyPacks(), 'symbols/kieu-hai/pack.json', (p) => (p.extends = 'kieu-mot'));
+  files = editJson(files, CAMPAIGN, (c) => (c.symbols = 'kieu-hai'));
+  files = editJson(files, STYLE, (s) => (s.battleEras = { xua: 'melee', sau: 'guns' }));
+  files = { ...files, 'symbols/kieu-hai/style.json': '{"battleEras":{"xua":"guns"}}' };
+  expect((await load(files)).bundle?.style.battleEras).toEqual({ xua: 'guns', sau: 'guns' });
+});
+
 test('a building may have an image of its own for the era', async () => {
   const { ['symbols/kieu-mot/buildings/trai.svg']: image, ...files } = tinyPacks();
   expect((await load({ ...files, 'symbols/kieu-mot/buildings/trai-xua.svg': image! })).issues).toEqual([]);

@@ -17,12 +17,13 @@ import { totalOf, type AllianceReason, type Strain, type World } from '../core/r
 import { holderOf, homecoming, isSea, menOf, type AnnexStop, type Corps, type CorpsKind, type Effort, type GameState, type TurnEvent, type Unit, type Work } from '../core/state.ts';
 import type { standingOf } from '../core/standing.ts';
 import type { SendAction } from '../core/targets.ts';
+import type { BattleWords } from '../render/battle/play.ts';
 import type { assimilateEverywhere } from '../core/assimilation.ts';
 import type { forecast } from '../core/stability.ts';
 import { buildPrice, refundOf } from '../core/works.ts';
 import type { SavedNote, SavedProblem } from './savedGames.ts';
 import { KEY_SIGNS, type ShortcutId } from './shortcuts.ts';
-import { bestMuster, borderWith, menAt, provincesOf, retakerOf, type SceneId, type Stop, type StopAct } from './stops.ts';
+import { bestMuster, borderWith, menAt, provincesOf, retakerOf, type OptionalScene, type SceneId, type Stop, type StopAct } from './stops.ts';
 
 // Everything the player reads is here, except messages about faulty packs (core) and graphics (render). Names come from the packs.
 
@@ -183,6 +184,12 @@ export function buildingWords(world: World, state: GameState, province: number, 
 
 export const turnsWords = (turns: number): string => `còn ${turns} lượt`;
 export const dateWords = ({ year, month, day }: GameDate): string => `Ngày ${day} tháng ${month} năm ${year}`;
+/** "21 tháng 2 năm 966 · Lượt 6": the day a turn began. */
+export function turnWords(calendar: Calendar | null, turn: number): string {
+  if (!calendar) return TEXT.game.turn(turn);
+  const { year, month, day } = dateOf(calendar, turn);
+  return `${day} tháng ${month} năm ${year} · ${TEXT.game.turn(turn)}`;
+}
 /** "4 lượt (40 ngày)". `day`: days of this turn that have gone by already. */
 export const lengthWords = (calendar: Calendar | null, turns: number, day = 0): string => `${turns} lượt${calendar ? ` (${Math.max(0, turns * calendar.daysPerTurn - day)} ngày)` : ''}`;
 /** "còn 2 lượt (20 ngày)", for what is being built */
@@ -982,6 +989,15 @@ export const SHORTCUT_WORDS: Record<ShortcutId, string> = {
   zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', home: 'Về vùng chính',
 };
 
+/** What is written over a battle on the map. */
+export const BATTLE_WORDS: BattleWords = { lost: (men) => `−${numberWords(men)}`, wall: (damage) => `Tường −${Math.round(damage)}`, breach: 'Vỡ thành!' };
+
+/** Kinds of pop-ups, as they are chosen in the settings. */
+export const STOP_NAMES: Record<OptionalScene, string> = {
+  war: 'Bị tuyên chiến, có kẻ thù mới', lost: 'Mất tỉnh', held: 'Giữ được đất', riot: 'Sắp hoặc đang bạo loạn', seceded: 'Tỉnh ly khai', gone: 'Mất quân đoàn', back: 'Quân phải bỏ lệnh',
+  deserted: 'Quân bỏ đi vì thiếu lương', truce: 'Ngưng chiến', surrender: 'Ký hòa ước thua', apart: 'Liên minh hết, nhập đất hỏng', vassal: 'Chư hầu muốn bỏ hoặc đã bỏ',
+};
+
 /** Fixed labels, by the part of the interface they stand in. */
 export const TEXT = {
   cancel: 'Thôi',
@@ -998,7 +1014,8 @@ export const TEXT = {
     start: 'Bắt đầu', tell: 'Kể chuyện đời tôi', random: 'Ngẫu nhiên hết', back: 'Về menu', startAnew: 'Bắt đầu ván mới', replace: 'Bỏ ván cũ, bắt đầu',
   },
   settings: {
-    name: 'Cài đặt', help: 'Bấm vào một phím để đổi. Trong ván, giữ Cmd (Windows: Ctrl) để xem phím.', press: 'Nhấn phím…', reset: 'Về mặc định',
+    name: 'Cài đặt', sound: 'Âm thanh', hasSound: 'Bật tiếng', stops: 'Dừng khi', stopsHelp: 'Việc không chọn thì ngày vẫn chạy, tin nằm trong Nhật ký.', allStops: 'Dừng khi có mọi việc', offer: 'Xin ngưng chiến (luôn dừng)', keys: 'Phím tắt',
+    help: 'Bấm vào một phím để đổi. Trong ván, giữ Cmd (Windows: Ctrl) để xem phím.', press: 'Nhấn phím…', reset: 'Về mặc định',
     swapped: (name: string) => `Đã đổi chỗ với ${name}.`,
     groups: { time: 'Thời gian', orders: 'Quân đang chọn', raise: 'Tuyển quân, xây dựng', lists: 'Mở bảng', map: 'Bản đồ' },
     problems: {
@@ -1027,7 +1044,7 @@ export const TEXT = {
   },
   ending: { skip: 'Bỏ qua', again: 'Xem lại', map: 'Xem bản đồ', page: 'Trang kết', history: 'Trong sử', held: (provinces: number, all: number) => `${provinces} trên ${all} tỉnh` },
   log: {
-    name: 'Nhật ký', note: 'Lượt vừa rồi', empty: 'Không có gì đáng kể.',
+    name: 'Nhật ký', note: '5 lượt gần nhất', empty: 'Không có gì đáng kể.',
     notSaved: 'Nhật ký không được lưu cùng ván, nên không xem lại được những gì xảy ra trước khi mở ván.',
   },
   corps: {

@@ -98,7 +98,28 @@ function markMain(orders: OrderItem[]): void {
   for (const order of largest.values()) order.isMain = true;
 }
 
-const RELATION_ORDER: Relation[] = ['self', 'ally', 'enemy', 'other'];
+/** A corps the player may know everything about. */
+export function singleCard(world: World, state: GameState, corps: Corps): CardItem {
+  const { bundle, rules } = world;
+  return {
+    corps: corps.id, province: corps.at, relation: relationOf(state, corps.faction), number: corps.number, men: menOf(corps), image: imageOf(bundle, corps.units, corps.engines > 0), rank: rankOf(bundle.balance, corps),
+    strain: rules.supply.strain(world, state, corps), far: false, atSea: isSea(state, corps.at),
+  };
+}
+
+/** Several corps of one side in a place: how many men, but not which corps. */
+export function totalCard({ bundle }: World, state: GameState, place: number, faction: number, corps: readonly Corps[]): CardItem {
+  return {
+    corps: null, province: place, relation: relationOf(state, faction), number: null, men: corps.reduce((sum, one) => sum + menOf(one), 0),
+    image: imageOf(bundle, corps.flatMap((one) => one.units), corps.length > 0 && corps.every((one) => one.engines > 0)), rank: 0, strain: null, far: false, atSea: isSea(state, place),
+  };
+}
+
+/** The "?" of a place out of sight. */
+export const unknownCard = (place: number, relation: Relation, far: boolean): CardItem =>
+  ({ corps: null, province: place, relation, number: null, men: null, image: null, rank: 0, strain: null, far, atSea: false });
+
+export const RELATION_ORDER: readonly Relation[] = ['self', 'ally', 'enemy', 'other'];
 
 export function sceneOf(world: World, state: GameState, events: readonly TurnEvent[]): Scene {
   return withCorpsIndex(state, () => {
@@ -108,15 +129,9 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
     const isOurs = (corps: Corps) => relation(corps.faction) === 'self' || relation(corps.faction) === 'ally';
     const middle = new Set(bundle.units.buildings.flatMap(({ id, showAt }) => (showAt === 'mid' ? [id] : [])));
 
-    const single = (corps: Corps): CardItem => ({
-      corps: corps.id, province: corps.at, relation: relation(corps.faction), number: corps.number, men: menOf(corps), image: imageOf(bundle, corps.units, corps.engines > 0), rank: rankOf(bundle.balance, corps),
-      strain: rules.supply.strain(world, state, corps), far: false, atSea: isSea(state, corps.at),
-    });
-    const total = (province: number, faction: number, corps: readonly Corps[]): CardItem => ({
-      corps: null, province, relation: relation(faction), number: null, men: corps.reduce((sum, one) => sum + menOf(one), 0),
-      image: imageOf(bundle, corps.flatMap((one) => one.units), corps.every((one) => one.engines > 0)), rank: 0, strain: null, far: false, atSea: isSea(state, province),
-    });
-    const unknown = (province: number, about: Relation, far: boolean): CardItem => ({ corps: null, province, relation: about, number: null, men: null, image: null, rank: 0, strain: null, far, atSea: false });
+    const single = (corps: Corps) => singleCard(world, state, corps);
+    const total = (province: number, faction: number, corps: readonly Corps[]) => totalCard(world, state, province, faction, corps);
+    const unknown = unknownCard;
 
     /** One card for each foreign country with corps there. */
     const totalsOf = (place: number, here: readonly Corps[]): CardItem[] => {

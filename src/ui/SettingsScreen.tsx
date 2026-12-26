@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { codeOf, hasModifier } from './keys.ts';
+import { PreferencesContext } from './preferences.ts';
 import { assign, DEFAULT_KEYS, GROUPS, keyProblem, type ShortcutId, type Shortcuts } from './shortcuts.ts';
-import { keyWords, SHORTCUT_WORDS, TEXT } from './words.ts';
+import { OPTIONAL_SCENES, type OptionalScene } from './stops.ts';
+import { keyWords, SHORTCUT_WORDS, STOP_NAMES, TEXT } from './words.ts';
 
 interface Props { shortcuts: Shortcuts; onChange: (all: Shortcuts) => void; onBack: () => void }
 
-/** Which key does what: click a key, then press another one. */
+/** What stops the time, and which key does what: click a key, then press another one. */
 export function SettingsScreen({ shortcuts, onChange, onBack }: Props) {
+  const { preferences: { hasSound, skipped }, onPreferences } = useContext(PreferencesContext);
   /** The action that waits for its new key. */
   const [waiting, setWaiting] = useState<ShortcutId | null>(null);
   const [note, setNote] = useState<{ id: ShortcutId; text: string } | null>(null);
@@ -43,6 +46,10 @@ export function SettingsScreen({ shortcuts, onChange, onBack }: Props) {
     setWaiting(null);
     onChange({ ...DEFAULT_KEYS });
   };
+  const onStop = (scene: OptionalScene) => onPreferences({ skipped: skipped.includes(scene) ? skipped.filter((one) => one !== scene) : [...skipped, scene] });
+  const renderStop = (scene: OptionalScene) => (
+    <li key={scene}><label className="check"><input type="checkbox" checked={!skipped.includes(scene)} onChange={() => onStop(scene)} />{STOP_NAMES[scene]}</label></li>
+  );
   const renderRow = (id: ShortcutId) => {
     const isWaiting = waiting === id;
     const key = isWaiting ? TEXT.settings.press : keyWords(shortcuts[id]);
@@ -57,15 +64,38 @@ export function SettingsScreen({ shortcuts, onChange, onBack }: Props) {
   return (
     <main className="setup settings" aria-label={TEXT.settings.name}>
       <header>
-        <div><h1>{TEXT.settings.name}</h1><p>{TEXT.settings.help}</p></div>
+        <h1>{TEXT.settings.name}</h1>
         <div className="buttons">
-          <button type="button" onClick={onDefault}>{TEXT.settings.reset}</button>
           <button type="button" className="primary" onClick={onBack}>{TEXT.back}</button>
         </div>
       </header>
-      <div className="keys"><div>
-        {GROUPS.map(({ id, shortcuts: ids }) => <section key={id}><h2>{TEXT.settings.groups[id]}</h2><ul>{ids.map(renderRow)}</ul></section>)}
-      </div></div>
+      <div className="choices">
+        <section aria-labelledby="settings-sound">
+          <div className="title"><h2 id="settings-sound">{TEXT.settings.sound}</h2></div>
+          <label className="check"><input type="checkbox" checked={hasSound} onChange={() => onPreferences({ hasSound: !hasSound })} />{TEXT.settings.hasSound}</label>
+        </section>
+        <section aria-labelledby="settings-stops">
+          <Title id="settings-stops" name={TEXT.settings.stops} help={TEXT.settings.stopsHelp} reset={TEXT.settings.allStops} onReset={() => onPreferences({ skipped: [] })} />
+          <ul className="checks">
+            <li><label className="check"><input type="checkbox" checked disabled />{TEXT.settings.offer}</label></li>
+            {OPTIONAL_SCENES.map(renderStop)}
+          </ul>
+        </section>
+        <section aria-labelledby="settings-keys">
+          <Title id="settings-keys" name={TEXT.settings.keys} help={TEXT.settings.help} reset={TEXT.settings.reset} onReset={onDefault} />
+          <div className="keys">
+            {GROUPS.map(({ id, shortcuts: ids }) => <div key={id} className="group"><h3>{TEXT.settings.groups[id]}</h3><ul>{ids.map(renderRow)}</ul></div>)}
+          </div>
+        </section>
+      </div>
     </main>
   );
 }
+
+interface TitleProps { id: string; name: string; help: string; reset: string; onReset: () => void }
+const Title = ({ id, name, help, reset, onReset }: TitleProps) => (
+  <div className="title">
+    <div><h2 id={id}>{name}</h2><p className="muted">{help}</p></div>
+    <button type="button" onClick={onReset}>{reset}</button>
+  </div>
+);

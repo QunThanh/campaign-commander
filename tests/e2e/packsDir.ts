@@ -23,3 +23,10 @@ export async function storyPacks(): Promise<string> {
   await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), stories: 'muoi-hai-su-quan' }));
   return root;
 }
+
+/** The same, with everything the game itself has in its symbols: pictures and sounds too. */
+export async function livelyPacks(): Promise<string> {
+  const root = await storyPacks();
+  await cp(path.resolve('packs/symbols'), path.join(root, 'symbols'), { recursive: true });
+  return root;
+}

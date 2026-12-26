@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { framesOf } from '../../core/chronicle.ts';
 import type { Game } from '../../core/game.ts';
 import { EVE } from '../../core/packs/stories.ts';
 import { optionOf } from '../../core/story.ts';
 import { useOwnKeys } from '../keys.ts';
 import { useSettled } from '../settled.ts';
+import { SoundContext } from '../soundBox.ts';
 import { TEXT } from '../words.ts';
 import { EndPage } from './EndPage.tsx';
 import { Film, type Shot } from './Film.tsx';
@@ -41,6 +42,16 @@ export function Ending({ game, isSeen, onMap, onExit }: Props) {
   const part = parts[Math.min(step, parts.length - 1)];
   const onNext = useCallback(() => setStep((now) => now + 1), []);
   const isReady = useSettled(step);
+  const sounds = useContext(SoundContext);
+  const onMusic = useCallback(() => sounds?.play(hasWon ? 'victory' : 'defeat'), [hasWon, sounds]);
+  useEffect(() => {
+    if (!isSeen) onMusic();
+    return () => sounds?.hush();
+  }, [isSeen, onMusic, sounds]);
+  const onAgain = () => {
+    onMusic();
+    setStep(0);
+  };
   useOwnKeys({ isReady, onSpace: part === 'page' ? null : onNext, onEscape: part === 'page' ? onMap : onNext });
 
   // As a modal dialog it takes the focus from everything behind it.
@@ -54,7 +65,7 @@ export function Ending({ game, isSeen, onMap, onExit }: Props) {
       <div inert={!isReady}>
         {part === 'film' && <Film shots={shots} onEnd={onNext} />}
         {part === 'timelapse' && <Timelapse game={game} frames={frames} onEnd={onNext} />}
-        {part === 'page' && <EndPage game={game} isReady={isReady} onAgain={parts.length > 1 ? () => setStep(0) : null} onMap={onMap} onExit={onExit} />}
+        {part === 'page' && <EndPage game={game} isReady={isReady} onAgain={parts.length > 1 ? onAgain : null} onMap={onMap} onExit={onExit} />}
         {part !== 'page' && <button type="button" className="skip" onClick={onNext}>{TEXT.ending.skip}</button>}
       </div>
     </dialog>

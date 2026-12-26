@@ -10,8 +10,8 @@ export const packSource: PackSource = bridge.packs;
 export const saves: SaveStore = bridge.saves;
 
 /** Gives end-to-end tests access to live state. Does nothing in normal use. */
-export function exposeForTests(value: unknown): void {
-  if (bridge.isE2E) Object.assign(globalThis, { __e2e: value });
+export function exposeForTests(value: unknown, name = '__e2e'): void {
+  if (bridge.isE2E) Object.assign(globalThis, { [name]: value });
 }
 
 /** Decides everything left to chance in a new game. Always the same in tests. */
