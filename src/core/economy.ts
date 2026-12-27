@@ -1,8 +1,10 @@
 import { loseForGood, type Turn } from './battle.ts';
 import { enemiesOf } from './diplomacy.ts';
 import type { TaxLevel } from './packs/types.ts';
+import { owedBy } from './relations.ts';
 import { totalOf, type Income, type World } from './rules.ts';
-import { menOf, type GameState } from './state.ts';
+import { repairsWithin } from './works.ts';
+import { homecoming, menOf, type Corps, type GameState } from './state.ts';
 
 /** What every faction has to pay its corps this turn, in whole money, in one pass over the corps. */
 export function wagesOf(w: World, s: GameState): number[] {
@@ -20,9 +22,18 @@ export interface Books extends Income {
   /** What it pays for countries it is annexing. When the money is not enough for all of them, `stopsAnnexing` is true and the youngest end. */
   annexation: number;
   stopsAnnexing: boolean;
+  /** What melts away because there is too much. */
+  inflation: number;
+  /** What the player pays for walls that are put up again, as far as the money goes. */
+  repairs: number;
+  /** The most it can keep of which nothing melts away. */
+  safe: number;
   change: number;
-  /** Not enough for the wages. */
+  /** Not enough for the wages: the treasury goes below nothing. */
   isShort: boolean;
+  /** Turns in a row it will have been in debt after the next one, 0 when it will not be; after more than `debtTurns` it is bankrupt. */
+  debt: number;
+  debtTurns: number;
   isPaused: boolean;
 }
 
@@ -36,18 +47,33 @@ export function assimilationCosts(w: World, s: GameState): number[] {
   return costs.map(Math.round);
 }
 
+/** Whether a country has been in debt for too long. */
+export const isBankrupt = (w: World, s: GameState, faction: number): boolean => (s.factions[faction]?.debt ?? 0) > w.bundle.balance.economy.debtTurns;
+
+/** What is left of the money of a country once it has paid its corps, those it assimilates and what melts away. Wages come first. */
+function settled(w: World, s: GameState, faction: number, income: number, wages: number, cost: number, safe: number): Pick<Books, 'isPaused' | 'assimilation' | 'inflation'> & { left: number } {
+  const paid = (s.factions[faction]?.money ?? 0) + income - wages;
+  const isPaused = cost > Math.max(0, paid);
+  const assimilation = isPaused ? 0 : cost;
+  const inflation = w.rules.economy.inflation(w, paid - assimilation - owedBy(s, faction), safe);
+  return { isPaused, assimilation, inflation, left: paid - assimilation - inflation };
+}
+
 export function booksOf(w: World, s: GameState, faction: number): Books {
   const income = w.rules.economy.incomes(w, s)[faction] ?? { tax: 0, buildings: 0, ports: 0, trade: 0, tribute: 0 };
   const [money, wages] = [s.factions[faction]?.money ?? 0, wagesOf(w, s)[faction] ?? 0];
-  const cost = assimilationCosts(w, s)[faction] ?? 0;
-  const left = money + totalOf(income) - wages;
-  const isPaused = cost > Math.max(0, left);
-  const assimilation = isPaused ? 0 : cost;
+  const [cost, safe] = [assimilationCosts(w, s)[faction] ?? 0, w.rules.economy.safeMoney(w, s)[faction] ?? 0];
+  const { isPaused, assimilation, inflation, left } = settled(w, s, faction, totalOf(income), wages, cost, safe);
   const due = s.annexations.filter((one) => one.by === faction && enemiesOf(s, one.of).length === 0);
   let annexation = 0;
-  for (const { perTurn } of due) if (annexation + perTurn <= Math.max(0, left) - assimilation) annexation += perTurn;
+  for (const { perTurn } of due) if (annexation + perTurn <= left) annexation += perTurn;
   const stopsAnnexing = annexation < due.reduce((sum, { perTurn }) => sum + perTurn, 0);
-  return { ...income, money, wages, assimilation, annexation, stopsAnnexing, change: totalOf(income) - wages - assimilation - annexation, isShort: left < 0, isPaused };
+  const isShort = left < 0;
+  const repairs = faction === s.player ? repairsWithin(w, s, faction, left - annexation) : 0;
+  return {
+    ...income, money, wages, assimilation, annexation, stopsAnnexing, inflation, repairs, safe, change: totalOf(income) - wages - assimilation - inflation - annexation - repairs,
+    isShort, debt: isShort ? (s.factions[faction]?.debt ?? 0) + 1 : 0, debtTurns: w.bundle.balance.economy.debtTurns, isPaused,
+  };
 }
 
 /** The state as it would be if a country had another level of taxes. */
@@ -75,7 +101,16 @@ export function gainOf(w: World, s: GameState, province: number, building: strin
   };
 }
 
-/** Every unpaid corps loses the same share of its men, one at least. */
+/** A share of the men of a corps goes back to the people of the provinces they came from. */
+export function sendHome(s: GameState, corps: Corps, share: number): void {
+  const units = [{ class: '', lag: 0, men: loseForGood(corps, share) }];
+  for (const [province, men] of homecoming({ units, homes: corps.homes })) {
+    s.people[province] = (s.people[province] ?? 0) + men;
+    s.peak[province] = Math.max(s.peak[province] ?? 0, s.people[province] ?? 0);
+  }
+}
+
+/** Every corps of a bankrupt country loses the same share of its men, one at least. They are gone, not back at home. */
 function desert(t: Turn, faction: number, share: number): void {
   let men = 0;
   for (const corps of t.s.corps) {
@@ -87,28 +122,40 @@ function desert(t: Turn, faction: number, share: number): void {
   if (men > 0) t.events.push({ type: 'deserted', faction, men });
 }
 
-/** Lords take in their income, pay their corps and what they assimilate; where the money ends, men leave. Chieftains have no part in it. */
+/** Counts the turns of debt. Whoever has owed for too long is bankrupt, and its men begin to leave. */
+function countDebt(t: Turn, i: number): void {
+  const { w, s, events } = t;
+  const faction = s.factions[i];
+  if (!faction) return;
+  faction.debt = faction.money < 0 ? faction.debt + 1 : 0;
+  if (faction.debt === 0) return;
+  const limit = w.bundle.balance.economy.debtTurns;
+  if (!isBankrupt(w, s, i)) {
+    events.push({ type: 'indebted', faction: i, turns: faction.debt, limit });
+    return;
+  }
+  if (faction.debt === limit + 1) events.push({ type: 'bankrupt', faction: i });
+  desert(t, i, w.rules.economy.desertion(w));
+}
+
+/** Lords take in their income, pay their corps and what they assimilate, and lose some of what is too much; what is missing is owed. Chieftains have no part in it. */
 export function balanceBooks(t: Turn): void {
   const { w, s, assaulted } = t;
   const incomes = w.rules.economy.incomes(w, s, assaulted).map(totalOf);
-  const [wages, costs] = [wagesOf(w, s), assimilationCosts(w, s)];
+  const [wages, costs, safe] = [wagesOf(w, s), assimilationCosts(w, s), w.rules.economy.safeMoney(w, s)];
   s.factions.forEach((faction, i) => {
     if (!faction.alive || faction.kind === 'chieftain') return;
     const { taxLevel: level, taxed } = faction;
     faction.taxed = { level, turns: Math.min(w.bundle.balance.economy.taxTurns, taxed.level === level ? taxed.turns + 1 : 1) };
-    const [income, wage] = [incomes[i] ?? 0, wages[i] ?? 0];
-    const [cost, paid] = [costs[i] ?? 0, faction.money + income - wage];
-    // Wages come first. Nobody deserts because of this.
-    if (cost > Math.max(0, paid)) t.paused.add(i);
-    const left = t.paused.has(i) ? paid : paid - cost;
-    if (left < 0) {
-      faction.money = 0;
-      desert(t, i, w.rules.economy.desertion(w, -left / wage));
-      return;
-    }
+    const income = incomes[i] ?? 0;
+    const { isPaused, left } = settled(w, s, i, income, wages[i] ?? 0, costs[i] ?? 0, safe[i] ?? 0);
+    if (isPaused) t.paused.add(i);
     // The computer stops saving at some point, but never throws away what it has.
     const most = i === s.player ? Infinity : Math.max(faction.money, w.rules.ai.savings(w, s, i, income));
+    const before = faction.money;
     faction.money = Math.floor(Math.min(left, most));
+    faction.isSinking = faction.money < 0 && faction.money < before;
+    countDebt(t, i);
   });
 }
 

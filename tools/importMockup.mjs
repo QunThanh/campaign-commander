@@ -175,8 +175,8 @@ json('units/sau-thoi-ky/units.json', {
 });
 /** Buildings whose effect differs from the mockup's. */
 const NOTES = {
-  thanh: '+20% thuế, dân tăng thêm 0,25% mỗi lượt', cho: '+30% thuế, dân tăng thêm 0,15% mỗi lượt', ruong: 'Dân tăng thêm 0,5% mỗi lượt', ren: 'Cho tuyển máy công thành',
-  hao: '+15% phòng thủ, biên giới thành hào', trai: 'Tuyển ra quân chính quy, giá tuyển và lương rẻ hơn 25%', ngua: 'Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây',
+  thanh: '+20% thuế, dân tăng thêm 0,25% mỗi lượt, gấp đôi dân binh giữ tỉnh', cho: '+30% thuế, dân tăng thêm 0,15% mỗi lượt', ruong: 'Dân tăng thêm 0,5% mỗi lượt', ren: 'Cho tuyển máy công thành',
+  hao: '+12% phòng thủ, biên giới thành hào', trai: 'Tuyển ra quân chính quy, giá tuyển và lương rẻ hơn 25%', ngua: 'Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây',
   thap: '+5% phòng thủ, thấy quân sau tường thành ở tỉnh giáp ranh',
 };
 /** The mockup has no place for the wounded. */
@@ -186,7 +186,7 @@ const PORT = ['cang', 'Cảng', '+100 tiền mỗi lượt, cho quân xuống bi
 /** In the mockup the town and its walls are one building. */
 /** The picture the user chose for the wall: a stretch of brickwork with battlements. */
 const WALL_ART = '<path d="M2 58V14H13V23H21V14H32V23H32V14H43V23H51V14H62V58Z" fill="#CLOTH"/><path d="M6 34H58M6 46H58M20 34V46M44 34V46M32 46V56M10 46V56M54 46V56M32 24V34" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
-const WALL = ['tuong', 'Tường', '+35% phòng thủ khi còn đủ máu, che quân bên trong, sửa được'];
+const WALL = ['tuong', 'Tường', '+25% phòng thủ khi còn đủ máu, che quân bên trong, sửa được'];
 /** Buildings of the mockup that the game no longer has. */
 const RETIRED = ['kho', 'ben'];
 const BUILDINGS = [...BLD.filter(([id]) => !RETIRED.includes(id)).flatMap(([id, name, note]) => (id === 'thanh' ? [[id, 'Thành', note], WALL] : [[id, name, note]])), MEDIC, PORT];
@@ -211,11 +211,11 @@ json('rules/co-ban/balance.json', {
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   attack: { [regular]: 1.1, [levy]: 0.7, [cavalry]: 1.25, [siege]: 0, [air]: 1.3 },
   defence: { [regular]: 1.3, [levy]: 0.9, [cavalry]: 0.8, [siege]: 0, [air]: 1 },
-  buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang' },
+  buildings: { citadel: 'thanh', wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang' },
   siegeClass: siege, regularClass: regular, levyClass: levy, cavalryClass: cavalry,
   combat: {
-    eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.35, moatBonus: 0.15, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
-    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, captureMen: 21, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, closeWinBonus: 1, wallRepair: 25,
+    eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.25, moatBonus: 0.12, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, openMilitia: 500, capitalMilitia: 2000,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, captureMen: 21, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, closeWinBonus: 1, wallRepair: 25, shellMen: 0.0015, shellMilitia: 0.005, militiaRecovery: 0.1,
   },
   supply: {
     cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2,
@@ -252,13 +252,13 @@ json('rules/co-ban/balance.json', {
     cang: { price: 1500, turns: 3, needs: null, tax: 0, growth: 0, money: 100, coast: true },
   },
   economy: {
-    startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
+    startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, inflationAtWar: 1.5, inflationRate: 0.1, debtTurns: 5, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
     // Engines are no soldiers: the infantry that works them is paid.
     wages: { [regular]: 35, [levy]: 25, [cavalry]: 60, [siege]: 0, [air]: 60 },
     prices: { [regular]: 150, [levy]: 150, [cavalry]: 300, [siege]: 0, [air]: 300 },
   },
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
-  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500 },
+  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'],
   buildableOccupied: ['hao', 'thap'],

@@ -1,5 +1,5 @@
 import { boonOf, cutOf } from '../../../src/core/boons.ts';
-import { hostile } from '../../../src/core/diplomacy.ts';
+import { countriesAtWar, hostile } from '../../../src/core/diplomacy.ts';
 import { heldByFriend } from '../../../src/core/march.ts';
 import { friendlyPairs } from '../../../src/core/relations.ts';
 import { totalOf, type Income, type Rules, type World } from '../../../src/core/rules.ts';
@@ -95,7 +95,20 @@ const economy: Rules['economy'] = {
     return Math.round(first * (balance.economy.growth[land?.terrain ?? 'plain'] + sumOf(w, s, province, 'growth')) * (1 + boonOf(w, s, (s.owner[province] ?? 0) - 1, 'growth')) + ALMOST);
   },
 
-  desertion: (w, missing) => w.bundle.balance.economy.desertion * missing,
+  desertion: (w) => w.bundle.balance.economy.desertion,
+
+  safeMoney(w, s) {
+    const { provincePoints, moneyPerPoint } = w.rules.peace;
+    const points = s.factions.map(() => 0);
+    // Land that is occupied for the time of a war still belongs to its owner.
+    s.owner.forEach((owner, province) => {
+      if (owner > 0) points[owner - 1] = (points[owner - 1] ?? 0) + provincePoints(w, s, province, province === s.factions[owner - 1]?.capital);
+    });
+    const isAtWar = countriesAtWar(s);
+    return points.map((sum, i) => sum * moneyPerPoint(w) * (isAtWar.has(i) ? w.bundle.balance.economy.inflationAtWar : 1));
+  },
+
+  inflation: (w, money, safe) => Math.max(0, Math.round((money - safe) * w.bundle.balance.economy.inflationRate)),
 
   assimilationCost: (w, s, province) => ((s.people[province] ?? 0) * w.rules.stability.foreignShare(s, province) * w.bundle.balance.assimilation.costPerThousand) / 1000,
 };

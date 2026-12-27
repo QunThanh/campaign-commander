@@ -60,7 +60,7 @@ test('land that was held', () => {
   const { s, told } = board();
   s.wall[2] = 45;
   expect(told([fight(2)])).toEqual([{
-    title: 'Bạn giữ được EDGE', text: 'foe đánh EDGE nhưng chưa hạ được.', figures: ['Họ mất: 1.250 quân', 'Bạn mất: 640 quân !', 'Tường còn: 45/100'], acts: ['Tới EDGE', 'Sửa tường'],
+    title: 'Bạn giữ được EDGE', text: 'foe đánh EDGE nhưng chưa hạ được.', figures: ['Họ mất: 1.250 quân', 'Bạn mất: 640 quân !', 'Tường còn: 45/100'], acts: ['Tới EDGE', 'Sửa tường: 250 tiền mỗi lượt'],
   }]);
   expect(told([fight(2), fight(1, { wall: 0 })])[0]).toMatchObject({ title: 'Bạn giữ được 2 tỉnh', text: 'foe đánh EDGE và FIELD nhưng chưa hạ được.', figures: ['Họ mất: 2.500 quân', 'Bạn mất: 1.280 quân !'] });
 });
@@ -172,13 +172,18 @@ test('people who are about to rise, who rise, and who leave', () => {
   expect(told([{ type: 'seceded', province: 2, faction: 2, from: [0, 1], provinces: [2, 3] }])[0]).toMatchObject({ title: 'EDGE và 1 tỉnh khác tách khỏi bạn và foe', figures: ['Đất còn lại: 2 tỉnh'] });
 });
 
-test('men who were not paid', () => {
+test('a treasury below nothing, and what comes of it', () => {
   const { s, corps, told } = board();
   corps('me', 'home', 20_000);
-  s.factions[0]!.money = 0;
-  const [stop] = told([{ type: 'deserted', faction: 0, men: 280 }]);
-  expect(stop).toMatchObject({ title: '280 quân bỏ đi vì thiếu lương', text: 'Kho không đủ trả lương lượt này. Còn thiếu thì lượt sau quân lại bỏ đi tiếp.', acts: ['Chỉnh thuế', 'Xem quân của bạn: Để giải tán bớt'] });
-  expect(stop?.figures).toEqual([expect.stringMatching(/^Thu mỗi lượt: [\d.]+ tiền$/), 'Lương mỗi lượt: 700 tiền !', 'Kho: 0 !']);
+  s.factions[0]!.money = -450;
+  const acts = ['Chỉnh thuế', 'Xem quân của bạn: Để giải tán bớt'];
+  const figures = [expect.stringMatching(/^Thu mỗi lượt: [\d.]+ tiền$/), 'Lương mỗi lượt: 700 tiền !', 'Kho: −450 !'];
+  expect(told([{ type: 'indebted', faction: 0, turns: 1, limit: 5 }])).toEqual([{
+    title: 'Kho đang âm', text: 'Kho không đủ trả lương nên nước bạn mắc nợ. Đang nợ thì không xây, không tuyển quân được. Âm 5 lượt liền thì phá sản: quân đào ngũ, các tỉnh mất ổn định.', figures, acts,
+  }]);
+  const text = 'Kho đã âm quá 5 lượt. Tới khi kho hết âm, mỗi lượt 10% quân bỏ đi hẳn, và lượt nào nợ nhiều thêm thì các tỉnh mất 15 ổn định.';
+  expect(told([{ type: 'bankrupt', faction: 0 }, { type: 'deserted', faction: 0, men: 1000 }])).toEqual([{ title: 'Phá sản: 1.000 quân bỏ đi', text, figures, acts }]);
+  expect(told([{ type: 'bankrupt', faction: 0 }])).toEqual([{ title: 'Nước bạn đã phá sản', text, figures, acts }]);
 });
 
 test('nothing about the men, money, people and works of other countries gets into the words', () => {
@@ -191,12 +196,12 @@ test('nothing about the men, money, people and works of other countries gets int
     const events: TurnEvent[] = [
       fight(1), occupied(2), { type: 'warDeclared', by: 1, on: 0, just: false }, { type: 'destroyed', corps: 99, faction: 0, province: 1 }, { type: 'orderCancelled', corps: mine.id, faction: 0, province: 3 }, { type: 'ceasefire', sides: [0, 1] },
       { type: 'peace', winner: 1, loser: 0, provinces: [2], men: 0, money: 0 }, { type: 'allianceEnded', sides: [0, 2], by: 2 }, { type: 'annexStopped', by: 0, of: 2, why: 'cold' }, { type: 'unrest', provinces: [1], to: 'riot' },
-      { type: 'seceded', province: 1, faction: 2, from: [0], provinces: [1] }, { type: 'vassalLeft', lord: 0, vassal: 2, why: 'strong' }, { type: 'deserted', faction: 0, men: 9 },
+      { type: 'seceded', province: 1, faction: 2, from: [0], provinces: [1] }, { type: 'vassalLeft', lord: 0, vassal: 2, why: 'strong' }, { type: 'deserted', faction: 0, men: 9 }, { type: 'indebted', faction: 0, turns: 1, limit: 5 },
     ];
     return told(events).map(({ title, text, figures }) => [title, text, ...figures]);
   };
   const before = texts();
-  expect(before).toHaveLength(13);
+  expect(before).toHaveLength(14);
   corps('foe', 'far', 90_000);
   corps('third', 'isle', 90_000);
   for (const [i, country] of s.factions.entries()) if (i > 0) country.money = 7;

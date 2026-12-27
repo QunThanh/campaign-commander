@@ -24,6 +24,8 @@ export interface Rules {
   combat: {
     attackPower(w: World, s: GameState, attackers: Corps[], province: number): number;
     defencePower(w: World, s: GameState, province: number): number;
+    /** Men who hold a province besides the corps when none of them is missing. */
+    militia(w: World, s: GameState, province: number): number;
     /** Power of corps that meet on the road, without walls or militia. */
     fieldPower(w: World, s: GameState, corps: Corps[]): number;
     /** How many of its engines the corps still has the men for. */
@@ -34,6 +36,8 @@ export interface Rules {
     wallDamage(w: World, s: GameState, attackers: Corps[], won: boolean): number;
     /** Points a wall loses in one turn to engines that fire from afar. */
     bombardment(w: World, s: GameState, corps: Corps[]): number;
+    /** The shares of the men and of the full militia that are lost behind a wall that loses so many points to engines. */
+    shelling(w: World, damage: number): { men: number; militia: number };
     /** ratio = weaker / stronger, 0..1. Returns the share of men each side keeps. */
     assaultLosses(w: World, ratio: number, won: boolean): { attackers: number; defenders: number };
     clashLosses(w: World, ratio: number): { winner: number; loser: number };
@@ -80,14 +84,18 @@ export interface Rules {
     raiseCost(w: World, s: GameState, province: number, kind: CorpsKind, men: number): number;
     /** New people of a province this turn. */
     growth(w: World, s: GameState, province: number): number;
-    /** Share of the men who leave when that share of the wages is missing. */
-    desertion(w: World, missing: number): number;
+    /** Share of the men who leave a bankrupt country every turn. */
+    desertion(w: World): number;
+    /** How much money every country can keep without losing any of it, all of them in one pass. */
+    safeMoney(w: World, s: GameState): number[];
+    /** What melts away of the money a country has after its wages when only `safe` of it is safe, in whole money. */
+    inflation(w: World, money: number, safe: number): number;
     /** What it costs this turn to assimilate the foreign people of a province. */
     assimilationCost(w: World, s: GameState, province: number): number;
   };
   stability: {
     /** What a turn does to the stability of a province, item by item; nothing where it plays no part. */
-    change(w: World, s: GameState, province: number): { tax: number; guard: number; foreign: number; assimilation: number; boon: number };
+    change(w: World, s: GameState, province: number): { tax: number; guard: number; foreign: number; assimilation: number; boon: number; debt: number };
     /** Whether a province pays no taxes and gives no men because of its mood. */
     isRioting(w: World, s: GameState, province: number): boolean;
     /** People of other cultures than the owner's, from 0 to 1. */
@@ -133,22 +141,24 @@ export interface Rules {
     govern(w: World, s: GameState): void;
     /** The most money a country of the computer puts aside, for what it earns in a turn. */
     savings(w: World, s: GameState, faction: number, income: number): number;
+    /** What every country of the computer may spend on its walls this turn, by faction. */
+    repairBudget(w: World, s: GameState): number[];
   };
 }
 
 /** Functions each file must export, checked before a game starts instead of crashing in the middle of one. */
 export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & string)[] } = {
-  combat: ['attackPower', 'defencePower', 'fieldPower', 'workingEngines', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses', 'winWorth'],
+  combat: ['attackPower', 'defencePower', 'militia', 'shelling', 'fieldPower', 'workingEngines', 'fortification', 'jointBonus', 'wallDamage', 'bombardment', 'assaultLosses', 'clashLosses', 'winWorth'],
   movement: ['speed', 'canPass', 'canStep', 'stepCost'],
   supply: ['strain'],
   vision: ['sees'],
   recruit: ['available', 'infantry', 'needs', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
-  economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion', 'assimilationCost'],
+  economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion', 'safeMoney', 'inflation', 'assimilationCost'],
   stability: ['change', 'isRioting', 'foreignShare', 'rebels'],
   peace: ['strengths', 'provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'vassalPrice', 'ceasefireChance'],
   relations: ['allianceChance', 'vassalChance', 'annexPrice'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],
-  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'govern', 'savings'],
+  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'govern', 'savings', 'repairBudget'],
 };
 
 /** Picks each rule file from the nearest pack that has it. `dirs` is the pack itself, then the packs it extends. */

@@ -43,11 +43,11 @@ export interface MapPack {
 }
 
 /** What a building does. The balance file says which building of the units pack plays each part. */
-export const BUILDING_ROLES = ['wall', 'moat', 'barracks', 'stable', 'forge', 'tower', 'medic', 'port'] as const;
+export const BUILDING_ROLES = ['citadel', 'wall', 'moat', 'barracks', 'stable', 'forge', 'tower', 'medic', 'port'] as const;
 export const COMBAT_NUMBERS = [
-  'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'capitalMilitia', 'luck', 'jointMinMen',
+  'eraLagPenalty', 'stableBonus', 'wallBonus', 'moatBonus', 'towerBonus', 'defendStance', 'attackStance', 'militia', 'openMilitia', 'capitalMilitia', 'luck', 'jointMinMen',
   'minMen', 'breakUpMen', 'captureMen', 'wallDamageMin', 'wallDamageMax', 'wallDamagePerMan', 'menPerEngine', 'bombardDamage', 'bombardMax', 'bombardRange', 'wallRepair',
-  'closeWinBonus',
+  'closeWinBonus', 'shellMen', 'shellMilitia', 'militiaRecovery',
 ] as const;
 export const SUPPLY_NUMBERS = [
   'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax',
@@ -65,7 +65,7 @@ export const RAISE_NUMBERS = ['share', 'foreignShare', 'cavalryShare', 'baseCorp
 export const RECOVERY_NUMBERS = ['perTurn', 'medicPerTurn', 'limit'] as const;
 /** Money at the start, taxes, trade, and what a camp makes cheaper. Shares, except for amounts of money and `seaWage`, which multiplies the wages of corps at sea. */
 export const ECONOMY_NUMBERS = [
-  'startMoney', 'taxPerThousand', 'taxTurns', 'tradePerFriend', 'tradeMax', 'desertion', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint', 'seaWage',
+  'startMoney', 'taxPerThousand', 'taxTurns', 'tradePerFriend', 'tradeMax', 'desertion', 'inflationAtWar', 'inflationRate', 'debtTurns', 'campWage', 'campPrice', 'enginePrice', 'moneyPerPoint', 'seaWage',
 ] as const;
 /** Points of friendliness, from -100 to 100, and lengths in turns. */
 export const RELATION_NUMBERS = [
@@ -103,7 +103,7 @@ export type TaxLevel = (typeof TAX_LEVELS)[number];
  * A province riots at `riotAt` and below. What adds to its stability every turn, also below 0: that many men of the owner, people
  * of other cultures, and being assimilated. Then turns of warning, and what a new country begins with.
  */
-export const STABILITY_NUMBERS = ['riotAt', 'guardMen', 'guard', 'foreign', 'assimilating', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney'] as const;
+export const STABILITY_NUMBERS = ['riotAt', 'guardMen', 'guard', 'foreign', 'assimilating', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney', 'bankrupt'] as const;
 export const ASSIMILATION_NUMBERS = ['turns', 'minShare', 'costPerThousand'] as const;
 export type Numbers<Keys extends readonly string[]> = Record<Keys[number], number>;
 

@@ -1,14 +1,14 @@
 import { assimilate, isWorthAssimilating } from '../../../src/core/assimilation.ts';
 import { enemiesOf, friendly, friendsOf, hostile, lordOf, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
-import { taxWait, wagesOf } from '../../../src/core/economy.ts';
+import { sendHome, taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
 import { canDeclareWar, declareWar, demandProblem, priceOf, proposeCeasefire, signPeace, type Demand } from '../../../src/core/peace.ts';
 import { random, randomIndex } from '../../../src/core/random.ts';
 import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/core/recruit.ts';
 import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
 import type { TaxLevel } from '../../../src/core/packs/types.ts';
-import type { Rules, World } from '../../../src/core/rules.ts';
+import { totalOf, type Rules, type World } from '../../../src/core/rules.ts';
 import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
 import { construct } from '../../../src/core/works.ts';
 import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, spendable, wageOfNew, type Purse } from './lib/budget.ts';
@@ -21,6 +21,8 @@ const AGAINST_ENEMY = 1.1;
 const AGAINST_UNOWNED = 1.3;
 const ALLY_ALONE = 1.25;
 const ALLY_WITH_PLAYER = 0.9;
+/** A country that cannot pay sends no larger share of its men home in one turn. */
+const MOST_SENT_HOME = 0.5;
 /** Chance that a lord uses an opening on a given turn. */
 const ATTACK_CHANCE = 0.4;
 
@@ -369,6 +371,25 @@ export function taxFor(isAtWar: boolean, lowest: number): TaxLevel {
   return isAtWar && lowest > CONTENT ? 'high' : 'normal';
 }
 
+/** Lords at peace who would owe money after the next turn send home whom they cannot pay. At war they need everybody. */
+function cutBack(w: World, s: GameState, lords: ReadonlySet<number>, isAtWar: ReadonlySet<number>, wages: readonly number[]): void {
+  const couldOwe = [...lords].filter((lord) => !isAtWar.has(lord) && (s.factions[lord]?.money ?? 0) < (wages[lord] ?? 0));
+  if (couldOwe.length === 0) return;
+  const incomes = w.rules.economy.incomes(w, s).map(totalOf);
+  const shares = new Map<number, number>();
+  for (const lord of couldOwe) {
+    const [money, wage] = [s.factions[lord]?.money ?? 0, wages[lord] ?? 0];
+    const income = incomes[lord] ?? 0;
+    // What it has saved puts the cut off until it is needed, and what it owes is paid back at once.
+    if (money + income < wage) shares.set(lord, Math.min(MOST_SENT_HOME, 1 - Math.max(0, income + Math.min(0, money)) / wage));
+  }
+  for (const corps of s.corps) {
+    const share = shares.get(corps.faction);
+    // The last man stays, since a corps without men is none.
+    if (share && menOf(corps) > 1 && !corps.engaged && !isSea(s, corps.at)) sendHome(s, corps, share);
+  }
+}
+
 const ai: Rules['ai'] = {
   orders(w, s) {
     withCorpsIndex(s, () => {
@@ -454,7 +475,7 @@ const ai: Rules['ai'] = {
       if (isWorthAssimilating(w, s, lord, province)) foreign.set(lord, [...(foreign.get(lord) ?? []), province]);
     });
     const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
-    const wages = foreign.size > 0 ? wagesOf(w, s) : [];
+    const wages = wagesOf(w, s);
     for (const lord of lords) {
       const country = s.factions[lord];
       if (!country) continue;
@@ -466,9 +487,12 @@ const ai: Rules['ai'] = {
         if (spare >= 0) assimilate(w, s, lord, province);
       }
     }
+    cutBack(w, s, lords, isAtWar, wages);
   },
 
   savings: (_w, _s, _faction, income) => SAVED_TURNS * income,
+
+  repairBudget: (w, s) => purses(w, s).map(({ money, wages }) => Math.max(0, money - wages * RESERVE_TURNS)),
 
   diplomacy(w, s) {
     const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s), ...court(w, s)];

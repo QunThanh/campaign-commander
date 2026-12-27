@@ -293,7 +293,7 @@ test('only what is in the window is heard', async () => {
     return bundle.map.provinces.findIndex(({ x, y }) => x < v.x - 30 || y < v.y - 30 || x > v.x + v.w / v.k + 30 || y > v.y + v.h / v.k + 30);
   });
   expect(far).toBeGreaterThanOrEqual(0);
-  await endTurn(page, [...victory(game), { type: 'bombarded', province: far, by: game.me, factions: [game.me, game.foe], damage: 20, wall: 0 }]);
+  await endTurn(page, [...victory(game), { type: 'bombarded', province: far, by: game.me, holder: game.foe, factions: [game.me, game.foe], damage: 20, wall: 0, share: 0.03, men: 0, own: 0, militia: 50 }]);
   await expect.poll(() => heard(page)).toEqual(['battle']);
   await page.waitForTimeout(500);
   expect(await heard(page)).toEqual(['battle']);

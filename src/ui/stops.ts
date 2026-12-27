@@ -8,7 +8,7 @@ import { holderOf, menOf, type Corps, type GameState, type Order, type TurnEvent
 // What stops the time, sorted into pop-ups: what each one shows and what can be done about it at once. The words are in words.ts.
 
 /** In the order they are shown in. */
-export const SCENES = ['offer', 'surrender', 'lost', 'seceded', 'war', 'gone', 'held', 'riot', 'deserted', 'vassal', 'apart', 'back', 'truce'] as const;
+export const SCENES = ['offer', 'surrender', 'lost', 'seceded', 'war', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce'] as const;
 export type SceneId = (typeof SCENES)[number];
 /** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. */
 export interface Stop { scene: SceneId; other: number | null; events: readonly TurnEvent[] }
@@ -52,7 +52,8 @@ function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): 
     case 'unrest': case 'riot': return ['riot', null];
     case 'seceded': return ['seceded', event.faction];
     case 'vassalRestless': case 'vassalLeft': return ['vassal', event.vassal];
-    case 'deserted': return ['deserted', null];
+    case 'indebted': return ['debt', null];
+    case 'bankrupt': case 'deserted': return ['deserted', null];
     // Offers are read from the state.
     default: return null;
   }
@@ -173,6 +174,7 @@ export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
     riot: () => [...(s.factions[s.player]?.taxLevel === TAX_LEVELS[0] ? [] : order('lowerTax', [{ type: 'setTax', level: TAX_LEVELS[0] }])), ...centre('goTo', worstOf(s, provincesOf(stop)))],
     seceded: () => [...centre('goTo', provincesOf(stop)[0]), ...seeCountry()],
     vassal: () => [...improve(), ...seeCountry()],
+    debt: () => [...lead('tax', { type: 'tax' }), ...lead('army', { type: 'army' })],
     deserted: () => [...lead('tax', { type: 'tax' }), ...lead('army', { type: 'army' })],
   };
   return actsOf[scene]().map((act, i) => {

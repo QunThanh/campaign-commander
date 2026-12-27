@@ -134,7 +134,9 @@ test('a longer way has its stops, a bombardment goes straight', () => {
   const [march, shot] = ordersOf(g);
   expect(march).toMatchObject({ path: [0, 1, 2, 3], turns: 3 });
   expect(march?.stops).toHaveLength(3);
-  expect(shot).toMatchObject({ type: 'bombard', path: [1, 3], stops: [], turns: 1 });
+  expect(shot).toMatchObject({ type: 'bombard', path: [1, 3], stops: [], turns: 1, waits: false });
+  g.s.corps[1]!.order = { type: 'bombard', to: g.p('d'), waits: true };
+  expect(ordersOf(g)[1]).toMatchObject({ type: 'bombard', waits: true });
 });
 
 test('the arrow of an ally does not tell whether corps stand behind walls', () => {
@@ -190,8 +192,8 @@ test('fights of the last turn are marked where the player saw them or took part'
   expect(fights([assault(behind, third), assault(walled, third)])).toEqual([]);
   expect(fights([assault(walled, me)])).toEqual([walled]);
   expect(fights([{ type: 'clash', province: behind, winner: enemy, loser: me, factions: [enemy, me], winnerLost: 1, loserLost: 1 }])).toEqual([behind]);
-  expect(fights([{ type: 'bombarded', province: home, by: enemy, factions: [enemy, me], damage: 5, wall: 50 }, assault(home, enemy)])).toEqual([home]);
-  expect(fights([{ type: 'bombarded', province: walled, by: me, factions: [me, enemy], damage: 5, wall: 50 }])).toEqual([walled]);
+  expect(fights([{ type: 'bombarded', province: home, by: enemy, holder: me, factions: [enemy, me], damage: 5, wall: 50, share: 0.0075, men: 0, own: 0, militia: 5 }, assault(home, enemy)])).toEqual([home]);
+  expect(fights([{ type: 'bombarded', province: walled, by: me, holder: enemy, factions: [me, enemy], damage: 5, wall: 50, share: 0.0075, men: 0, own: 0, militia: 5 }])).toEqual([walled]);
 });
 
 test('only damaged walls get a bar', () => {

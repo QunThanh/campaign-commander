@@ -1,8 +1,8 @@
 {
   "buildings": [
-    {"id":"thanh","name":"Thành","note":"+20% thuế, dân tăng thêm 0,25% mỗi lượt","showAt":"mid"},
-    {"id":"tuong","name":"Tường","note":"+35% phòng thủ khi còn đủ máu, che quân bên trong, sửa được","showAt":"near"},
-    {"id":"hao","name":"Hào","note":"+15% phòng thủ, biên giới thành hào","showAt":"near"},
+    {"id":"thanh","name":"Thành","note":"+20% thuế, dân tăng thêm 0,25% mỗi lượt, gấp đôi dân binh giữ tỉnh","showAt":"mid"},
+    {"id":"tuong","name":"Tường","note":"+25% phòng thủ khi còn đủ máu, che quân bên trong, sửa được","showAt":"near"},
+    {"id":"hao","name":"Hào","note":"+12% phòng thủ, biên giới thành hào","showAt":"near"},
     {"id":"trai","name":"Trại lính","note":"Tuyển ra quân chính quy, giá tuyển và lương rẻ hơn 25%","showAt":"near"},
     {"id":"ngua","name":"Chuồng ngựa","note":"Cho tuyển kỵ binh, +20% sức công của kỵ binh xuất phát từ đây","showAt":"near"},
     {"id":"ren","name":"Lò rèn","note":"Cho tuyển máy công thành","showAt":"near"},

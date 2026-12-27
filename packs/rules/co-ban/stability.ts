@@ -1,4 +1,5 @@
 import { boonOf } from '../../../src/core/boons.ts';
+import { isBankrupt } from '../../../src/core/economy.ts';
 import type { Rules } from '../../../src/core/rules.ts';
 import { corpsAt, menOf, type GameState } from '../../../src/core/state.ts';
 
@@ -11,7 +12,7 @@ function lordOf(s: GameState, province: number): number | null {
 const stability: Rules['stability'] = {
   change(w, s, province) {
     const lord = lordOf(s, province);
-    if (lord === null) return { tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0 };
+    if (lord === null) return { tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0, debt: 0 };
     const { stability: numbers, taxLevels } = w.bundle.balance;
     const men = corpsAt(s, province).reduce((sum, corps) => (corps.faction === lord ? sum + menOf(corps) : sum), 0);
     const share = stability.foreignShare(s, province);
@@ -21,6 +22,8 @@ const stability: Rules['stability'] = {
       foreign: share > 0 ? numbers.foreign * share : 0,
       assimilation: s.assimilation[province] ? numbers.assimilating : 0,
       boon: boonOf(w, s, lord, 'stability'),
+      // Only while it gets worse: a country that pays back must be able to find its feet, or a bankruptcy would never end.
+      debt: isBankrupt(w, s, lord) && s.factions[lord]?.isSinking ? numbers.bankrupt : 0,
     };
   },
 

@@ -209,7 +209,7 @@ describe('a turn of the computer', () => {
   });
 
   test('a country that has lost everything it earns with only pays its wages', () => {
-    const game = play({ links: 'me-cap cap-far', factions: { me: 'me', lord: 'cap' }, money: { lord: 5000 }, wars: ['me-lord'] });
+    const game = play({ links: 'me-cap cap-far', factions: { me: 'me', lord: 'cap' }, money: { lord: 4000 }, wars: ['me-lord'] });
     game.s.occupier[game.p('cap')] = 1;
     game.corps('me', 'cap', 1000);
     game.corps('lord', 'far', 4000);
@@ -217,7 +217,7 @@ describe('a turn of the computer', () => {
     game.w.rules = { ...game.w.rules, ai: { ...game.w.rules.ai, diplomacy: () => [] }, supply: { strain: () => null } };
     const wages = wagesOf(game.w, game.s)[1]!;
     expect(wages).toBeGreaterThan(0);
-    expect(runTurn(game.w, game.s).state.factions[1]?.money).toBe(5000 - wages);
+    expect(runTurn(game.w, game.s).state.factions[1]?.money).toBe(4000 - wages);
   });
 });
 

@@ -149,6 +149,9 @@ describe('demands', () => {
     s.factions[1]!.money = 900;
     expect([901, -1, 0.5, NaN].map((money) => problem([], 0, money))).toEqual(['money', 'badMoney', 'badMoney', 'badMoney']);
     expect([1, 900].map((money) => problem([], 0, money))).toEqual([null, null]);
+    // Nobody can take money from a country in debt, but it can make peace.
+    s.factions[1]!.money = -500;
+    expect([0, 1].map((money) => problem([], 0, money))).toEqual([null, 'money']);
     s.factions[1]!.money = 1_000_000;
     expect(problem([], 0, 1_000_000)).toBe('points');
     corps('enemy', 'd', 40_000);

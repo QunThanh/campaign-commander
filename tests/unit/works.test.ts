@@ -3,8 +3,8 @@ import { applyCommand, type Command } from '../../src/core/commands.ts';
 import { acceptCeasefire, signPeace } from '../../src/core/peace.ts';
 import { changeHands, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
-import { buildableAt, buildEverywhere, buildProblem, cancelWork, construct, lacking, refundOf } from '../../src/core/works.ts';
-import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
+import { buildableAt, buildEverywhere, buildProblem, cancelWork, construct, lacking, refundOf, repairStep } from '../../src/core/works.ts';
+import { shippedRules, testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /** Everything can be built, and there is no luck in battles. */
 const site = (setup: Partial<Setup> = {}): TestGame => {
@@ -85,6 +85,115 @@ describe('building takes turns', () => {
     const { state, events } = played(game, 1);
     expect(events.some((event) => event.type === 'assault' && !event.won)).toBe(true);
     expect(state.works.map((work) => work?.left)).toEqual([1, 2, undefined, undefined]);
+  });
+});
+
+describe('repairing a wall', () => {
+  /** A wall costs 1,000 to build. */
+  const ruin = (wall: number, money = 1000, setup: Partial<Setup> = {}) => {
+    const game = site({ buildings: { a: ['wall'], x: ['wall'] }, money: { me: money, other: 1000 }, ...setup });
+    game.s.wall[0] = wall;
+    game.s.repairing[0] = true;
+    return game;
+  };
+  /** The wall, what the turn cost its holder, and whether the work goes on. Taxes and wages come first, so they are taken away. */
+  const after = (game: TestGame, province = 0, faction = 0) => {
+    const still = structuredClone(game.s);
+    still.wall = still.wall.map(() => 100);
+    const { state } = played(game, 1);
+    return [state.wall[province], (runTurn(game.w, still).state.factions[faction]?.money ?? 0) - (state.factions[faction]?.money ?? 0), state.repairing[province]];
+  };
+  const poor = { people: { a: 0, b: 0, x: 0, y: 0 } };
+
+  test('costs the part of the price that is put up again', () => {
+    expect([after(ruin(50)), after(ruin(90)), after(ruin(0))]).toEqual([[75, 250, true], [100, 100, false], [25, 250, true]]);
+    const { w, s } = ruin(90);
+    expect(repairStep(w, s, 0)).toEqual({ points: 10, cost: 100 });
+  });
+
+  test('is cheaper with whatever makes walls cheaper', () => {
+    const { w, s } = ruin(50);
+    s.boons = ['citadel'];
+    expect(repairStep(w, s, 0)).toEqual({ points: 25, cost: 213 });
+  });
+
+  test('waits when there is not enough money, and goes on later', () => {
+    const game = ruin(50, 249, poor);
+    expect(after(game)).toEqual([50, 0, true]);
+    game.s.factions[0]!.money = 250;
+    expect(after(game)).toEqual([75, 250, true]);
+  });
+
+  test('is paid by whoever holds the province', () => {
+    const game = ruin(100);
+    Object.assign(game.s, { wall: [100, 0, 50, 0], repairing: [false, false, true, false] });
+    game.s.occupier[2] = 1;
+    expect(after(game, 2, 0)).toEqual([75, 250, true]);
+  });
+
+  test('costs chieftains nothing', () => {
+    const game = ruin(100, 1000, { chieftains: ['other'] });
+    game.s.wall[2] = 50;
+    expect(after(game, 2, 1)).toEqual([75, 0, false]);
+  });
+
+  describe('by the computer', () => {
+    /** Two damaged walls of the other country, which has two turns of wages and as much more as given. */
+    const theirs = (more: number) => {
+      const game = site({ buildings: { x: ['wall'], y: ['wall'] }, ...poor });
+      game.w.rules.ai = { ...game.w.rules.ai, repairBudget: shippedRules().ai.repairBudget };
+      game.corps('other', 'x', 1000);
+      Object.assign(game.s, { wall: [0, 0, 50, 50] });
+      // The wages of this turn are paid before anything is repaired.
+      game.s.factions[1]!.money = 35 * 3 + more;
+      return played(game, 1).state.wall.slice(2);
+    };
+    test('keeps two turns of wages', () => {
+      expect([theirs(249), theirs(250), theirs(499), theirs(500)]).toEqual([[50, 50], [75, 50], [75, 50], [75, 75]]);
+    });
+  });
+
+  describe('by itself', () => {
+    const wall = (s: GameState) => [s.wall[1], s.repairing[1]];
+    /** The enemy at x fires at the wall of b, or storms it, while the switch is on. */
+    const under = (type: 'bombard' | 'attack', points: number, isOn = true) => {
+      const game = site({ buildings: { b: ['wall'] }, wars: ['me-other'] });
+      game.s.wall[1] = points;
+      game.s.autoRepair = isOn;
+      game.corps('me', 'b', 30_000);
+      game.corps('other', 'x', 20_000, { engines: type === 'bombard' ? 4 : 0, order: { type, to: 1 } });
+      return game;
+    };
+
+    test('begins with walls that are down when it is switched on', () => {
+      const game = site({ buildings: { a: ['wall'], b: ['wall'], x: ['wall'] } });
+      game.s.wall = [0, 50, 0, 0];
+      const state = sent(game, { type: 'setAutoRepair', isOn: true });
+      expect([state.autoRepair, state.repairing]).toEqual([true, [true, false, false, false]]);
+      expect(sent({ ...game, s: state }, { type: 'setAutoRepair', isOn: false })).toMatchObject({ autoRepair: false, repairing: [true, false, false, false] });
+    });
+
+    test('begins when a wall falls to engines or in a fight that was won', () => {
+      expect(wall(played(under('bombard', 10), 1).state)).toEqual([0, true]);
+      expect(wall(played(under('attack', 1), 1).state)).toEqual([0, true]);
+      expect(wall(played(under('bombard', 10, false), 1).state)).toEqual([0, false]);
+      expect(wall(played(under('bombard', 60), 1).state)).toEqual([40, false]);
+    });
+
+    test('does not begin again after it was told to stop, until the wall falls once more', () => {
+      const game = under('attack', 1);
+      const { state: fallen } = played(game, 1);
+      const stopped = sent({ ...game, s: fallen }, { type: 'toggleRepair', province: 1 });
+      expect(wall(played(game, 2, stopped).state)).toEqual([0, false]);
+    });
+
+    test('leaves the fallen wall of a province just taken alone', () => {
+      const game = site({ buildings: { x: ['wall'] }, wars: ['me-other'] });
+      Object.assign(game.s, { autoRepair: true, wall: [0, 0, 1, 0] });
+      game.corps('me', 'b', 30_000, { order: { type: 'attack', to: 2 } });
+      const { state } = played(game, 3);
+      expect([state.occupier[2], state.wall[2], state.repairing[2]]).toEqual([1, 0, false]);
+    });
   });
 });
 

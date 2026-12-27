@@ -11,14 +11,17 @@ import { targetsOf } from '../../src/core/targets.ts';
 import { landOnly, LUOC_DO, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
-/** Fingerprints of games over 40 turns, taken before the sea was added. */
+/**
+ * Fingerprints of games over 40 turns, taken with the rules of 2026-12-27 (inflation, debt, paid repairs, sieges that wear down the defenders).
+ * They tell when a change that was not meant to touch the rules does. Take them anew only after a change of the rules that was wanted.
+ */
 const BEFORE: [string, number, string][] = [
-  [SU_CHEP, 1, '03ceb2de838db61e3884db587031244062fd739eee26841651d75ca5999cb07d'],
-  [SU_CHEP, 2, 'f5c3a2e36273704a905859a1b15b52d07a9c653672b9858cb77e27046321e366'],
-  [SU_CHEP, 3, 'ab8e94e3b077788363d2d6d2ec091ff58d8a537488c8739c0d2757de633d7bee'],
-  [LUOC_DO, 1, 'd20625b28d796940b66688d0e18175577492bf1e23c40493016c61811548bf61'],
-  [LUOC_DO, 2, 'b409699ea39ff1818275da306a6c0dc80dd1a9f71499dc4b5b90973417f88759'],
-  [LUOC_DO, 3, '89e56915ef2eeaff287ad31bbec23be0d582b70993adeb28cb884a4e11f93f45'],
+  [SU_CHEP, 1, '1ba15068aa8d277a404bdf5f75705ec5a2f0ddb2e480c352eb2a91865c4e3735'],
+  [SU_CHEP, 2, '5d1d8c2a676a0aa4e4f7a930f8f438d0c64eaff267ceaedbb05258f00c631d9a'],
+  [SU_CHEP, 3, '020719e263cd12f8aeb0dacc2d59982c5079894d9c4b8a245f7cf09669db5bbf'],
+  [LUOC_DO, 1, '3b5d7dd45ad79f5a2ccd028c489e404d1650846b1a4469d75e4b9edf51955e53'],
+  [LUOC_DO, 2, '7939e757b284b4410f300a1173a501eecf63ead6654b77353c4d13d92b5166ba'],
+  [LUOC_DO, 3, '47660a77a857c58952695daa635db547bb5709bc0bddfa965c52eab1fd31ee18'],
 ];
 /** A saved game without what came after the fingerprints were taken. */
 const withoutLater = (text: string): string => {

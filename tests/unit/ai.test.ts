@@ -215,7 +215,7 @@ describe('diplomacy of the computer', () => {
       return made.money;
     };
     // 16 points, 12 of them for the land.
-    expect([demand(10_000), demand(500), demand(0)]).toEqual([1200, 500, 0]);
+    expect([demand(10_000), demand(500), demand(0), demand(-500)]).toEqual([1200, 500, 0, 0]);
   });
 
   test('below 80% the war goes on', () => {
@@ -372,6 +372,31 @@ describe('how the computer governs', () => {
     const seen: string[] = [];
     for (let turn = 0; turn < 5; turn++) { state = runTurn(w, state).state; seen.push(state.factions[1]!.taxLevel); }
     expect(seen).toEqual(['high', 'high', 'high', 'low', 'low']);
+  });
+
+  test('a country at peace that will owe money sends as many men home as it cannot feed', () => {
+    const governed = (money: number, wars: string[] = []) => {
+      const { w, s, corps, p } = land({ wars, money: { lord: money, me: 0 } });
+      corps('lord', 'a', 10_000);
+      corps('lord', 'b', 6000);
+      corps('me', 'me', 20_000);
+      const before = [...s.people];
+      w.rules.ai.govern(w, s);
+      return { men: s.corps.map(menOf), back: ['a', 'b', 'me'].map((id) => s.people[p(id)]! - before[p(id)]!), books: booksOf(w, s, 1) };
+    };
+    // 300 come in and 560 are owed: 26 of 56 men go. The player decides alone, and whoever is at war needs everybody.
+    const cut = governed(0);
+    expect(cut.men.map((men) => Math.round(men / 100))).toEqual([54, 32, 200]);
+    expect(cut.back).toEqual([10_000 - cut.men[0]!, 6000 - cut.men[1]!, 0]);
+    expect(cut.books.isShort).toBe(false);
+    expect([governed(260), governed(0, ['lord-other'])].map(({ men }) => men)).toEqual([[10_000, 6000, 20_000], [10_000, 6000, 20_000]]);
+    // Nobody is left with a corps without men, which no saved game may hold.
+    const tiny = land({ money: { lord: -5000 } });
+    for (const men of [10_000, 1, 2, 3]) tiny.corps('lord', 'a', men);
+    tiny.w.rules.ai.govern(tiny.w, tiny.s);
+    expect(tiny.s.corps.map(menOf)).toEqual([5000, 1, 1, 2]);
+    // No more than half go in one turn, however large the debt.
+    expect(governed(-5000).men).toEqual([5000, 3000, 20_000]);
   });
 
   test('foreign provinces are assimilated when two turns of wages and the costs are left', () => {

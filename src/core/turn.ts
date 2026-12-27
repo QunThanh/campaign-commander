@@ -3,7 +3,7 @@ import { finishAnnexations, payAnnexations } from './annex.ts';
 import { advanceVassals } from './vassals.ts';
 import { advanceAssimilation } from './assimilation.ts';
 import { ascending, assaults, clashes, destroy, dropOrder, loseForGood, type Turn } from './battle.ts';
-import { bombard, retreatEngines } from './bombard.ts';
+import { bombard, leaveTaken, retreatEngines } from './bombard.ts';
 import { balanceBooks, growPeople } from './economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nextStop, routeOf } from './march.ts';
 import { eliminate, refuseCeasefire, settle } from './peace.ts';
@@ -12,10 +12,8 @@ import { recoverCorps } from './recruit.ts';
 import { advanceRelations, expireAlliances } from './relations.ts';
 import type { World } from './rules.ts';
 import { advanceStability, warnOfUnrest } from './stability.ts';
-import { advanceWorks } from './works.ts';
-import { addUnit, isSea, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
-
-const FULL_WALL = 100;
+import { advanceWorks, needsRepair, repairStep } from './works.ts';
+import { addUnit, FULL_WALL, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 function cancelOrder(t: Turn, corps: Corps, province: number): void {
   t.events.push({ type: 'orderCancelled', corps: corps.id, faction: corps.faction, province });
@@ -91,8 +89,8 @@ function dropSmallCorps(t: Turn): void {
 }
 
 /** Corps at home recover, the computer builds and raises new ones, and the people grow. Whoever is at war thinks of corps first. */
-function recruit({ w, s, weakened, assaulted }: Turn): void {
-  recoverCorps(w, s, (corps) => weakened.has(corps.id) || assaulted.has(corps.at));
+function recruit({ w, s, weakened, assaulted, shelled }: Turn): void {
+  recoverCorps(w, s, (corps) => weakened.has(corps.id) || assaulted.has(corps.at) || shelled.has(corps.at));
   const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
   const all = s.factions.map((_, i) => i);
   w.rules.ai.build(w, s, all.filter((faction) => !isAtWar.has(faction)));
@@ -102,15 +100,26 @@ function recruit({ w, s, weakened, assaulted }: Turn): void {
 }
 
 function repair({ w, s, events, assaulted, shelled }: Turn): void {
-  const { buildings, combat } = w.bundle.balance;
+  const { combat } = w.bundle.balance;
   const garrison = w.rules.setup.garrison(w, s.difficulty);
+  // What is left to spend, for the player all there is.
+  const budget = w.rules.ai.repairBudget(w, s);
+  budget[s.player] = s.factions[s.player]?.money ?? 0;
   s.owner.forEach((owner, province) => {
     if (assaulted.has(province)) return;
     if (owner === 0) s.garrison[province] = garrison;
-    const wall = s.wall[province] ?? 0;
-    const wanted = s.repairing[province] || (s.occupier[province] || owner) !== s.player + 1;
-    if (wall >= FULL_WALL || !wanted || shelled.has(province) || !s.buildings[province]?.includes(buildings.wall)) return;
-    s.wall[province] = Math.min(FULL_WALL, wall + combat.wallRepair);
+    if (!shelled.has(province)) s.militiaLost[province] = Math.max(0, (s.militiaLost[province] ?? 0) - combat.militiaRecovery);
+    if (shelled.has(province) || !needsRepair(w, s, province)) return;
+    const [holder, { points, cost }] = [holderOf(s, province) - 1, repairStep(w, s, province)];
+    const country = s.factions[holder];
+    if (country && cost > 0) {
+      const left = (budget[holder] ?? 0) - cost;
+      // Without enough money the work rests.
+      if (left < 0) return;
+      budget[holder] = left;
+      country.money -= cost;
+    }
+    s.wall[province] = (s.wall[province] ?? 0) + points;
     if (s.wall[province] !== FULL_WALL) return;
     s.repairing[province] = false;
     events.push({ type: 'wallRepaired', province });
@@ -162,6 +171,7 @@ function play(t: Turn): void {
   clashes(t);
   bombard(t);
   assaults(t);
+  leaveTaken(t);
   for (const corps of [...s.corps]) merge(t, corps);
   attrition(t);
   balanceBooks(t);

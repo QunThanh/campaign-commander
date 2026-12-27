@@ -43,12 +43,13 @@ function corpsDefence(w: World, s: GameState, corps: Corps): number {
   return power * (corps.order ? stances[corps.order.type] : 1) * level(w, s, corps.faction) * experienceOf(w.bundle.balance, corps) * (1 + boonOf(w, s, corps.faction, 'defence'));
 }
 
-/** Men who hold a province besides the corps. */
+/** Men who hold a province besides the corps when none is missing. */
 function militia(w: World, s: GameState, province: number): number {
   const holder = holderOf(s, province);
   if (holder === 0) return s.garrison[province] ?? 0;
-  const numbers = w.bundle.balance.combat;
-  return (s.factions[holder - 1]?.capital === province ? numbers.capitalMilitia : numbers.militia) * level(w, s, holder - 1);
+  const { buildings, combat: numbers } = w.bundle.balance;
+  const ofLand = s.buildings[province]?.includes(buildings.citadel) ? numbers.militia : numbers.openMilitia;
+  return (s.factions[holder - 1]?.capital === province ? numbers.capitalMilitia : ofLand) * level(w, s, holder - 1);
 }
 
 const combat: Rules['combat'] = {
@@ -58,8 +59,10 @@ const combat: Rules['combat'] = {
   defencePower(w, s, province) {
     const holder = holderOf(s, province);
     const guards = holder > 0 ? corpsAt(s, province).filter((corps) => friendly(s, corps.faction, holder - 1)) : [];
-    return (militia(w, s, province) + combat.fieldPower(w, s, guards)) * combat.fortification(w, s, province);
+    return (militia(w, s, province) * (1 - (s.militiaLost[province] ?? 0)) + combat.fieldPower(w, s, guards)) * combat.fortification(w, s, province);
   },
+
+  militia,
 
   fieldPower: (w, s, corps) => corps.reduce((sum, one) => sum + corpsDefence(w, s, one), 0),
 
@@ -88,6 +91,11 @@ const combat: Rules['combat'] = {
   bombardment(w, s, corps) {
     const { bombardDamage, bombardMax } = w.bundle.balance.combat;
     return Math.min(bombardMax, corps.reduce((sum, one) => sum + combat.workingEngines(w, one) * (1 + boonOf(w, s, one.faction, 'siege')), 0) * bombardDamage);
+  },
+
+  shelling(w, damage) {
+    const { shellMen, shellMilitia } = w.bundle.balance.combat;
+    return { men: Math.min(1, damage * shellMen), militia: Math.min(1, damage * shellMilitia) };
   },
 
   assaultLosses(_w, ratio, won) {

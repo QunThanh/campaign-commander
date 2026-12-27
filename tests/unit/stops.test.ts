@@ -38,6 +38,8 @@ const EVENTS: [string, SceneId, number | null, TurnEvent][] = [
   ['seceded', 'seceded', 2, { type: 'seceded', province: 2, faction: 2, from: [0], provinces: [2] }],
   ['vassalRestless', 'vassal', 2, { type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 4 }],
   ['vassalLeft', 'vassal', 2, { type: 'vassalLeft', lord: 0, vassal: 2, why: 'cold' }],
+  ['indebted', 'debt', null, { type: 'indebted', faction: 0, turns: 1, limit: 5 }],
+  ['bankrupt', 'deserted', null, { type: 'bankrupt', faction: 0 }],
   ['deserted', 'deserted', null, { type: 'deserted', faction: 0, men: 300 }],
 ];
 test.each(EVENTS)('%s gives the scene %s', (_, scene, other, event) => {
@@ -63,9 +65,9 @@ test('a province that was lost is told once, not as a fight and a loss', () => {
 test('they come in the order of SCENES, offers first', () => {
   const { s } = board();
   s.ceasefireOffers = [1];
-  const events: TurnEvent[] = [{ type: 'deserted', faction: 0, men: 1 }, { type: 'riot', province: 1 }, { type: 'warDeclared', by: 2, on: 0, just: true }, { type: 'occupied', province: 2, by: 1, from: 0 }];
+  const events: TurnEvent[] = [{ type: 'deserted', faction: 0, men: 1 }, { type: 'indebted', faction: 0, turns: 1, limit: 5 }, { type: 'riot', province: 1 }, { type: 'warDeclared', by: 2, on: 0, just: true }, { type: 'occupied', province: 2, by: 1, from: 0 }];
   const scenes = gatherStops(s, events).map(({ scene }) => scene);
-  expect(scenes).toEqual(['offer', 'lost', 'war', 'riot', 'deserted']);
+  expect(scenes).toEqual(['offer', 'lost', 'war', 'riot', 'debt', 'deserted']);
   expect(scenes).toEqual(SCENES.filter((scene) => scenes.includes(scene)));
 });
 
@@ -124,6 +126,7 @@ test.each<[string, TurnEvent, string[]]>([
   ['riot', { type: 'riot', province: 1 }, ['lowerTax', 'goTo']],
   ['seceded', { type: 'seceded', province: 5, faction: 2, from: [0], provinces: [5] }, ['goTo', 'seeCountry']],
   ['vassal', { type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 4 }, ['improve', 'seeCountry']],
+  ['debt', { type: 'indebted', faction: 0, turns: 1, limit: 5 }, ['tax', 'army']],
   ['deserted', { type: 'deserted', faction: 0, men: 300 }, ['tax', 'army']],
 ])('%s offers its two actions, and the first is the main one', (scene, event, ids) => {
   const game = board({ buildings: { edge: ['wall'] } });
@@ -229,8 +232,8 @@ test('men are raised where most of them can be', () => {
   expect(actsOf(game, [{ type: 'destroyed', corps: 9, faction: 0, province: 1 }])[0]?.deed).toEqual({ type: 'raise', province: 0 });
 });
 
-test('twelve kinds can be switched off, an offer cannot', () => {
-  expect(OPTIONAL_SCENES).toHaveLength(12);
+test('thirteen kinds can be switched off, an offer cannot', () => {
+  expect(OPTIONAL_SCENES).toHaveLength(13);
   expect(OPTIONAL_SCENES).not.toContain('offer');
 });
 

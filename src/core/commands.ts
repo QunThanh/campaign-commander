@@ -13,7 +13,7 @@ import type { World } from './rules.ts';
 import { addCorps, holderOf, homecoming, isSea, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type Unit } from './state.ts';
 import { judge } from './turn.ts';
 import { askVassal, release, vassalProblem, type VassalProblem } from './vassals.ts';
-import { buildAll, cancelWork, construct, type WorkProblem } from './works.ts';
+import { buildAll, cancelWork, construct, setAutoRepair, type WorkProblem } from './works.ts';
 
 /** Everything the player can do between two turns. Provinces and factions are indexes. */
 export type Command =
@@ -41,7 +41,8 @@ export type Command =
   | { type: 'setTax'; level: TaxLevel }
   | { type: 'assimilate' | 'stopAssimilation'; province: number }
   | { type: 'assimilateAll' }
-  | { type: 'toggleRepair'; province: number };
+  | { type: 'toggleRepair'; province: number }
+  | { type: 'setAutoRepair'; isOn: boolean };
 
 /** Why a command was refused, for the interface to put into words. */
 export type Problem =
@@ -267,6 +268,7 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'stopAssimilation': return stopAssimilation(s, s.player, command.province) ?? [];
     case 'assimilateAll': return assimilateAll(w, s, s.player) ?? [];
     case 'toggleRepair': return toggleRepair(w, s, command.province);
+    case 'setAutoRepair': setAutoRepair(w, s, command.isOn); return [];
   }
 }
 

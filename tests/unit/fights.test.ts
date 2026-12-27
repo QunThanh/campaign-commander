@@ -17,7 +17,7 @@ const board = (more: Partial<Setup> = {}) => {
   const assault = (at: string, more: Of<'assault'> = {}): TurnEvent => ({
     type: 'assault', province: p(at), attacker: f('me'), defender: f('foe'), factions: both, won: true, attackersLost: 420, defendersLost: 980, wall: s.wall[p(at)] ?? 0, joint: 0, landed: false, ...more,
   });
-  const bombarded = (at: string, more: Of<'bombarded'> = {}): TurnEvent => ({ type: 'bombarded', province: p(at), by: f('me'), factions: both, damage: 15, wall: 85, ...more });
+  const bombarded = (at: string, more: Of<'bombarded'> = {}): TurnEvent => ({ type: 'bombarded', province: p(at), by: f('me'), holder: f('foe'), factions: both, damage: 15, wall: 85, share: 0.0225, men: 0, own: 0, militia: 38, ...more });
   return { ...game, clash, assault, bombarded, attack: (at: string) => ({ order: { type: 'attack' as const, to: p(at) } }) };
 };
 

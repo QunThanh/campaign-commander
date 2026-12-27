@@ -48,7 +48,7 @@ export const testBalance = (): Balance => ({
   marchSpeed: CLASSES,
   attack: { foot: 1, levy: 0.7, horse: 1.35, siege: 0 },
   defence: { foot: 1.1, levy: 0.9, horse: 0.9, siege: 0 },
-  buildings: { wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', forge: 'forge', tower: 'tower', medic: 'medic', port: 'port' },
+  buildings: { citadel: 'city', wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', forge: 'forge', tower: 'tower', medic: 'medic', port: 'port' },
   regularClass: 'foot', levyClass: 'levy', cavalryClass: 'horse', siegeClass: 'siege',
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   start: { ...structuredClone(tinyBalance.start), mixes: [[{ class: 'foot', lag: 0, share: 1 }]] },
@@ -66,7 +66,7 @@ export const shippedRules = (): Rules => {
 };
 
 /** A computer that does nothing, so tests about the turn see only the orders they give. */
-const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], recruit: () => {}, build: () => {}, govern: () => {}, savings: () => Infinity };
+const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], recruit: () => {}, build: () => {}, govern: () => {}, savings: () => Infinity, repairBudget: (_w, s) => s.factions.map(({ money }) => money) };
 
 export interface Setup {
   /** "a-b b-c": provinces are created in order of appearance, 10 km apart on a line. */
@@ -132,7 +132,7 @@ export function testGame(setup: Setup): TestGame {
   const f = (id: string) => names.indexOf(id);
   const lands = names.map((name) => (setup.factions[name] ?? '').split(/\s+/).filter(Boolean));
   const factions: Faction[] = names.map((id, i) => ({
-    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, restless: 0,
+    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, restless: 0, debt: 0, isSinking: false,
     money: setup.chieftains?.includes(id) ? 0 : (setup.money?.[id] ?? 1_000_000),
   }));
   const owner = map.provinces.map((province) => lands.findIndex((list) => list.includes(province.id)) + 1);
@@ -160,7 +160,7 @@ export function testGame(setup: Setup): TestGame {
   const w: World = { bundle, graph: buildGraph(map), rules: { ...shippedRules(), ai: setup.thinking ? shippedRules().ai : IDLE } };
   const s: GameState = {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
-    wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
+    wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), autoRepair: false, militiaLost: owner.map(() => 0), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
     people: [...people], peak: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
     corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
   };

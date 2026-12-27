@@ -5,7 +5,7 @@ import type { Game } from '../../core/game.ts';
 import type { Building } from '../../core/packs/types.ts';
 import { forecast } from '../../core/stability.ts';
 import { corpsAt, holderOf, menOf } from '../../core/state.ts';
-import { buildableAt, buildPrice, buildProblem } from '../../core/works.ts';
+import { buildableAt, buildPrice, buildProblem, repairStep } from '../../core/works.ts';
 import { onDark } from '../../render/colors.ts';
 import { Banner, Icon, PackSymbol } from '../art.tsx';
 import { useButtonKey } from '../keys.ts';
@@ -56,6 +56,7 @@ export function ProvincePanel(props: Props) {
   const work = isHeld(state, index) ? (state.works[index] ?? null) : null;
   const onCancel = () => { onCancelling(null); onCommand({ type: 'cancelBuild', province: index }); };
   const wall = built.includes(balance.buildings.wall) ? (state.wall[index] ?? 0) : null;
+  const [isRepairing, repair] = [isHeld(state, index) && (state.repairing[index] ?? false), repairStep(world, state, index)];
   const cultures = state.cultures[index] ?? {};
   // Occupied land gives its owner nothing and nobody is born there.
   const { tax, buildings: earned, ports } = world.rules.economy.provinceIncome(world, state, index);
@@ -90,8 +91,9 @@ export function ProvincePanel(props: Props) {
         {isMine && <Mood game={game} province={index} />}
         {Object.keys(cultures).length > 1 && <p className="muted">{cultureWords(bundle, cultures)}</p>}
         {wall !== null && wall < 100 && isHeld(state, index) && (
-          <Act name={state.repairing[index] ? TEXT.province.stopRepair : TEXT.province.repair} icon="round-shield" isOff={isLocked} onClick={() => onCommand({ type: 'toggleRepair', province: index })} />
+          <Act name={isRepairing ? TEXT.province.stopRepair : TEXT.province.repair} note={TEXT.province.repairNote(repair)} icon="round-shield" isOff={isLocked} onClick={() => onCommand({ type: 'toggleRepair', province: index })} />
         )}
+        {isRepairing && repair.cost > (state.factions[state.player]?.money ?? 0) && <p className="problem">{TEXT.province.repairPaused(repair.cost)}</p>}
         <div className="row">
           <h3>{TEXT.province.troops}</h3>
           <Troops game={game} province={index} onCorps={onCorps} />

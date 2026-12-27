@@ -2,12 +2,10 @@ import type { Turn } from './battle.ts';
 import { cutOf } from './boons.ts';
 import { isHome } from './recruit.ts';
 import type { World } from './rules.ts';
-import { holderOf, type GameState, type Work } from './state.ts';
+import { FULL_WALL, holderOf, type GameState, type Work } from './state.ts';
 
 /** Why nothing can be built or cancelled, in the order the reasons are looked at. */
 export type WorkProblem = 'notYours' | 'notBuildable' | 'alreadyBuilt' | 'busyBuilding' | 'needsBuilding' | 'noMoney' | 'notBuilding';
-
-const FULL_WALL = 100;
 
 /** Some buildings need the sea. */
 const canStand = ({ bundle, graph }: World, province: number, building: string): boolean =>
@@ -86,7 +84,7 @@ const sitesFor = (w: World, s: GameState, faction: number, building: string): nu
 export function buildEverywhere(w: World, s: GameState, faction: number, building: string): { provinces: number[]; cost: number } {
   const price = buildPrice(w, s, faction, building);
   const sites = sitesFor(w, s, faction, building);
-  const provinces = price > 0 ? sites.slice(0, Math.floor((s.factions[faction]?.money ?? 0) / price)) : sites;
+  const provinces = price > 0 ? sites.slice(0, Math.floor(Math.max(0, s.factions[faction]?.money ?? 0) / price)) : sites;
   return { provinces, cost: provinces.length * price };
 }
 
@@ -95,6 +93,48 @@ export function buildAll(w: World, s: GameState, faction: number, building: stri
   if (provinces.length === 0) return sitesFor(w, s, faction, building).length > 0 ? 'noMoney' : 'notBuildable';
   for (const province of provinces) construct(w, s, faction, province, building);
   return null;
+}
+
+/** What the next turn of repairs puts up again and what it costs: the same part of the price of a new wall. Chieftains have no money and pay nothing. */
+export function repairStep(w: World, s: GameState, province: number): { points: number; cost: number } {
+  const { buildings, combat } = w.bundle.balance;
+  const holder = holderOf(s, province) - 1;
+  const points = Math.min(combat.wallRepair, FULL_WALL - (s.wall[province] ?? 0));
+  if (s.factions[holder]?.kind !== 'major') return { points, cost: 0 };
+  return { points, cost: Math.ceil((buildPrice(w, s, holder, buildings.wall) * points) / FULL_WALL - ALMOST) };
+}
+
+const isFallen = (w: World, s: GameState, province: number): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings.wall) === true && (s.wall[province] ?? 0) <= 0;
+
+/** Whether somebody wants the wall of a province put up again. The player decides about each, everybody else always wants it. */
+export const needsRepair = (w: World, s: GameState, province: number): boolean =>
+  (s.wall[province] ?? 0) < FULL_WALL && (s.repairing[province] === true || holderOf(s, province) !== s.player + 1) && s.buildings[province]?.includes(w.bundle.balance.buildings.wall) === true;
+
+/** What the next turn of repairs costs a country that has so much money: a wall it cannot pay for is left out. */
+export function repairsWithin(w: World, s: GameState, faction: number, money: number): number {
+  return s.owner.reduce((paid, _, province) => {
+    if (holderOf(s, province) !== faction + 1 || !needsRepair(w, s, province)) return paid;
+    const { cost } = repairStep(w, s, province);
+    return paid + cost <= money ? paid + cost : paid;
+  }, 0);
+}
+
+const repairIfWanted = (s: GameState, province: number): void => {
+  if (s.autoRepair && holderOf(s, province) === s.player + 1) s.repairing[province] = true;
+};
+
+/** To be called when a wall has come down: the player may want it put up again without asking, and engines that fire at it wait. */
+export function wallFell(s: GameState, province: number): void {
+  repairIfWanted(s, province);
+  for (const corps of s.corps) if (corps.order?.type === 'bombard' && corps.order.to === province) corps.order = { type: 'bombard', to: province, waits: true };
+}
+
+/** Switched on, it begins with the walls that are down already. */
+export function setAutoRepair(w: World, s: GameState, isOn: boolean): void {
+  s.autoRepair = isOn;
+  s.owner.forEach((_, province) => {
+    if (isFallen(w, s, province)) repairIfWanted(s, province);
+  });
 }
 
 /** One more turn on everything that is being built, except where there was an attack. */

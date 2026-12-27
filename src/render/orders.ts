@@ -13,6 +13,7 @@ const ZOOM_STEP = Math.log(1.18); // border shapes are worked out again once per
 const SMALL_ISLAND = 0.25; // share of the main land from which an island gets a border of its own
 const TIP_SHARE = 0.86; // an arrow ends just before the middle of its target
 const VISIBLE_MARGIN = 60;
+const WAITING_ALPHA = 0.4; // engines that hold their fire
 
 type Context = CanvasRenderingContext2D;
 interface EdgePaths { moat: Path2D; wall: Path2D }
@@ -112,7 +113,7 @@ export function drawOrders(context: Context, view: View, { orders }: Scene, cros
     const color = colorOf(style, order.relation);
     const { march, last } = crossings.split(order);
     if (order.type === 'bombard') {
-      drawShot(context, onScreen(crossings.routeOf(order)), symbolRadius(view.k), color);
+      drawShot(context, onScreen(crossings.routeOf(order)), symbolRadius(view.k), color, order.waits ? WAITING_ALPHA : 1);
       continue;
     }
     if (order.type === 'move') {
@@ -179,7 +180,7 @@ function drawMarch(context: Context, points: Point[], k: number, color: string):
 }
 
 /** A bent dashed line that ends in a burst just before the target. */
-function drawShot(context: Context, points: Point[], radius: number, color: string): void {
+function drawShot(context: Context, points: Point[], radius: number, color: string, alpha: number): void {
   const [from, to] = [points[0], points.at(-1)];
   if (!from || !to) return;
   const middle: Point = [(from[0] + to[0]) / 2 + (to[1] - from[1]) * 0.18, (from[1] + to[1]) / 2 - (to[0] - from[0]) * 0.18];
@@ -191,6 +192,7 @@ function drawShot(context: Context, points: Point[], radius: number, color: stri
     return [x, y];
   });
   context.save();
+  context.globalAlpha = alpha;
   context.lineCap = 'round';
   context.setLineDash([8, 6]);
   for (const [stroke, width] of [['#fff', 4.5], [color, 2.2]] as const) {
@@ -200,7 +202,7 @@ function drawShot(context: Context, points: Point[], radius: number, color: stri
     context.lineWidth = width;
     context.stroke();
   }
-  context.restore();
+  context.setLineDash([]);
   const { x, y } = at(end);
   context.beginPath();
   trace(context, Array.from({ length: 16 }, (_, i): Point => {
@@ -213,6 +215,7 @@ function drawShot(context: Context, points: Point[], radius: number, color: stri
   context.strokeStyle = '#fff';
   context.lineWidth = 1.6;
   context.stroke();
+  context.restore();
 }
 
 /** Two crossed strokes: a fight. */

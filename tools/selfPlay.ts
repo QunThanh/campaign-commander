@@ -11,6 +11,7 @@ import { annexOffer } from '../src/core/annex.ts';
 import { allianceProblem, applyCommand, realmCommand, realmProblem, type Command } from '../src/core/commands.ts';
 import { alliesOf, enemiesOf, warBetween } from '../src/core/diplomacy.ts';
 import { buildGraph } from '../src/core/graph.ts';
+import { booksOf as treasuryOf } from '../src/core/economy.ts';
 import { rankOf } from '../src/core/experience.ts';
 import { attackable, heldByFriend, routeOf } from '../src/core/march.ts';
 import { loadBundle } from '../src/core/packs/bundle.ts';
@@ -202,6 +203,15 @@ class Player {
     if (cost > 0 && money >= wages * RESERVE_TURNS + cost) this.send({ type: 'assimilateAll' });
   }
 
+  /** Heeds the warning that the treasury will be below nothing: the smallest corps go home until it is not. */
+  cutBack(): void {
+    const free = this.s.corps.filter((corps) => corps.faction === this.s.player && !corps.engaged && corps.engines === 0).sort((a, b) => menOf(a) - menOf(b) || a.id - b.id);
+    for (const { id } of free) {
+      if (!treasuryOf(this.w, this.s, this.s.player).isShort) return;
+      this.send({ type: 'disband', corps: id });
+    }
+  }
+
   /** Corps at home that lack men get them before a new one is raised. */
   fillUp(): void {
     for (const corps of this.s.corps.filter(({ faction, engaged }) => faction === this.s.player && !engaged)) {
@@ -322,6 +332,7 @@ class Player {
     if (this.s.outcome) return;
     this.provoke();
     this.govern();
+    this.cutBack();
     // At war corps come first, like for the computer.
     const isAtWar = enemiesOf(this.s, this.s.player).length > 0;
     if (!isAtWar) this.build();
@@ -345,18 +356,22 @@ function broken(w: World, s: GameState): string | null {
   for (const corps of s.corps) {
     const name = `corps ${corps.id} of ${s.factions[corps.faction]?.name}`;
     if (!corps.units.every((unit) => Number.isInteger(unit.men) && unit.men >= 0)) return `${name} has impossible men`;
+    if (menOf(corps) === 0) return `${name} has no men`;
     if (!(corps.at >= 0 && corps.at < places)) return `${name} is nowhere`;
     if (!s.factions[corps.faction]?.alive) return `${name} belongs to a dead faction`;
   }
   if (!s.stability.every((one) => one >= 0 && one <= 100)) return 'impossible stability';
   const isWhole = (shares: Record<string, number>) => Math.abs(Object.values(shares).reduce((sum, share) => sum + share, 0) - 1) < 0.001;
   if (w.bundle.campaign.cultures.length > 0 && !s.cultures.every(isWhole)) return 'cultures that do not add up';
-  const numbers = [...s.wall, ...s.garrison, ...s.people, ...s.factions.map(({ money }) => money)];
-  return numbers.every((n) => Number.isFinite(n) && n >= 0) ? null : 'impossible wall, garrison, people or money';
+  // Money may be owed, but only in whole coins.
+  if (!s.factions.every(({ money }) => Number.isInteger(money))) return 'impossible money';
+  if (!s.militiaLost.every((share) => share >= 0 && share <= 1)) return 'impossible militia';
+  const numbers = [...s.wall, ...s.garrison, ...s.people];
+  return numbers.every((n) => Number.isFinite(n) && n >= 0) ? null : 'impossible wall, garrison or people';
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: { player: number; computer: number }; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; largest: Largest[] }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; largest: Largest[] }
 
 interface Sides { player: number; computer: number }
 /** Countries that became vassals, that were annexed, purchases that failed, and vassals that left. */
@@ -414,6 +429,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   const ranks = { player: [] as number[], computer: [] as number[] };
   const books: Books[] = [];
   const deserted = { player: 0, computer: 0 };
+  const bankrupt = { player: 0, computer: 0 };
   /** Countries founded by rebels, by who lost the land. */
   const seceded = { player: 0, computer: 0 };
   /** Landings of the computer, fights at sea, and the most turns one of its corps was at sea without any fight. */
@@ -434,6 +450,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
       if (event.type === 'sworn' || event.type === 'vassalLeft') realm[event.type][event.lord === game.s.player ? 'player' : 'computer']++;
       if (event.type === 'annexed' || event.type === 'annexStopped') realm[event.type][event.by === game.s.player ? 'player' : 'computer']++;
       if (event.type === 'deserted') deserted[event.faction === game.s.player ? 'player' : 'computer'] += event.men;
+      if (event.type === 'bankrupt') bankrupt[event.faction === game.s.player ? 'player' : 'computer']++;
       if (event.type === 'seceded') seceded[event.from.includes(game.s.player) ? 'player' : 'computer']++;
       if (event.type === 'assault' && event.landed && event.attacker !== game.s.player) landings++;
       if (event.type === 'clash' && isSea(game.s, event.province)) seaFights++;
@@ -460,7 +477,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, seceded, landings, seaFights, longestIdle, realm, largest, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, largest, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -520,7 +537,7 @@ function printBooks(difficulty: Difficulty, results: Result[]): void {
     const middle = (pick: (one: Books) => number) => median(books.map(pick));
     return `${middle((one) => one.saved).toFixed(1)} lượt, ${middle((one) => one.men)} quân, thu ${middle((one) => one.income)}, lương ${Math.round(middle((one) => one.wageShare) * 100)}%`;
   });
-  const lost = (side: 'player' | 'computer') => mean(results.map((result) => result.deserted[side]));
+  const lost = (side: 'player' | 'computer') => `${mean(results.map((result) => result.deserted[side]))}, ${mean(results.map((result) => result.bankrupt[side]))} lần`;
   console.log(`| ${NAMES[difficulty]}, người chơi | ${cells(true).join(' | ')} | ${lost('player')} |`);
   console.log(`| ${NAMES[difficulty]}, máy | ${cells(false).join(' | ')} | ${lost('computer')} |`);
 }
@@ -560,7 +577,7 @@ async function printTable(): Promise<void> {
   const names = ['Chưa có', ...balance.ranks.map(({ name }) => name)];
   console.log(`\n| Quân đoàn theo cấp (${names.join(' / ')}) | Người chơi | Máy |\n|---|---|---|`);
   for (const { difficulty, results } of all) printRanks(names, difficulty, results);
-  console.log(`\n| Kho, quân, thu, lương (trung vị) | ${BOOK_TURNS.map((turn) => `Lượt ${turn}`).join(' | ')} | Đào ngũ mỗi ván |\n|---|---|---|---|---|`);
+  console.log(`\n| Kho, quân, thu, lương (trung vị) | ${BOOK_TURNS.map((turn) => `Lượt ${turn}`).join(' | ')} | Đào ngũ và phá sản mỗi ván |\n|---|---|---|---|---|`);
   for (const { difficulty, results } of all) printBooks(difficulty, results);
   console.log(`\n| Mỗi ván (máy / người chơi${HAS_COURT ? ', có thu phục' : ', không thu phục'}) | Thành chư hầu | Nhập xong | Nhập hỏng | Chư hầu bỏ đi | ${LARGEST_TURNS.map((turn) => `Nước máy lớn nhất lượt ${turn}`).join(' | ')} |\n|---|---|---|---|---|---|---|`);
   for (const { difficulty, results } of all) printRealm(difficulty, results);

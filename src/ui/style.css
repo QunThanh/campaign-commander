@@ -37,6 +37,7 @@ img.icon { display: block; flex: none; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 36px; cursor: pointer; }
 .check input { width: 18px; height: 18px; margin: 0 0 0 4px; accent-color: var(--gold); }
 .check:has(:disabled) { cursor: default; }
+.check small { display: block; }
 
 /* Before a game: campaigns, then country and difficulty. */
 .menu { display: grid; align-content: center; justify-items: center; gap: 24px; height: 100%; padding: 32px; overflow: auto; }

@@ -103,16 +103,16 @@ describe('the money', () => {
     expect([menOf(state.corps.find(({ id }) => id === corps.id)!), events.some(({ type }) => type === 'deserted')]).toEqual([7000, false]);
   });
 
-  test('nobody deserts because of it', () => {
-    const lost = (isAt: boolean) => {
+  test('nobody owes more because of it', () => {
+    const left = (isAt: boolean) => {
       const game = foreign(0);
       if (!isAt) stopAssimilation(game.s, 0, B);
       game.corps('me', 'a', 20_000);
       const { state } = played(game, game.s, 1);
-      return [menOf(state.corps[0]!), state.cultures[B]];
+      return [state.factions[0]!.money, state.cultures[B]];
     };
-    expect(lost(true)).toEqual(lost(false));
-    expect(lost(true)[0]).toBeLessThan(20_000);
+    expect(left(true)).toEqual(left(false));
+    expect(left(true)[0]).toBe(TAXES - 700);
   });
 });
 

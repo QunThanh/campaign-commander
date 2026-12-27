@@ -27,13 +27,15 @@ beforeAll(async () => {
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
   Object.assign(busy.factions[2]!, { money: 4321, taxLevel: 'high', taxed: { level: 'high', turns: 3 } });
-  Object.assign(busy.factions[3]!, { lord: 0, restless: 3 });
+  Object.assign(busy.factions[3]!, { lord: 0, restless: 3, money: -1234, debt: 4, isSinking: true });
   busy.annexations.push({ by: 0, of: 3, left: 5, perTurn: 1125 });
   busy.stability[1] = 37.25;
   busy.assimilation[1] = { left: 12, from: { 'mien-nui': 0.4 } };
   busy.works[1] = { building: 'thanh', left: 3, turns: 4, paid: 2000 };
   busy.corps[0]!.homes = { 3: 200, 5: 0.5 };
   Object.assign(busy.corps[0]!, { engines: 2, full: 9000, raised: 9500, lost: 700 });
+  busy.militiaLost[3] = 0.375;
+  busy.autoRepair = true;
   busy.repairing[3] = true;
   busy.occupier[3] = 5;
   const [first, second] = busy.corps.filter((corps) => corps.faction === 0);
@@ -78,6 +80,15 @@ test('a game saved before there were vassals has none', () => {
   expect(problem).toBeNull();
   expect(state?.factions.every(({ lord, restless }) => lord === null && restless === 0)).toBe(true);
   expect(state?.annexations).toEqual([]);
+});
+
+test('a game saved before engines hurt the men behind a wall has all its militia, repairs nothing by itself and nobody is in debt', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => { delete file.autoRepair; for (const faction of file.factions) { delete faction.debt; delete faction.isSinking; } for (const row of Object.values<any>(file.provinces)) delete row.militiaLost; }));
+  expect(problem).toBeNull();
+  expect(state?.militiaLost).toEqual(busy.owner.map(() => 0));
+  expect([state?.autoRepair, state?.factions.map(({ debt, isSinking }) => [debt, isSinking])]).toEqual([false, busy.factions.map(() => [0, false])]);
+  expect(fromSave(w.bundle, edited((file) => (file.factions[0].money = -0.5))).problem).toBe('broken');
+  expect(fromSave(w.bundle, edited((file) => (file.provinces['hoa-lu'].militiaLost = 1.5))).problem).toBe('broken');
 });
 
 test('a country cannot obey itself, a vassal or somebody unknown', () => {
@@ -239,7 +250,7 @@ describe('files that cannot be opened', () => {
 
   test('every part is needed', () => {
     // Older games do not have these.
-    const added = ['annexations', 'boons', 'story', 'history'];
+    const added = ['annexations', 'boons', 'story', 'history', 'autoRepair'];
     for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy))).filter((one) => !added.includes(one))) {
       expect([key, fromSave(w.bundle, edited((file) => delete file[key])).problem]).toEqual([key, 'broken']);
     }
@@ -252,7 +263,7 @@ describe('files that cannot be opened', () => {
       (file) => (file.corps[1].id = file.corps[0].id), (file) => (file.nextCorpsId = 1), (file) => (file.corps[0].order = { type: 'fly' }),
       (file) => (file.corps[0].at = 5), (file) => (file.corps[0].order = { type: 'defend' }, file.corps[0].engaged = true),
       (file) => (file.player = 'khong-co'), (file) => (file.difficulty = 'x'), (file) => (file.factions[1].id = file.factions[0].id), (file) => (file.turn = 0),
-      (file) => ((Object.values(file.provinces)[0] as any).peak = 1), (file) => (file.corps[0].homes = {}), (file) => (file.corps[0].homes = { 'hoa-lu': 0 }), (file) => (file.corps[0].homes = { 'hoa-lu': 1e308 }), (file) => (file.corps[0].homes = { 'hoa-lu': -1, 'chu-dien': 5 }), (file) => (file.factions[0].money = -1), (file) => (file.factions[1].money = 1.5), (file) => delete file.factions[1].money, (file) => (file.wars[0].stakes = []), (file) => (file.wars[0].sides[1] = file.wars[0].sides[0]), (file) => (file.outcome = 'x'),
+      (file) => ((Object.values(file.provinces)[0] as any).peak = 1), (file) => (file.corps[0].homes = {}), (file) => (file.corps[0].homes = { 'hoa-lu': 0 }), (file) => (file.corps[0].homes = { 'hoa-lu': 1e308 }), (file) => (file.corps[0].homes = { 'hoa-lu': -1, 'chu-dien': 5 }), (file) => (file.factions[0].debt = -1), (file) => (file.factions[1].money = 1.5), (file) => delete file.factions[1].money, (file) => (file.wars[0].stakes = []), (file) => (file.wars[0].sides[1] = file.wars[0].sides[0]), (file) => (file.outcome = 'x'),
       (file) => (file.opinions[0].value = 101), (file) => (file.efforts[0].kind = 'x'), (file) => (file.efforts[0].to = file.efforts[0].from),
       ...[{ left: 5 }, { left: 0 }, { left: 1.5 }, { turns: 0 }, { paid: -1 }].map((bad) => (file: any) => void Object.assign(Object.values<any>(file.provinces)[1].work, bad)),
       (file) => ((Object.values(file.provinces)[0] as any).owner = 'khong-co'), (file) => ((Object.values(file.provinces)[0] as any).wall = 'x'),

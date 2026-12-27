@@ -35,6 +35,8 @@ describe('what stops the time', () => {
     { type: 'occupied', province: a, by: foe, from: me },
     { type: 'destroyed', corps: 1, faction: me, province: a },
     { type: 'orderCancelled', corps: 1, faction: me, province: a },
+    { type: 'indebted', faction: me, turns: 1, limit: 5 },
+    { type: 'bankrupt', faction: me },
     { type: 'deserted', faction: me, men: 10 },
     { type: 'riot', province: a },
     { type: 'seceded', province: a, faction: other, from: [me], provinces: [a] },
@@ -56,6 +58,8 @@ describe('what stops the time', () => {
     { type: 'occupied', province: c, by: other, from: foe },
     { type: 'destroyed', corps: 1, faction: foe, province: c },
     { type: 'orderCancelled', corps: 1, faction: foe, province: c },
+    { type: 'indebted', faction: foe, turns: 1, limit: 5 },
+    { type: 'bankrupt', faction: foe },
     { type: 'deserted', faction: foe, men: 10 },
     { type: 'riot', province: c },
     { type: 'seceded', province: c, faction: other, from: [foe], provinces: [c] },
@@ -93,6 +97,7 @@ describe('what stops the time', () => {
     const restless = (vassal: number, left: number): TurnEvent => ({ type: 'vassalRestless', lord: me, vassal, why: 'cold', left });
     expect(stops(unpaid, [{ type: 'deserted', faction: me, men: 20 }])).toEqual([]);
     expect(stops(unpaid, [{ type: 'deserted', faction: foe, men: 20 }])).toEqual([unpaid]);
+    expect(stops({ type: 'indebted', faction: me, turns: 2, limit: 5 })).toEqual([]);
     expect(stops(restless(foe, 3), [restless(foe, 4)])).toEqual([]);
     expect(stops(restless(other, 4), [restless(foe, 4)])).toEqual([restless(other, 4)]);
   });

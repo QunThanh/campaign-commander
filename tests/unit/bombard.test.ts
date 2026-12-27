@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { applyCommand } from '../../src/core/commands.ts';
 import { bombardTargets } from '../../src/core/bombard.ts';
 import { fromSave, toSave } from '../../src/core/save.ts';
-import { menOf, type Corps, type GameState, type TurnEvent } from '../../src/core/state.ts';
+import { changeHands, menOf, type Corps, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { targetsOf } from '../../src/core/targets.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type Setup } from '../helpers/world.ts';
@@ -43,19 +43,21 @@ describe('ordering a bombardment', () => {
 });
 
 describe('a turn of bombardment', () => {
+  const order = { type: 'bombard', to: 1 };
   const firing = (game: Game, at: string, to: string, faction = 'me', engines = 3, men = 1500) => game.corps(faction, at, 0, { ...train(engines, men), order: { type: 'bombard', to: game.p(to) } });
 
-  test('hurts only the wall; nobody moves, dies or gets locked', () => {
+  test('wears down the wall and those behind it; whoever fires loses nobody, moves nowhere and is not locked', () => {
     const game = board();
     const mine = firing(game, 'home', 'far');
-    const guard = game.corps('enemy', 'far', 3000);
+    const guard = game.corps('enemy', 'far', 4000);
     game.s.repairing[game.p('far')] = true;
     const { state, events } = runTurn(game.w, game.s);
     expect(state.wall[game.p('far')]).toBe(85);
-    expect(ofType(events, 'bombarded')).toEqual([{ type: 'bombarded', province: game.p('far'), by: 0, factions: expect.arrayContaining([0]), damage: 15, wall: 85 }]);
+    expect(ofType(events, 'bombarded')).toEqual([{ type: 'bombarded', province: game.p('far'), by: 0, holder: 1, factions: expect.arrayContaining([0, 1]), damage: 15, wall: 85, share: expect.closeTo(0.0225, 9), men: 90, own: 0, militia: 38 }]);
     expect(find(state, mine)).toMatchObject({ at: game.p('home'), engaged: false, order: { type: 'bombard', to: game.p('far') } });
     expect([menOf(find(state, mine)!), find(state, mine)?.engines]).toEqual([1500, 3]);
-    expect(menOf(find(state, guard)!)).toBeGreaterThanOrEqual(3000);
+    expect([menOf(find(state, guard)!), find(state, guard)?.lost]).toEqual([3910, 90]);
+    expect(state.militiaLost[game.p('far')]).toBeCloseTo(0.075, 9);
     expect(state.occupier.every((holder) => holder === 0)).toBe(true);
     expect(runTurn(game.w, state).state.wall[game.p('far')]).toBe(70);
   });
@@ -66,15 +68,132 @@ describe('a turn of bombardment', () => {
     expect(runTurn(game.w, game.s).state.wall[game.p('near')]).toBe(55);
   });
 
-  test('ends when the wall is down', () => {
+  test('a whole wall costs about 15% of the men and half of the militia', () => {
+    const game = board();
+    for (let i = 0; i < 3; i++) firing(game, 'home', 'far');
+    const guard = game.corps('enemy', 'far', 10_000);
+    const full = game.w.rules.combat.defencePower(game.w, { ...game.s, wall: game.s.wall.map(() => 0), corps: [] }, game.p('far'));
+    let { s } = game;
+    while ((s.wall[game.p('far')] ?? 0) > 0) s = runTurn(game.w, s).state;
+    expect(menOf(find(s, guard)!) / 10_000).toBeGreaterThan(0.84);
+    expect(menOf(find(s, guard)!) / 10_000).toBeLessThan(0.87);
+    expect(s.militiaLost[game.p('far')]).toBeCloseTo(0.5, 6);
+    expect(game.w.rules.combat.defencePower(game.w, { ...s, corps: [] }, game.p('far'))).toBeCloseTo(full / 2, 3);
+  });
+
+  test('never takes the last man', () => {
+    const game = board();
+    for (let i = 0; i < 4; i++) firing(game, 'home', 'near');
+    const guard = game.corps('enemy', 'near', 1);
+    const { state, events } = runTurn(game.w, game.s);
+    expect(menOf(find(state, guard)!)).toBe(1);
+    expect(ofType(events, 'destroyed')).toEqual([]);
+  });
+
+  test('nobody recovers under fire; the militia comes back when it is over', () => {
+    const game = board();
+    const mine = firing(game, 'home', 'far');
+    const guard = game.corps('enemy', 'far', 5, { full: 5000, lost: 2000 });
+    game.s.militiaLost[game.p('far')] = 0.3;
+    game.s.militiaLost[game.p('beyond')] = 0.04;
+    const { state } = runTurn(game.w, game.s);
+    expect(menOf(find(state, guard)!)).toBe(5);
+    expect(state.militiaLost[game.p('far')]).toBeCloseTo(0.375, 9);
+    expect(state.militiaLost[game.p('beyond')]).toBe(0);
+    find(state, mine)!.order = null;
+    const quiet = runTurn(game.w, state).state;
+    expect(menOf(find(quiet, guard)!)).toBeGreaterThan(5);
+    expect(quiet.militiaLost[game.p('far')]).toBeCloseTo(0.275, 9);
+  });
+
+  test('counts for the war, and a new holder finds the militia whole', () => {
+    const game = board();
+    firing(game, 'home', 'far');
+    game.corps('enemy', 'far', 4000);
+    const { state } = runTurn(game.w, game.s);
+    // The points of a war are shown: they must not tell how many are behind the wall.
+    expect(state.wars[0]?.stakes[1].killed).toBe(0);
+    changeHands(state, game.p('far'), { occupier: 1 });
+    expect(state.militiaLost[game.p('far')]).toBe(0);
+  });
+
+  test('a guest in a town under fire is told what it lost, a foreign guest is told of to nobody', () => {
+    const told = (setup: Partial<Setup>, guest: string, holder: string) => {
+      const game = board({ factions: { me: 'home', enemy: 'near', other: 'friend', holder: 'far' }, wars: ['me-enemy'], ...setup });
+      game.corps(holder, 'far', 4000);
+      game.corps(guest, 'far', 4000);
+      firing(game, 'near', 'far', setup.vassals ? 'enemy' : 'me');
+      return ofType(runTurn(game.w, game.s).events, 'bombarded')[0];
+    };
+    // My men stand in the town of my vassal.
+    expect(told({ vassals: ['me-holder'] }, 'me', 'holder')).toMatchObject({ factions: expect.arrayContaining([0, 1, 3]), men: 180, own: 90 });
+    // The enemy's ally is one of those hidden behind the wall.
+    expect(told({ factions: { me: 'home near', other: 'friend', guest: 'beyond', holder: 'far' }, wars: ['me-holder'], alliances: ['guest-holder'] }, 'guest', 'holder')?.factions.toSorted()).toEqual([0, 3]);
+  });
+
+  test('knows at once when an assault breaks the wall or takes the town', () => {
+    const after = (men: number, guards: number) => {
+      const game = board();
+      const mine = firing(game, 'home', 'near', 'me', 1, 500);
+      game.s.wall[game.p('near')] = 7;
+      game.corps('enemy', 'near', guards);
+      game.corps('me', 'home', men, { order: { type: 'attack', to: game.p('near') } });
+      const { state, events } = runTurn(game.w, game.s);
+      expect(ofType(events, 'orderCancelled')).toEqual([]);
+      return [state.wall[game.p('near')], state.occupier[game.p('near')], find(state, mine)?.order];
+    };
+    expect(after(6000, 20_000)).toEqual([0, 0, { ...order, waits: true }]);
+    expect(after(60_000, 1000)).toEqual([0, 1, null]);
+  });
+
+  test('waits when the wall is down', () => {
     const game = board();
     const mine = firing(game, 'home', 'near');
     game.s.wall[game.p('near')] = 10;
     const { state, events } = runTurn(game.w, game.s);
     expect(state.wall[game.p('near')]).toBe(0);
     expect(ofType(events, 'bombarded')).toMatchObject([{ damage: 10, wall: 0 }]);
-    expect(find(state, mine)?.order).toBeNull();
+    expect(find(state, mine)?.order).toEqual({ type: 'bombard', to: game.p('near'), waits: true });
     expect(ofType(events, 'orderCancelled')).toEqual([]);
+  });
+
+  test('waits as well when others have brought the wall down', () => {
+    const game = board();
+    const mine = firing(game, 'home', 'near');
+    game.s.wall[game.p('near')] = 0;
+    const { state, events } = runTurn(game.w, game.s);
+    expect(find(state, mine)?.order).toEqual({ type: 'bombard', to: game.p('near'), waits: true });
+    expect([...ofType(events, 'orderCancelled'), ...ofType(events, 'bombarded')]).toEqual([]);
+  });
+
+  /** One turn with a corps that waits for the wall of near, which has as many points as given. */
+  const waiting = (wall: number, change: (game: Game) => void = () => {}, men = 1500) => {
+    const game = board();
+    const mine = game.corps('me', 'home', 0, { ...train(3, men), order: { type: 'bombard', to: game.p('near'), waits: true } });
+    game.s.wall[game.p('near')] = wall;
+    change(game);
+    const { state, events } = runTurn(game.w, game.s);
+    return { order: find(state, mine)?.order, shots: ofType(events, 'bombarded').length, cancelled: ofType(events, 'orderCancelled').length };
+  };
+  test('leaves a wall alone until it is whole again, then fires by itself', () => {
+    for (const wall of [0, 25, 75, 99]) expect([wall, waiting(wall)]).toEqual([wall, { order: { ...order, waits: true }, shots: 0, cancelled: 0 }]);
+    expect(waiting(100)).toEqual({ order, shots: 1, cancelled: 0 });
+  });
+
+  test('fires at a wall under repair when it is told to again', () => {
+    const game = board();
+    const mine = game.corps('me', 'home', 0, { ...train(3), order: { type: 'bombard', to: game.p('near'), waits: true } });
+    game.s.wall[game.p('near')] = 50;
+    const { state, problem } = shell(game, mine, 'near');
+    expect(problem).toBeNull();
+    const after = runTurn(game.w, state).state;
+    expect([after.wall[game.p('near')], find(after, mine)?.order]).toEqual([35, order]);
+  });
+
+  test('stops waiting in silence when the province is taken, and with a report when it can no longer fire', () => {
+    expect(waiting(0, ({ s, p }) => changeHands(s, p('near'), { occupier: 1 }))).toEqual({ order: null, shots: 0, cancelled: 0 });
+    expect(waiting(0, ({ s }) => { s.wars = []; })).toEqual({ order: null, shots: 0, cancelled: 1 });
+    expect(waiting(0, undefined, 499)).toEqual({ order: null, shots: 0, cancelled: 1 });
   });
 
   test('is called off and reported when too few men are left for the engines, or the war is over', () => {
@@ -102,6 +221,7 @@ describe('a turn of bombardment', () => {
   test('the order survives a saved game', () => {
     const game = board();
     firing(game, 'home', 'near');
+    game.corps('me', 'home', 0, { ...train(1), order: { type: 'bombard', to: game.p('near'), waits: true } });
     game.s.factions = game.s.factions.map((one) => ({ ...one }));
     expect(fromSave(game.w.bundle, toSave(game.w.bundle, game.s)).state).toEqual(game.s);
   });

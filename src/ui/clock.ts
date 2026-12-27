@@ -34,6 +34,8 @@ const RULES: Rules = {
   occupied: ({ from }, me) => from === me,
   destroyed: ({ faction }, me) => faction === me,
   orderCancelled: ({ faction }, me) => faction === me,
+  indebted: ({ faction, turns }, me) => faction === me && turns === 1,
+  bankrupt: ({ faction }, me) => faction === me,
   deserted: ({ faction }, me, _, before) => faction === me && !before('deserted').some((old) => old.faction === me),
   riot: ({ province }, me, s) => s.owner[province] === me + 1,
   seceded: ({ from }, me) => from.includes(me),

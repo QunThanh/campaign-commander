@@ -23,15 +23,15 @@ test('the page of the country is told in short words', () => {
 test('the mood of a province: how content it is, why, and for how long', () => {
   // Never told to be better or worse than what it does: riots begin at 50, and at 0 it is over.
   expect([100, 50.01, 50, 49.5, 0.2, 0].map(stabilityWords)).toEqual(['100%', '51%', '50%', '50%', '1%', '0%']);
-  expect(stepWords({ tax: 2, guard: 4, foreign: -1.74, assimilation: -1, boon: 1 })).toBe('Mỗi lượt: thuế +2, quân đóng giữ +4, dân khác văn hóa −1,7, đồng hóa −1, lợi thế của bạn +1.');
-  expect([stepWords({ tax: -5, guard: 0, foreign: 0, assimilation: 0, boon: 0 }), stepWords({ tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0 })]).toEqual(['Mỗi lượt: thuế −5.', '']);
+  expect(stepWords({ tax: 2, guard: 4, foreign: -1.74, assimilation: -1, boon: 1, debt: -15 })).toBe('Mỗi lượt: thuế +2, quân đóng giữ +4, dân khác văn hóa −1,7, đồng hóa −1, lợi thế của bạn +1, phá sản −15.');
+  expect([stepWords({ tax: -5, guard: 0, foreign: 0, assimilation: 0, boon: 0, debt: 0 }), stepWords({ tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0, debt: 0 })]).toEqual(['Mỗi lượt: thuế −5.', '']);
   expect([forecastWords({ riot: 12, secession: 40 }), forecastWords({ riot: null, secession: 8 }), forecastWords({ riot: null, secession: null })]).toEqual([
     'Còn khoảng 12 lượt nữa thì bạo loạn.', 'Còn khoảng 8 lượt nữa thì ly khai.', null,
   ]);
 });
 
 test('what a level of taxes does, and what assimilating everywhere costs', () => {
-  const { w, s } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' } });
+  const { w, s } = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, money: { me: 0 } });
   const books = booksOf(w, s, 0);
   expect(taxNotes(w, books, 'high', 12)).toEqual(['+100 mỗi lượt sau khi trả lương', 'Ổn định −2 mỗi lượt', '12 tỉnh sẽ mất dần ổn định']);
   expect(taxNotes(w, books, 'normal', 0)).toHaveLength(2);
@@ -85,6 +85,7 @@ test('an order is told with its target and the turns it takes', () => {
   expect(words({ type: 'attack', to: p('next') }, { engaged: true })).toBe('Đang giao chiến ở NEXT');
   expect(words({ type: 'move', to: p('home') }, { at: p('next') })).toBe('Di chuyển tới HOME, tới nơi trong lượt này');
   expect(words({ type: 'bombard', to: p('next') }, { at: p('home') })).toBe('Bắn phá tường NEXT');
+  expect(words({ type: 'bombard', to: p('next'), waits: true }, { at: p('home') })).toBe('Chờ bắn lại NEXT');
   expect(words({ type: 'defend' })).toBe('Phòng thủ');
   expect(words({ type: 'merge', into: two.id })).toBe('Gộp vào quân đoàn 2');
   expect(words({ type: 'attack', to: p('other') }, { at: p('far'), resting: true })).toBe('Tiến công OTHER, tới nơi sau 4 lượt');
@@ -204,7 +205,12 @@ const MINE: [TurnEvent, string][] = [
   [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: true, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0, landed: true }, 'Bạn đổ bộ thành công vào NEXT. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
   [{ type: 'assault', province: 1, attacker: 0, defender: 1, factions: [0, 1], won: false, attackersLost: 10, defendersLost: 20, wall: 0, joint: 0, landed: true }, 'Bạn đổ bộ vào NEXT nhưng chưa hạ được. Bên đánh mất 10 quân, bên giữ mất 20 quân.'],
   [{ type: 'assault', province: 0, attacker: 1, defender: 0, factions: [1, 0], won: false, attackersLost: 10, defendersLost: 20, wall: 40, joint: 0.05, landed: false }, 'enemy đánh HOME nhưng chưa hạ được, có hiệp đồng +5%. Bên đánh mất 10 quân, bên giữ mất 20 quân. Tường còn 40 máu.'],
-  [{ type: 'bombarded', province: 1, by: 0, factions: [0, 1], damage: 15, wall: 85 }, 'Bạn bắn phá tường NEXT: tường mất 15 máu, còn 85.'],
+  // How many men stand behind a foreign wall is not told, nor whether there are any.
+  [{ type: 'bombarded', province: 1, by: 0, holder: 1, factions: [0, 1], damage: 15, wall: 85, share: 0.0225, men: 90, own: 0, militia: 38 }, 'Bạn bắn phá tường NEXT: tường mất 15 máu, còn 85. Quân giữ thành hao khoảng 2%.'],
+  [{ type: 'bombarded', province: 1, by: 0, holder: 1, factions: [0, 1], damage: 15, wall: 85, share: 0.0225, men: 0, own: 0, militia: 38 }, 'Bạn bắn phá tường NEXT: tường mất 15 máu, còn 85. Quân giữ thành hao khoảng 2%.'],
+  [{ type: 'bombarded', province: 1, by: 0, holder: 1, factions: [0, 1], damage: 2, wall: 98, share: 0.003, men: 0, own: 0, militia: 5 }, 'Bạn bắn phá tường NEXT: tường mất 2 máu, còn 98. Quân giữ thành hao khoảng 1%.'],
+  [{ type: 'bombarded', province: 0, by: 1, holder: 0, factions: [0, 1], damage: 15, wall: 85, share: 0.0225, men: 90, own: 0, militia: 75 }, 'enemy bắn phá tường HOME: tường mất 15 máu, còn 85. Trong thành mất 90 quân và 75 dân binh.'],
+  [{ type: 'bombarded', province: 3, by: 1, holder: 2, factions: [1, 2, 0], damage: 15, wall: 85, share: 0.0225, men: 300, own: 90, militia: 75 }, 'enemy bắn phá tường OTHER: tường mất 15 máu, còn 85. Bạn mất 90 quân ở đó.'],
   [{ type: 'captured', province: 3, by: 0, from: null }, 'Bạn chiếm được OTHER của Nobody.'],
   [{ type: 'captured', province: 0, by: 1, from: 0 }, 'enemy chiếm được HOME của bạn.'],
   [{ type: 'occupied', province: 1, by: 0, from: 1 }, 'Bạn tạm chiếm NEXT của enemy.'],
@@ -213,7 +219,9 @@ const MINE: [TurnEvent, string][] = [
   [{ type: 'chieftainJoined', faction: 1, by: 0, provinces: [1, 2], men: 1500 }, 'enemy quy phục bạn, mang theo 2 tỉnh và 1.500 quân.'],
   [{ type: 'merged', corps: 99, into: 1, faction: 0, province: 0 }, 'Hai quân đoàn ở HOME đã gộp thành quân đoàn 1.'],
   [{ type: 'attrition', corps: 1, faction: 0, province: 0, lost: 120, cutOff: true, surrounded: false }, 'Quân đoàn 1 ở HOME bị cô lập, mất 120 quân.'],
-  [{ type: 'deserted', faction: 0, men: 1200 }, 'Không đủ tiền trả lương: 1.200 quân đã bỏ đi.'],
+  [{ type: 'deserted', faction: 0, men: 1200 }, 'Phá sản: 1.200 quân đã bỏ đi.'],
+  [{ type: 'indebted', faction: 0, turns: 2, limit: 5 }, 'Kho đang âm, nợ lượt 2/5.'],
+  [{ type: 'bankrupt', faction: 0 }, 'Nước bạn đã phá sản: quân đào ngũ, các tỉnh mất ổn định.'],
   [{ type: 'destroyed', corps: 99, faction: 0, province: 1 }, 'Một quân đoàn của bạn ở NEXT đã tan rã.'],
   [{ type: 'wallRepaired', province: 0 }, 'Tường HOME đã sửa xong.'],
   [{ type: 'built', province: 0, building: 'market', by: 0 }, 'Đã xây xong market ở HOME.'],
@@ -275,10 +283,10 @@ test('what others do among themselves stays unknown, news about countries travel
     { type: 'marched', corps: 1, faction: 0, from: 0, to: 1 },
     { type: 'clash', province: 2, winner: 1, loser: 2, factions: [1, 2], winnerLost: 1, loserLost: 1 },
     { type: 'assault', province: 3, attacker: 1, defender: 2, factions: [1, 2], won: true, attackersLost: 1, defendersLost: 1, wall: 0, joint: 0, landed: true },
-    { type: 'bombarded', province: 3, by: 1, factions: [1, 2], damage: 5, wall: 50 },
+    { type: 'bombarded', province: 3, by: 1, holder: 2, factions: [1, 2], damage: 5, wall: 50, share: 0.0075, men: 10, own: 0, militia: 5 },
     { type: 'captured', province: 3, by: 1, from: 2 }, { type: 'occupied', province: 3, by: 1, from: 2 }, { type: 'liberated', province: 3, owner: 2, by: 2 },
     { type: 'merged', corps: 8, into: 9, faction: 1, province: 1 }, { type: 'attrition', corps: 8, faction: 1, province: 1, lost: 9, cutOff: true, surrounded: false },
-    { type: 'assimilated', province: 1 }, { type: 'riot', province: 1 }, { type: 'calmed', province: 1 }, { type: 'deserted', faction: 1, men: 500 }, { type: 'destroyed', corps: 8, faction: 1, province: 1 }, { type: 'wallRepaired', province: 1 }, { type: 'built', province: 1, building: 'market', by: 1 }, { type: 'orderCancelled', corps: 8, faction: 1, province: 0 },
+    { type: 'assimilated', province: 1 }, { type: 'riot', province: 1 }, { type: 'calmed', province: 1 }, { type: 'deserted', faction: 1, men: 500 }, { type: 'indebted', faction: 1, turns: 1, limit: 5 }, { type: 'bankrupt', faction: 1 }, { type: 'destroyed', corps: 8, faction: 1, province: 1 }, { type: 'wallRepaired', province: 1 }, { type: 'built', province: 1, building: 'market', by: 1 }, { type: 'orderCancelled', corps: 8, faction: 1, province: 0 },
     { type: 'effortEnded', by: 1, on: 2, kind: 'improve' }, { type: 'allied', by: 1, with: 2, accepted: false }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true }, { type: 'vassalRefused', lord: 1, by: 2 },
     { type: 'sworn', lord: 0, vassal: 1, isForced: true, left: [] }, { type: 'vassalRestless', lord: 1, vassal: 2, why: 'cold', left: 3 },
   ];
@@ -372,19 +380,29 @@ test('the treasury is told with what the next turn brings, item by item', () => 
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, people: { a: 50_000 }, buildings: { a: ['market'] }, money: { me: 2340 } });
   g.corps('me', 'a', 4000);
   const books = booksOf(g.w, g.s, 0);
-  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, ports: 0, trade: 0, tribute: 0, wages: 140, assimilation: 0, annexation: 0, stopsAnnexing: false, change: 510, isShort: false, isPaused: false });
-  expect(moneyWords({ ...books, assimilation: 25, change: 485 })).toMatchObject({ value: '2.340 (+485)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140'], ['Đồng hóa', '−25']] });
+  expect(books).toEqual({ money: 2340, tax: 500, buildings: 150, ports: 0, trade: 0, tribute: 0, wages: 140, assimilation: 0, annexation: 0, stopsAnnexing: false, repairs: 0, inflation: 0, safe: 3300, change: 510, isShort: false, debt: 0, debtTurns: 5, isPaused: false });
+  expect(moneyWords({ ...books, assimilation: 25, change: 485 })).toMatchObject({ value: '2.340 (+485)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140'], ['Đồng hóa', '−25'], ['Mức kho an toàn', '3.300']] });
   expect(moneyWords({ ...books, isPaused: true }).warning).toBe('Lượt tới không đủ tiền nên đồng hóa tạm dừng.');
   expect(moneyWords(books)).toEqual({
-    value: '2.340 (+510)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140']], warning: null,
+    value: '2.340 (+510)', lines: [['Thuế', '+500'], ['Công trình', '+150'], ['Giao thương', '0'], ['Lương', '−140'], ['Mức kho an toàn', '3.300']], warning: null,
   });
   expect(moneyWords({ ...books, ports: 100, change: 610 }).lines).toContainEqual(['Tiền cảng', '+100']);
   expect(moneyWords({ ...books, annexation: 450, change: 60 }).lines).toContainEqual(['Nhập đất', '−450']);
   expect(moneyWords({ ...books, stopsAnnexing: true }).warning).toBe('Lượt tới không đủ tiền nên việc nhập đất sẽ dừng.');
   expect(moneyWords({ ...books, tribute: 40, change: 550 }).lines).toContainEqual(['Tiền cống', '+40']);
+  expect(moneyWords({ ...books, repairs: 250, change: 260 }).lines).toContainEqual(['Sửa tường', '−250']);
+  expect(moneyWords({ ...books, inflation: 1000, change: -490 })).toMatchObject({ value: '2.340 (−490)', lines: expect.arrayContaining([['Lạm phát', '−1.000'], ['Mức kho an toàn', '3.300']]) });
   g.s.factions[0]!.money = 0;
   g.corps('me', 'a', 20_000);
-  expect(moneyWords(booksOf(g.w, g.s, 0))).toMatchObject({ value: '0 (−190)', warning: 'Lượt tới không đủ trả lương, quân sẽ đào ngũ.' });
+  const warned = (money: number, debt: number) => {
+    Object.assign(g.s.factions[0]!, { money, debt });
+    const { value, warning } = moneyWords(booksOf(g.w, g.s, 0));
+    return [value, warning];
+  };
+  expect([warned(0, 0), warned(-190, 1), warned(-760, 4), warned(-950, 5), warned(-1140, 6), warned(-100, 1)]).toEqual([
+    ['0 (−190)', 'Lượt tới kho sẽ âm. Âm 5 lượt liền thì phá sản.'], ['−190 (−190)', 'Nợ lượt 1/5.'], ['−760 (−190)', 'Nợ lượt 4/5.'],
+    ['−950 (−190)', 'Lượt tới phá sản: quân đào ngũ, các tỉnh mất ổn định.'], ['−1.140 (−190)', 'Đang phá sản: quân đào ngũ, các tỉnh mất ổn định.'], ['−100 (−190)', 'Nợ lượt 1/5.'],
+  ]);
 });
 
 test('disbanding tells who goes where, and which of the places are lost', () => {
@@ -396,9 +414,9 @@ test('disbanding tells who goes where, and which of the places are lost', () => 
 });
 
 test('raising a corps tells its wages, and warns when the next turn cannot pay them', () => {
-  const books = { tax: 300, buildings: 0, ports: 0, trade: 0, tribute: 0, money: 100, wages: 50, assimilation: 0, annexation: 0, stopsAnnexing: false, change: 250, isShort: false, isPaused: false };
+  const books = { tax: 300, buildings: 0, ports: 0, trade: 0, tribute: 0, money: 100, wages: 50, assimilation: 0, annexation: 0, stopsAnnexing: false, repairs: 0, inflation: 0, safe: 3000, change: 250, isShort: false, debt: 0, debtTurns: 5, isPaused: false };
   expect(upkeepWords(books, { ...books, wages: 383, change: -83 })).toEqual({ text: 'Thêm 333 lương mỗi lượt.', warning: null });
-  expect(upkeepWords(books, { ...books, money: 0, wages: 1383, change: -1083, isShort: true })).toEqual({ text: 'Thêm 1.333 lương mỗi lượt.', warning: 'Lượt tới thiếu 1.083 tiền trả lương, quân sẽ đào ngũ.' });
+  expect(upkeepWords(books, { ...books, money: 0, wages: 1383, change: -1083, isShort: true, debt: 1 })).toEqual({ text: 'Thêm 1.333 lương mỗi lượt.', warning: 'Lượt tới thiếu 1.083 tiền trả lương, kho sẽ âm.' });
 });
 
 test('the names of the terrain are those of the rules', () => {

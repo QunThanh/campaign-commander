@@ -76,6 +76,21 @@ test('building everywhere takes what its button says', async () => {
   await app.close();
 });
 
+test('walls that fall can be put up again without asking', async () => {
+  const { app, page } = await openCampaign();
+  await openCountry(page);
+  const tick = hud(page).getByRole('checkbox', { name: 'Tự sửa khi tường sập' });
+  await expect(tick).not.toBeChecked();
+  await tick.click();
+  await expect(tick).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(tick).toHaveCount(0);
+  await openCountry(page);
+  await expect(tick).toBeChecked();
+  expect((await stateOf(page)).autoRepair).toBe(true);
+  await app.close();
+});
+
 test('the level of the taxes changes what the next turn brings', async () => {
   const { app, page } = await openCampaign();
   await openCountry(page);

@@ -175,7 +175,7 @@ export function demandProblem(w: World, s: GameState, war: War, winner: number, 
   const possible = men === 0 || (Number.isInteger(men) && men >= w.bundle.balance.combat.minMen && men <= totalMen(corpsOf(s, loser)));
   if (!possible) return 'men';
   if (!Number.isInteger(money) || money < 0) return 'badMoney';
-  if (money > (s.factions[loser]?.money ?? 0)) return 'money';
+  if (money > Math.max(0, s.factions[loser]?.money ?? 0)) return 'money';
   return priceOf(w, s, war, winner, demand) > points + TOLERANCE ? 'points' : null;
 }
 

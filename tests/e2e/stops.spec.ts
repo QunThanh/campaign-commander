@@ -83,7 +83,7 @@ test('several things of one turn are gone through one by one, what needs an answ
   await expect(popup(page)).toContainText('Việc 2 trong 3');
   await stopReady(page);
   await button(page, 'Xem việc tiếp theo').click();
-  await expect(title).toHaveText(/quân bỏ đi vì thiếu lương$/);
+  await expect(title).toHaveText('Kho đang âm');
   await expect(popup(page)).toContainText('Việc 3 trong 3');
   await stopReady(page);
   await page.keyboard.press('Space');
@@ -191,7 +191,7 @@ test('actions that lead somewhere open the right page, and what is left waits in
   await popup(page).getByRole('button', { name: 'Phe Xanh' }).click();
   await expect(popup(page)).toHaveCount(0);
   await expect(panel(page, 'Nước')).toContainText('Phe Xanh');
-  await expect(waiting(page)).toContainText('quân bỏ đi vì thiếu lương');
+  await expect(waiting(page)).toContainText('Kho đang âm');
   await waiting(page).click();
   await stopReady(page);
   await button(page, 'Chỉnh thuế').click();

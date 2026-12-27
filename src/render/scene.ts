@@ -37,6 +37,8 @@ export interface OrderItem {
   path: number[];
   stops: Stop[];
   turns: number;
+  /** Engines that hold their fire until the wall is whole again. */
+  waits: boolean;
   /** The largest corps among those with the same target. */
   isMain: boolean;
   men: number;
@@ -82,8 +84,8 @@ export function imageOf(bundle: Bundle, units: readonly Unit[], hasEngines = fal
 
 function orderOf(world: World, state: GameState, relation: Relation, corps: Corps): OrderItem | null {
   const { order } = corps;
-  const about = { corps: corps.id, relation, isMain: false, men: menOf(corps) };
-  if (order?.type === 'bombard') return { ...about, type: 'bombard', path: [corps.at, order.to], stops: [], turns: 1 };
+  const about = { corps: corps.id, relation, waits: false, isMain: false, men: menOf(corps) };
+  if (order?.type === 'bombard') return { ...about, type: 'bombard', path: [corps.at, order.to], stops: [], turns: 1, waits: order.waits === true };
   if (order?.type !== 'attack' && order?.type !== 'move') return null;
   const plan = planOf(world, state, corps);
   return plan && { ...about, ...plan, type: order.type };

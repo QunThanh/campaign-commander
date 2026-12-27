@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { allied, alliesOf, drawnIn, foesGained, friendly, friendsOf, groupsAtWar, headOf, hostile, lordOf, principalOf, relationOf, truceBetween, vassalsOf, warBetween, warsBehind } from '../../src/core/diplomacy.ts';
+import { allied, alliesOf, countriesAtWar, drawnIn, foesGained, friendly, friendsOf, groupsAtWar, headOf, hostile, lordOf, principalOf, relationOf, truceBetween, vassalsOf, warBetween, warsBehind } from '../../src/core/diplomacy.ts';
 import { random, randomIndex } from '../../src/core/random.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { isJustWar } from '../../src/core/relations.ts';
@@ -213,4 +213,29 @@ describe('enemies through the wars of others', () => {
     expect(runTurn(w, truce).events).toContainEqual({ type: 'becameEnemy', faction: 3, ours: 0, theirs: 1 });
     expect(runTurn(w, s).events.filter(({ type }) => type === 'becameEnemy')).toEqual([]);
   });
+});
+
+test('the countries at war are those that have somebody to fight', () => {
+  const ids = [...'abcdefgh'];
+  const { s } = testGame({ links: ids.slice(1).map((id) => `a-${id}`).join(' '), factions: Object.fromEntries(ids.map((id) => [id, id])) });
+  // A small generator, so that the same boards come every time.
+  let seed = 7;
+  const pick = (count: number): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % count; };
+  const pairs = (count: number): [number, number][] => Array.from({ length: count }, (): [number, number] => [pick(8), pick(8)]).filter(([a, b]) => a !== b);
+  const stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
+  const sizes = new Set<number>();
+  for (let board = 0; board < 300; board++) {
+    s.factions.forEach((faction) => { faction.lord = null; });
+    // The last two may obey one of the first three, who have no lord.
+    for (const vassal of [6, 7]) if (pick(2) === 0) s.factions[vassal]!.lord = pick(3);
+    s.alliances = pairs(pick(4)).filter((sides) => sides.every((one) => s.factions[one]?.lord === null)).map((sides) => ({ sides, until: 99 }));
+    // Truces are made between countries that obey nobody.
+    s.truces = pairs(pick(3)).filter((sides) => sides.every((one) => s.factions[one]?.lord === null)).map((sides) => ({ sides, until: 99 }));
+    // Nobody is at war with a friend, or while there is a truce.
+    s.wars = pairs(pick(3)).filter(([a, b]) => !friendly(s, a, b) && !truceBetween(s, a, b)).map((sides) => ({ sides, since: 1, stakes: [stake, stake] }));
+    const fighting = s.factions.flatMap((_, i) => (s.factions.some((_other, other) => hostile(s, i, other)) ? [i] : []));
+    expect([...countriesAtWar(s)]).toEqual(fighting);
+    sizes.add(fighting.length);
+  }
+  expect(sizes.size).toBeGreaterThan(4);
 });

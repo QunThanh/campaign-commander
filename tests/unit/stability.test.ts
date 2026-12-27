@@ -92,9 +92,28 @@ describe('what changes it', () => {
     game.s.factions[0]!.taxLevel = 'extreme';
     game.s.occupier[B] = 2;
     game.s.stability[B] = 60;
-    const none = { tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0 };
+    const none = { tax: 0, guard: 0, foreign: 0, assimilation: 0, boon: 0, debt: 0 };
     expect([1, 3, 4].map((province) => change(game, province))).toEqual([none, none, none]);
     expect(after(game).state.stability).toEqual([95, 60, 100, 100, 100]);
+  });
+
+  test('a bankrupt country loses 15 points everywhere but on land it does not hold', () => {
+    const game = land({ links: 'a-b b-c b-x x-y', factions: { me: 'a b c', other: 'x y' }, wars: ['me-other'], money: { me: -1_000_000 } });
+    game.s.occupier[2] = 2;
+    Object.assign(game.s.factions[0]!, { debt: 4, isSinking: true });
+    expect(change(game).debt).toBe(0);
+    game.s.factions[0]!.debt = 6;
+    expect([change(game).debt, change(game, 2).debt, change(game, 3).debt]).toEqual([-15, 0, 0]);
+    // Once it owes less than before, its people wait and see.
+    game.s.factions[0]!.isSinking = false;
+    expect(change(game).debt).toBe(0);
+    game.s.factions[0]!.isSinking = true;
+    // An army it cannot pay, away from the land that is looked at.
+    game.corps('me', 'c', 100_000);
+    // Medium taxes give 2 of them back.
+    expect(after(game).state.stability).toEqual([87, 87, 100, 100, 100]);
+    expect(forecast(game.w, game.s, B)).toEqual({ riot: 4, secession: 8 });
+    expect(turnsUntil(game, (_, events) => events.some((event) => event.type === 'riot' && event.province === B))).toBe(4);
   });
 
   test('a new owner starts at 100; land that was only occupied keeps what it had', () => {
@@ -112,7 +131,7 @@ describe('what changes it', () => {
     game.s.cultures = game.s.cultures.map(() => ({}));
     for (const faction of game.s.factions) faction.culture = '';
     expect(game.w.rules.stability.foreignShare(game.s, B)).toBe(0);
-    expect(change(game)).toEqual({ tax: 2, guard: 0, foreign: 0, assimilation: 0, boon: 0 });
+    expect(change(game)).toEqual({ tax: 2, guard: 0, foreign: 0, assimilation: 0, boon: 0, debt: 0 });
   });
 });
 

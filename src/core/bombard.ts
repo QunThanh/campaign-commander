@@ -1,9 +1,10 @@
-import { dropOrder, partiesOf, type Turn } from './battle.ts';
-import { hostile } from './diplomacy.ts';
+import { dropOrder, partiesOf, shellCorps, type Turn } from './battle.ts';
+import { friendly, hostile } from './diplomacy.ts';
 import type { Graph } from './graph.ts';
 import { enemyAt, heldByFriend } from './march.ts';
 import type { World } from './rules.ts';
-import { holderOf, menOf, moveCorps, type Corps, type GameState } from './state.ts';
+import { wallFell } from './works.ts';
+import { corpsAt, FULL_WALL, holderOf, menOf, moveCorps, type Corps, type GameState } from './state.ts';
 
 export type BombardProblem = 'badTarget' | 'friendly' | 'needsWar' | 'noSiege' | 'noWall' | 'tooFar';
 
@@ -34,18 +35,29 @@ export function bombardTargets(w: World, s: GameState, corps: Corps): number[] {
   return [...within(w.graph, corps.at, w.bundle.balance.combat.bombardRange)].filter((province) => bombardProblem(w, s, corps, province) === null);
 }
 
-/** Engines fire at walls from afar. Only the walls suffer. */
+/** Engines whose target has been taken by their own side have nothing left to do there. */
+export function leaveTaken(t: Turn): void {
+  for (const corps of t.s.corps) if (corps.order?.type === 'bombard' && heldByFriend(t.s, corps.faction, corps.order.to)) dropOrder(t, corps);
+}
+
+/** Engines fire at walls from afar. The walls suffer, and with them the men and the militia behind. Once the wall is down they wait until it is whole again. */
 export function bombard(t: Turn): void {
   const { w, s, events, shelled } = t;
   const byTarget = new Map<number, Corps[]>();
+  leaveTaken(t);
   for (const corps of s.corps) {
     const { order } = corps;
     if (order?.type !== 'bombard') continue;
-    if (bombardProblem(w, s, corps, order.to) === null) {
-      byTarget.set(order.to, [...(byTarget.get(order.to) ?? []), corps]);
+    const { to } = order;
+    const problem = bombardProblem(w, s, corps, to);
+    if (problem === 'noWall') corps.order = { type: 'bombard', to, waits: true };
+    if (problem === 'noWall' || (problem === null && order.waits && (s.wall[to] ?? 0) < FULL_WALL)) continue;
+    if (problem === null) {
+      corps.order = { type: 'bombard', to };
+      byTarget.set(to, [...(byTarget.get(to) ?? []), corps]);
       continue;
     }
-    events.push({ type: 'orderCancelled', corps: corps.id, faction: corps.faction, province: order.to });
+    events.push({ type: 'orderCancelled', corps: corps.id, faction: corps.faction, province: to });
     dropOrder(t, corps);
   }
   for (const [province, corps] of [...byTarget].sort(([a], [b]) => a - b)) {
@@ -53,8 +65,19 @@ export function bombard(t: Turn): void {
     const wall = Math.max(0, before - w.rules.combat.bombardment(w, s, corps));
     s.wall[province] = wall;
     shelled.add(province);
-    events.push({ type: 'bombarded', province, by: corps.some((one) => one.faction === s.player) ? s.player : (corps[0]?.faction ?? 0), factions: partiesOf(corps, holderOf(s, province) - 1), damage: before - wall, wall });
-    if (wall === 0) for (const one of corps) dropOrder(t, one);
+    const by = corps.some((one) => one.faction === s.player) ? s.player : (corps[0]?.faction ?? 0);
+    const holder = holderOf(s, province) - 1;
+    const { men: share, militia: missing } = w.rules.combat.shelling(w, before - wall);
+    const guards = corpsAt(s, province).filter((one) => heldByFriend(s, one.faction, province));
+    const own = shellCorps(t, guards.filter(({ faction }) => faction === s.player), share);
+    const men = own + shellCorps(t, guards.filter(({ faction }) => faction !== s.player), share);
+    // Guests on the player's side are told of; who else is behind a foreign wall stays hidden.
+    const guests = guards.filter(({ faction }) => faction === s.player || friendly(s, faction, s.player));
+    const militiaLost = Math.min(1, (s.militiaLost[province] ?? 0) + missing);
+    const militia = Math.round(w.rules.combat.militia(w, s, province) * (militiaLost - (s.militiaLost[province] ?? 0)));
+    s.militiaLost[province] = militiaLost;
+    events.push({ type: 'bombarded', province, by, holder, factions: partiesOf([...corps, ...guests], holder), damage: before - wall, wall, share, men, own, militia });
+    if (wall === 0) wallFell(s, province);
   }
 }
 

@@ -5,7 +5,8 @@ export type { Difficulty };
 
 /** `lag` counts eras behind the campaign's. */
 export interface Unit { class: string; lag: number; men: number }
-export type Order = { type: 'attack' | 'move' | 'bombard'; to: number } | { type: 'defend' } | { type: 'merge'; into: number };
+/** Engines that wait fire again only once the wall is whole. */
+export type Order = { type: 'attack' | 'move'; to: number } | { type: 'bombard'; to: number; waits?: true } | { type: 'defend' } | { type: 'merge'; into: number };
 /** What a new corps is made of. */
 export type CorpsKind = 'infantry' | 'cavalry' | 'siege';
 export interface Corps {
@@ -45,7 +46,7 @@ export interface Faction {
   capital: number;
   alive: boolean;
   culture: string;
-  /** Whole and never below 0. Chieftains have none and need none. */
+  /** Whole. Below 0 is what the country owes: then nothing can be paid for. Chieftains have none and need none. */
   money: number;
   taxLevel: TaxLevel;
   /** The level that was last collected and for how many turns on end, counted up to `taxTurns` of the rules: only then may another one follow. */
@@ -56,6 +57,10 @@ export interface Faction {
   lord: number | null;
   /** For how many turns on end a vassal has had a reason to leave its lord. */
   restless: number;
+  /** Turns in a row that ended with less than no money. */
+  debt: number;
+  /** Whether it owed more after the last turn than before. */
+  isSinking: boolean;
 }
 
 /** A country buys another one, turn by turn: `left` payments of `perTurn` are still to come. */
@@ -95,6 +100,10 @@ export interface GameState {
   buildings: string[][];
   wall: number[];
   repairing: boolean[];
+  /** Whether walls of the player that fall are put up again without an order. */
+  autoRepair: boolean;
+  /** By province, from 0 to 1: the share of the militia that engines have worn down. */
+  militiaLost: number[];
   /** By province: what its holder is building there. */
   works: (Work | null)[];
   /** By province, from 0 to 100: how content the people are with their lord. */
@@ -138,14 +147,19 @@ export type TurnEvent =
   | { type: 'marched'; corps: number; faction: number; from: number; to: number }
   | { type: 'clash'; province: number; winner: number; loser: number; factions: number[]; winnerLost: number; loserLost: number }
   | { type: 'assault'; province: number; attacker: number; defender: number | null; factions: number[]; won: boolean; attackersLost: number; defendersLost: number; wall: number; joint: number; /** Some of them came from the sea. */ landed: boolean }
-  | { type: 'bombarded'; province: number; by: number; factions: number[]; damage: number; wall: number }
+  /** `share` is what every corps behind the wall lost, `men` and `militia` how many that were. Nobody but the holder may be told the numbers. */
+  | { type: 'bombarded'; province: number; by: number; holder: number; factions: number[]; damage: number; wall: number; share: number; men: number; /** How many of them were the player's. */ own: number; militia: number }
   | { type: 'captured'; province: number; by: number; from: number | null }
   | { type: 'occupied'; province: number; by: number; from: number }
   | { type: 'liberated'; province: number; owner: number; by: number }
   | { type: 'chieftainJoined'; faction: number; by: number; provinces: number[]; men: number }
   | { type: 'merged'; corps: number; into: number; faction: number; province: number }
   | { type: 'attrition'; corps: number; faction: number; province: number; lost: number; cutOff: boolean; surrounded: boolean }
-  /** Men who left because they were not paid. */
+  /** Less than no money after the wages, for that many turns; after more than `limit` the country is bankrupt. */
+  | { type: 'indebted'; faction: number; turns: number; limit: number }
+  /** The first turn of being bankrupt. */
+  | { type: 'bankrupt'; faction: number }
+  /** Men of a bankrupt country who left for good. */
   | { type: 'deserted'; faction: number; men: number }
   /** A corps with too few men left took its engines away from the enemy. */
   | { type: 'retreated'; corps: number; faction: number; from: number; to: number }
@@ -186,6 +200,8 @@ export type TurnEvent =
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
 
 export const menOf = (corps: Pick<Corps, 'units'>): number => corps.units.reduce((sum, unit) => sum + unit.men, 0);
+/** Points of a wall without any damage. */
+export const FULL_WALL = 100;
 /** Who controls a province now: the occupier when there is one, else the owner. Same numbering as `owner`. */
 export const holderOf = (s: GameState, province: number): number => s.occupier[province] || (s.owner[province] ?? 0);
 
@@ -194,14 +210,14 @@ export const isSea = (s: Pick<GameState, 'owner'>, place: number): boolean => pl
 
 /**
  * The only way land changes its owner or occupier once a game runs (numbers as in `owner`).
- * Whatever its last holder was doing there is lost, and a new owner starts with content people.
+ * Whatever its last holder was doing there is lost, its militia is whole again, and a new owner starts with content people.
  */
 export function changeHands(s: GameState, province: number, to: { owner?: number; occupier?: number; how?: OwnerChange['how'] }): void {
   const [holder, owner] = [holderOf(s, province), s.owner[province]];
   if (to.owner !== undefined && to.owner !== s.owner[province]) s.stability[province] = 100;
   s.owner[province] = to.owner ?? s.owner[province] ?? 0;
   s.occupier[province] = to.occupier ?? s.occupier[province] ?? 0;
-  if (holderOf(s, province) !== holder) s.works[province] = null;
+  if (holderOf(s, province) !== holder) [s.works[province], s.militiaLost[province]] = [null, 0];
   if (s.owner[province] !== owner) s.history.changes.push({ turn: s.turn, province, owner: s.owner[province], how: to.how ?? 'taken' });
   if (holderOf(s, province) !== holder || s.owner[province] !== owner) s.assimilation[province] = null;
 }

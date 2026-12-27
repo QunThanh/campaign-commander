@@ -4,6 +4,7 @@ import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
+import { wallFell } from './works.ts';
 import { addUnit, changeHands, corpsAt, handOver, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 /** Notes for one turn, shared by its steps. */
@@ -101,11 +102,19 @@ function seaRefuge({ w, s }: Turn, corps: Corps, winners: readonly Corps[]): num
 }
 
 /** Losses of one side in a battle, per corps, credited to the enemy's war. */
-function sufferLosses({ s, weakened, fought }: Turn, side: readonly Corps[], share: number, by: number | null): number {
+function sufferLosses(t: Turn, side: readonly Corps[], share: number, by: number | null): number {
+  for (const corps of side) t.fought.add(corps.id);
+  return loseMen(t, side, share, by);
+}
+
+/** Losses of corps under fire, who are not in a fight. None of them is lost by it: the last man stays. They earn nobody points, which would tell how many are behind the wall. */
+export const shellCorps = (t: Turn, side: readonly Corps[], share: number): number => loseMen(t, side.filter((corps) => menOf(corps) > 1), 1 - share, null);
+
+/** Leaves the given share of every corps. The others are wounded and may come back. */
+function loseMen({ s, weakened }: Turn, side: readonly Corps[], share: number, by: number | null): number {
   let lost = 0;
   for (const corps of side) {
     const men = hurt(corps, share);
-    fought.add(corps.id);
     if (men > 0) {
       weakened.add(corps.id);
       corps.lost = Math.max(0, corps.full - menOf(corps));
@@ -305,6 +314,7 @@ function assaultAt(t: Turn, plan: Assault): void {
   if (won && defenders.length > 0) creditWin(side, combat.winWorth(w, ratio));
   if (!won) {
     creditWin(defenders, combat.winWorth(w, ratio));
+    if (wall > 0 && s.wall[province] === 0) wallFell(s, province);
     for (const corps of side) corps.engaged = true;
     return;
   }

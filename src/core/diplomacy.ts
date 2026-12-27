@@ -53,6 +53,19 @@ export function hostile(s: GameState, a: number, b: number): boolean {
   });
 }
 
+/** Every country that has a war to fight: one of its own, of its lord or vassals, or of an ally. A vassal is in the wars of its group even if it has a truce of its own. */
+export function countriesAtWar(s: GameState): Set<number> {
+  const heads = new Set<number>();
+  for (const { sides } of s.wars) {
+    const [x, y] = [headOf(s, sides[0]), headOf(s, sides[1])];
+    for (const [side, foe] of [[x, y], [y, x]] as const) {
+      heads.add(side);
+      for (const ally of alliesOf(s, side)) if (hostile(s, ally, foe)) heads.add(ally);
+    }
+  }
+  return new Set(s.factions.flatMap(({ alive }, i) => (alive && heads.has(headOf(s, i)) ? [i] : [])));
+}
+
 /** The wars that make `b` an enemy of `a`: whose side of each `a` is on, and whose `b`. Empty when they are no enemies. */
 export function warsBehind(s: GameState, a: number, b: number): { ours: number; theirs: number }[] {
   if (!hostile(s, a, b)) return [];

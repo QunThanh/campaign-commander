@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { booksAt, booksOf, gainOf, taxWait } from '../../src/core/economy.ts';
+import { booksAt, booksOf, gainOf, isBankrupt, taxWait } from '../../src/core/economy.ts';
 import { booksAfterRaise } from '../../src/core/recruit.ts';
 import { TAX_LEVELS, type TaxLevel } from '../../src/core/packs/types.ts';
 import { totalOf } from '../../src/core/rules.ts';
 import { applyCommand } from '../../src/core/commands.ts';
 import { menOf, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
+import { buildEverywhere, repairStep } from '../../src/core/works.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 const incomes = (game: TestGame, closed?: ReadonlySet<number>) => game.w.rules.economy.incomes(game.w, game.s, closed);
@@ -161,9 +162,9 @@ describe('wages', () => {
     expect(wageOf(game, 'chief', 'b')).toBe(0);
   });
 
-  test('a share of the men leaves with the share of the wages that is missing', () => {
+  test('of a bankrupt country a tenth of the men leaves every turn', () => {
     const { w } = testGame({ links: 'a', factions: { me: 'a' } });
-    expect([0, 0.5, 1].map((missing) => w.rules.economy.desertion(w, missing))).toEqual([0, 0.05, 0.1]);
+    expect(w.rules.economy.desertion(w)).toBe(0.1);
   });
 });
 
@@ -260,8 +261,8 @@ describe('looking ahead before raising a corps', () => {
       const { state } = applyCommand(game.w, game.s, { type: 'raise', province: game.p('a'), kind: 'infantry', men });
       expect(after).toEqual(booksOf(game.w, state, 0));
       const next = runTurn(game.w, state);
-      expect(next.events.some(({ type }) => type === 'deserted')).toBe(after.isShort);
-      expect(next.state.factions[0]!.money).toBe(Math.max(0, after.money + after.change));
+      expect(next.events.some(({ type }) => type === 'indebted')).toBe(after.isShort);
+      expect(next.state.factions[0]!.money).toBe(after.money + after.change);
     }
   });
 
@@ -288,14 +289,80 @@ describe('a turn', () => {
     expect(deserted(events)).toEqual([]);
   });
 
-  test('men who are not paid leave for good', () => {
+  /** What a country owes, how long it has owed it and what is told of it. */
+  const debtOf = ({ state, events }: { state: GameState; events: TurnEvent[] }) =>
+    [state.factions[0]?.money, state.factions[0]?.debt, events.filter(({ type }) => ['indebted', 'bankrupt', 'deserted'].includes(type))];
+  /** The country earns nothing, since its only province is taken, and nobody starves. */
+  const homeless = (money: number, debt = 0) => {
+    const game = small(money, { wars: ['me-x'] });
+    game.s.occupier[0] = 2;
+    game.s.factions[0]!.debt = debt;
+    game.w.rules = { ...game.w.rules, supply: { strain: () => null } };
+    return game;
+  };
+
+  test('wages that cannot be paid are owed, and nobody leaves yet', () => {
     const game = small(0);
     game.corps('me', 'a', 10_000, { full: 12_000, lost: 2000 });
-    const { state, events } = turn(game);
-    // 250 of 350 is missing: 10,000 x 10% x 250/350.
-    expect(state.corps[0]).toMatchObject({ units: [{ men: 9286 }], full: 11_286, lost: 2000 });
-    expect(deserted(events)).toEqual([{ type: 'deserted', faction: 0, men: 714 }]);
-    expect(state.factions[0]?.money).toBe(0);
+    const result = turn(game);
+    expect(debtOf(result)).toEqual([-250, 1, [{ type: 'indebted', faction: 0, turns: 1, limit: 5 }]]);
+    expect(menOf(result.state.corps[0]!)).toBeGreaterThanOrEqual(10_000);
+  });
+
+  test('after five turns of debt the country is bankrupt, and men leave for good', () => {
+    const game = homeless(0);
+    game.corps('me', 'a', 10_000);
+    const people = game.s.people[0];
+    let now = turn(game);
+    for (let turns = 1; turns <= 5; turns++) {
+      expect(debtOf(now)).toEqual([-350 * turns, turns, [{ type: 'indebted', faction: 0, turns, limit: 5 }]]);
+      expect([menOf(now.state.corps[0]!), isBankrupt(game.w, now.state, 0)]).toEqual([10_000, false]);
+      now = runTurn(game.w, now.state);
+    }
+    expect(debtOf(now)).toEqual([-2100, 6, [{ type: 'bankrupt', faction: 0 }, { type: 'deserted', faction: 0, men: 1000 }]]);
+    expect(now.state.corps[0]).toMatchObject({ units: [{ men: 9000 }], full: 9000, lost: 0 });
+    expect(isBankrupt(game.w, now.state, 0)).toBe(true);
+    now = runTurn(game.w, now.state);
+    expect(debtOf(now)).toEqual([-2415, 7, [{ type: 'deserted', faction: 0, men: 900 }]]);
+    // They are gone: nobody goes back to work and pays taxes.
+    expect(now.state.people[0]).toBe(people);
+  });
+
+  test('whoever sends everybody home comes out of a bankruptcy, however late', () => {
+    const game = testGame({ links: 'a-b b-c c-d d-x', factions: { me: 'a b c d', x: 'x' }, money: { me: 0 } });
+    game.corps('me', 'a', 70_000);
+    let { state } = turn(game);
+    for (let i = 0; i < 11; i++) state = turn({ ...game, s: state }).state;
+    // Every province riots and nothing comes in any more.
+    expect(booksOf(game.w, state, 0).tax).toBe(0);
+    state.corps = [];
+    state.factions[0]!.taxLevel = 'low';
+    for (let i = 0; i < 80; i++) state = turn({ ...game, s: state }).state;
+    expect(state.factions[0]).toMatchObject({ alive: true, debt: 0 });
+    expect(state.factions[0]!.money).toBeGreaterThan(0);
+  });
+
+  test('the books count the walls that are put up again, as far as the money goes', () => {
+    const walled = (money: number) => {
+      const game = testGame({ links: 'a-b b-c c-x', factions: { me: 'a b c', x: 'x' }, buildings: { a: ['wall'], b: ['wall'], c: ['wall'] }, money: { me: money } });
+      game.s.wall = game.s.wall.map(() => 0);
+      // Nobody asked for the wall of c.
+      game.s.repairing = game.s.owner.map((_, i) => i !== 2);
+      const [books, { state }] = [booksOf(game.w, game.s, 0), turn(game)];
+      expect(state.factions[0]!.money - money).toBe(books.change);
+      return books.repairs / repairStep(game.w, game.s, 0).cost;
+    };
+    // 300 come in every turn: enough for one of the two, or for none while there is a debt.
+    expect([walled(2000), walled(0), walled(-1000)]).toEqual([2, 1, 0]);
+  });
+
+  test('money that is there again ends the debt, and the next one is counted anew', () => {
+    const game = small(-100);
+    game.s.factions[0]!.debt = 7;
+    const free = turn(game);
+    expect(debtOf(free)).toEqual([0, 0, []]);
+    game.corps('me', 'a', 10_000);
+    expect(debtOf(turn({ ...game, s: { ...free.state, corps: game.s.corps } }))).toEqual([-249, 1, [{ type: 'indebted', faction: 0, turns: 1, limit: 5 }]]);
   });
 
   test('money in the treasury pays what the income does not', () => {
@@ -304,31 +371,76 @@ describe('a turn', () => {
     const { state, events } = turn(game);
     expect([state.factions[0]?.money, menOf(state.corps[0]!), deserted(events)]).toEqual([0, 10_000, []]);
 
-    const homeless = small(1000, { wars: ['me-x'] });
-    homeless.corps('me', 'a', 1000);
-    homeless.s.occupier[0] = 2;
-    homeless.w.rules = { ...homeless.w.rules, supply: { strain: () => null } };
-    expect(turn(homeless).state.factions[0]?.money).toBe(965);
+    const away = homeless(1000);
+    away.corps('me', 'a', 1000);
+    expect(turn(away).state.factions[0]?.money).toBe(965);
   });
 
-  test('every unpaid corps loses at least one man, and the last one takes the corps with him', () => {
-    const game = small(0);
-    game.s.occupier[0] = 2;
-    game.s.wars = testGame({ links: 'a-b', factions: { me: 'a', x: 'b' }, wars: ['me-x'] }).s.wars;
+  test('every corps of a bankrupt country loses at least one man, and the last one takes the corps with him', () => {
+    const game = homeless(-100, 5);
     game.corps('me', 'a', 1);
     game.corps('me', 'a', 1000);
-    game.w.rules = { ...game.w.rules, supply: { strain: () => null } };
     const { state, events } = turn(game);
     expect(state.corps.map(menOf)).toEqual([900]);
     expect(deserted(events)).toEqual([{ type: 'deserted', faction: 0, men: 101 }]);
     expect(events.filter((event) => event.type === 'destroyed')).toHaveLength(1);
   });
 
+  test('money melts away above 300 for every point of the land, for everybody', () => {
+    /** What is left of the money a country has after its income. Both begin alike: a capital of 10 points and a province of 2, which are 3,600. */
+    const kept = (money: number, change: (game: TestGame) => void = () => {}, wars: string[] = []) => {
+      const game = testGame({ links: 'a-a2 b-b2 a-b b-c', factions: { me: 'a a2', x: 'b b2', y: 'c' }, wars });
+      for (const i of [0, 1]) game.s.factions[i]!.money = money;
+      change(game);
+      const [mine, theirs] = turn(game).state.factions;
+      expect(theirs?.money).toBe(mine?.money);
+      return (mine?.money ?? 0) - 200;
+    };
+    expect([kept(3400), kept(4400), kept(13_400)]).toEqual([3400, 4300, 12_400]);
+    // Every building is one point more, four of them at most.
+    const built = (count: number) => ({ s, p }: TestGame) => { for (const id of ['a2', 'b2']) s.buildings[p(id)] = Array.from({ length: count }, () => 'tower'); };
+    expect([kept(4400, built(1)), kept(4400, built(6))]).toEqual([4330, 4400]);
+    // Half as much again while there is a war: 5,400. With peace the old limit is back.
+    expect([kept(5200, undefined, ['me-y', 'x-y']), kept(6200, undefined, ['me-y', 'x-y']), kept(5200)]).toEqual([5200, 6100, 5020]);
+    // What is still owed for a country that is being bought is not too much, even though these purchases end this turn.
+    expect(kept(13_400, ({ s }) => { s.annexations = [0, 1].map((by) => ({ by, of: 2, left: 8, perTurn: 500 })); })).toBe(12_800);
+  });
+
+  test('the safe amount goes by the land a country owns, and by any war it has to fight', () => {
+    const { w, s, p } = testGame({ links: 'a-a2 a-b b-c c-d', factions: { me: 'a a2', x: 'b', y: 'c', z: 'd' }, wars: ['x-y'] });
+    const safe = () => w.rules.economy.safeMoney(w, s);
+    expect(safe()).toEqual([3600, 4500, 4500, 3000]);
+    // A province in foreign hands is still counted until a peace gives it away.
+    s.occupier[p('a2')] = 2;
+    expect(safe()[0]).toBe(3600);
+    s.owner[p('a2')] = 2;
+    expect(safe().slice(0, 2)).toEqual([3000, 5400]);
+    // Whoever is an ally of one side is in it as well.
+    s.alliances = [{ sides: [0, 1], until: 99 }];
+    expect(safe()[0]).toBe(4500);
+  });
+
+  test.each<[string, number, number]>([['plenty', 30_000, 1000], ['a debt', -200, 10_000], ['neither', 700, 1000]])('the books foretell the turn with %s', (_, money, men) => {
+    const game = small(money);
+    game.corps('me', 'a', men);
+    const [books, { state }] = [booksOf(game.w, game.s, 0), turn(game)];
+    expect(state.factions[0]!.money - money).toBe(books.change);
+    expect([books.debt, books.debtTurns]).toEqual([state.factions[0]!.debt, 5]);
+  });
+
+  test('a country in debt can neither build, raise men nor pay for anybody', () => {
+    const game = small(-1);
+    game.w.bundle.balance.buildable = ['tower'];
+    expect(applyCommand(game.w, game.s, { type: 'build', province: 0, building: 'tower' }).problem).toBe('noMoney');
+    expect(applyCommand(game.w, game.s, { type: 'raise', province: 0, kind: 'infantry', men: 100 }).problem).toBe('noMoney');
+    expect(buildEverywhere(game.w, game.s, 0, 'tower')).toEqual({ provinces: [], cost: 0 });
+  });
+
   test('chieftains keep no money and lose nobody', () => {
     const game = testGame({ links: 'a-b', factions: { me: 'a', chief: 'b' }, chieftains: ['chief'] });
     game.corps('chief', 'b', 20_000);
     const { state, events } = turn(game);
-    expect([state.factions[1]?.money, menOf(state.corps[0]!), deserted(events)]).toEqual([0, 20_000, []]);
+    expect([state.factions[1]?.money, state.factions[1]?.debt, menOf(state.corps[0]!), deserted(events)]).toEqual([0, 0, 20_000, []]);
   });
 
   test('people grow without end, and the most there have ever been is remembered', () => {
@@ -348,9 +460,8 @@ describe('a turn', () => {
     const { state, events } = turn(game);
     expect(events.some((event) => event.type === 'assault' && !event.won)).toBe(true);
     expect(state.people).toEqual([10_050, 10_000, 10_000, 10_050]);
-    // Only a pays taxes: 100, less the wages of 5,000 men.
-    expect(state.factions[0]?.money).toBe(0);
-    expect(deserted(events)).toHaveLength(1);
+    // Only a pays taxes: 100, less the wages of those who are left of the 5,000 men.
+    expect(state.factions[0]?.money).toBe(100 - Math.round((menOf(state.corps.find(({ faction }) => faction === 0)!) * 35) / 1000));
   });
 
   test('the computer does not hoard: what it may save is a limit for new money, not for what it has', () => {

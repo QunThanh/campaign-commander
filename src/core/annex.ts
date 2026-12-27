@@ -34,8 +34,9 @@ export function annexOffer(w: World, s: GameState, by: number, of: number): Anne
   const turns = w.bundle.balance.vassals.annexTurns;
   const perTurn = Math.ceil(w.rules.relations.annexPrice(w, s, by, of) / turns);
   const total = perTurn * turns;
-  const { money, change } = booksOf(w, s, by);
-  return { total, perTurn, turns, missing: Math.max(0, total - money - turns * change) };
+  const { money, change, inflation, repairs } = booksOf(w, s, by);
+  // Nothing melts away of what is owed for a purchase, and walls are whole again one day.
+  return { total, perTurn, turns, missing: Math.max(0, total - money - turns * (change + inflation + repairs)) };
 }
 
 /** Begins to buy a country when nothing stands in the way. The price is fixed now. */

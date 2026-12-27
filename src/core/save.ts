@@ -40,7 +40,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     factions: s.factions.map((one) => ({ ...one, capital: province(one.capital), lord: one.lord === null ? null : faction(one.lord) })),
     provinces: Object.fromEntries(bundle.map.provinces.map(({ id }, i) => [id, {
       owner: power(s.owner[i]), occupier: power(s.occupier[i]), buildings: s.buildings[i] ?? [], wall: s.wall[i] ?? 0,
-      repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, garrison: s.garrison[i] ?? 0,
+      militiaLost: s.militiaLost[i] ?? 0, repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, garrison: s.garrison[i] ?? 0,
       people: s.people[i] ?? 0, peak: s.peak[i] ?? 0, cultures: s.cultures[i] ?? {},
     }])),
     corps: s.corps.map((one) => ({
@@ -53,7 +53,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     opinions: Object.entries(s.opinions).map(([key, value]) => ({ sides: sides(pairOf(key)), value })),
     efforts: s.efforts.map((one) => ({ ...one, from: faction(one.from), to: faction(one.to) })),
     annexations: s.annexations.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of) })),
-    ceasefireOffers: s.ceasefireOffers.map(faction), boons: s.boons, story: s.story,
+    ceasefireOffers: s.ceasefireOffers.map(faction), boons: s.boons, story: s.story, autoRepair: s.autoRepair,
     history: {
       since: s.history.since, first: Object.fromEntries(s.history.first.map((owner, i) => [province(i), power(owner)])),
       changes: s.history.changes.map((one) => ({ ...one, province: province(one.province), owner: power(one.owner) })),
@@ -180,6 +180,7 @@ class Reader {
     const to = this.place(json.to, `${path}.to`);
     // Only provinces can be fought for.
     if (type !== 'move' && to >= this.provinces.size) this.check.error(`${path}.to`, 'not a province');
+    if (type === 'bombard' && json.waits !== undefined && this.flag(json.waits, `${path}.waits`)) return { type, to, waits: true };
     return { type, to };
   }
 
@@ -251,11 +252,14 @@ class Reader {
       kind, capital: this.province(json.capital, `${path}.capital`), alive: this.flag(json.alive, `${path}.alive`),
       // Campaigns without cultures leave it empty.
       culture: this.cultures.size === 0 && json.culture === '' ? '' : this.known(json.culture, this.cultures, `${path}.culture`),
-      money: this.isBeforeMoney ? (kind === 'major' ? this.balance.economy.startMoney : 0) : this.count(json.money, `${path}.money`),
+      money: this.isBeforeMoney ? (kind === 'major' ? this.balance.economy.startMoney : 0) : this.check.integer(json.money, `${path}.money`, -WHOLE, WHOLE),
       taxLevel, taxed: this.taxed(json.taxed, taxLevel, `${path}.taxed`),
       isRebel: json.isRebel === undefined ? false : this.flag(json.isRebel, `${path}.isRebel`),
       // Who obeys whom is read by lords(), when all countries are known.
       lord: null, restless: json.restless === undefined ? 0 : this.count(json.restless, `${path}.restless`),
+      // Nobody could owe anything in older games.
+      debt: json.debt === undefined ? 0 : this.count(json.debt, `${path}.debt`),
+      isSinking: json.isSinking === undefined ? false : this.flag(json.isSinking, `${path}.isSinking`),
     };
   };
 
@@ -327,7 +331,15 @@ class Reader {
     return { people, peak };
   }
 
-  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'garrison' | 'people' | 'peak' | 'cultures'> {
+  /** The share of the militia that is missing. In games saved before engines could hurt it nobody is. */
+  private missing(value: unknown, path: string): number {
+    if (value === undefined) return 0;
+    const share = this.amount(value, path);
+    if (share > 1) this.check.error(path, 'more than all of them');
+    return share;
+  }
+
+  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'militiaLost' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'garrison' | 'people' | 'peak' | 'cultures'> {
     const json = this.check.record(value, 'provinces');
     for (const id of Object.keys(json)) this.province(id, 'provinces');
     const isNew = (id: string) => json[id] === undefined;
@@ -338,13 +350,13 @@ class Reader {
       return {
         owner: this.power(row.owner, `${path}.owner`), occupier: this.power(row.occupier, `${path}.occupier`),
         buildings: this.standing(row.buildings, `${path}.buildings`),
-        wall: this.amount(row.wall, `${path}.wall`), repairing: this.flag(row.repairing, `${path}.repairing`), work: this.work(row.work, `${path}.work`), stability: this.calm(row.stability, `${path}.stability`), assimilation: this.change(row.assimilation, `${path}.assimilation`), garrison: this.count(row.garrison, `${path}.garrison`),
+        wall: this.amount(row.wall, `${path}.wall`), militiaLost: this.missing(row.militiaLost, `${path}.militiaLost`), repairing: this.flag(row.repairing, `${path}.repairing`), work: this.work(row.work, `${path}.work`), stability: this.calm(row.stability, `${path}.stability`), assimilation: this.change(row.assimilation, `${path}.assimilation`), garrison: this.count(row.garrison, `${path}.garrison`),
         ...this.peopleOf(row, id), cultures: this.shares(row.cultures, id),
       };
     });
     return {
       owner: rows.map((row) => row.owner), occupier: rows.map((row) => row.occupier), buildings: rows.map((row) => row.buildings),
-      wall: rows.map((row) => row.wall), repairing: rows.map((row) => row.repairing), works: rows.map((row) => row.work), stability: rows.map((row) => row.stability), assimilation: rows.map((row) => row.assimilation), garrison: rows.map((row) => row.garrison),
+      wall: rows.map((row) => row.wall), militiaLost: rows.map((row) => row.militiaLost), repairing: rows.map((row) => row.repairing), works: rows.map((row) => row.work), stability: rows.map((row) => row.stability), assimilation: rows.map((row) => row.assimilation), garrison: rows.map((row) => row.garrison),
       people: rows.map((row) => row.people), peak: rows.map((row) => row.peak), cultures: rows.map((row) => row.cultures),
     };
   }
@@ -394,6 +406,7 @@ class Reader {
       annexations: json.annexations === undefined ? [] : check.list(json.annexations, 'annexations', this.annexation),
       ceasefireOffers: check.list(json.ceasefireOffers, 'ceasefireOffers', this.faction),
       allianceAsked: Object.fromEntries(asked.map(([id, turn]) => [this.faction(id, 'allianceAsked'), turn])),
+      autoRepair: json.autoRepair === undefined ? false : this.flag(json.autoRepair, 'autoRepair'),
       outcome: json.outcome === null ? null : check.oneOf(json.outcome, 'outcome', OUTCOMES),
       // Older games have none, and one that is gone from the balance is forgotten.
       boons: json.boons === undefined ? [] : check.list(json.boons, 'boons', (id, path) => check.text(id, path)).filter((id) => Object.hasOwn(this.balance.boons, id)),

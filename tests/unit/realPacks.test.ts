@@ -132,10 +132,10 @@ describe('packs imported from the mockup', () => {
       marchSpeed: { 'chinh-quy': 1, 'quan-dan': 1, 'co-dong': 2, 'cong-pha': 1, 'tren-khong': 2 },
       attack: { 'chinh-quy': 1.1, 'quan-dan': 0.7, 'co-dong': 1.25, 'cong-pha': 0 },
       defence: { 'chinh-quy': 1.3, 'quan-dan': 0.9, 'co-dong': 0.8, 'cong-pha': 0 },
-      combat: { menPerEngine: 500, bombardDamage: 5, bombardMax: 45, stableBonus: 0.2, moatBonus: 0.15 },
-      peace: { truceTurns: 35 },
+      combat: { menPerEngine: 500, bombardDamage: 5, bombardMax: 45, stableBonus: 0.2, wallBonus: 0.25, moatBonus: 0.12, militia: 1000, openMilitia: 500, capitalMilitia: 2000 },
+      peace: { truceTurns: 35 }, stability: { bankrupt: -15 },
       economy: {
-        startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
+        startMoney: 1500, taxPerThousand: 6.5, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, inflationAtWar: 1.5, inflationRate: 0.1, debtTurns: 5, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
         wages: { 'quan-dan': 25, 'chinh-quy': 35, 'co-dong': 60 }, prices: { 'quan-dan': 150, 'chinh-quy': 150, 'co-dong': 300 },
       },
       taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },

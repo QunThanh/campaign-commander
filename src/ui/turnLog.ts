@@ -5,7 +5,7 @@ import { eventWords, placeOf } from './words.ts';
 
 const EVENT_ICONS: Record<TurnEvent['type'], IconName> = {
   marched: 'walking-boot', clash: 'crossed-swords', assault: 'crossed-swords', bombarded: 'catapult', captured: 'flying-flag', occupied: 'flying-flag', liberated: 'flying-flag',
-  chieftainJoined: 'rally-the-troops', merged: 'backup', attrition: 'flame', deserted: 'walking-boot', retreated: 'walking-boot', destroyed: 'cancel', wallRepaired: 'round-shield', built: 'hammer', assimilated: 'three-friends', riot: 'flame', seceded: 'flying-flag', calmed: 'dove', unrest: 'flame', orderCancelled: 'cancel',
+  chieftainJoined: 'rally-the-troops', merged: 'backup', attrition: 'flame', deserted: 'walking-boot', indebted: 'two-coins', bankrupt: 'two-coins', retreated: 'walking-boot', destroyed: 'cancel', wallRepaired: 'round-shield', built: 'hammer', assimilated: 'three-friends', riot: 'flame', seceded: 'flying-flag', calmed: 'dove', unrest: 'flame', orderCancelled: 'cancel',
   warDeclared: 'sword-clash', allianceEnded: 'cancel', effortEnded: 'shaking-hands', allied: 'shaking-hands', sworn: 'crown', vassalRefused: 'cancel', vassalRestless: 'flame', vassalLeft: 'walking-boot', becameEnemy: 'sword-clash', annexStarted: 'scroll-quill', annexStopped: 'cancel', annexed: 'rally-the-troops', ceasefireOffered: 'dove', ceasefire: 'dove', peace: 'peace-dove', eliminated: 'cancel', gameOver: 'crown',
 };
 

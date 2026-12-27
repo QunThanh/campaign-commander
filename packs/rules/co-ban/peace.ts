@@ -5,7 +5,7 @@ import { holderOf, menOf, type GameState } from '../../../src/core/state.ts';
 export const strengthOf = (w: World, s: GameState, faction: number): number => peace.strengths(w, s)[faction] ?? 0;
 
 /** What counts when a ceasefire is considered: who has money can go on fighting. */
-export const meansOf = (w: World, s: GameState, faction: number): number => strengthOf(w, s, faction) + (s.factions[faction]?.money ?? 0) / peace.moneyPerPoint(w);
+export const meansOf = (w: World, s: GameState, faction: number): number => strengthOf(w, s, faction) + Math.max(0, s.factions[faction]?.money ?? 0) / peace.moneyPerPoint(w);
 
 const peace: Rules['peace'] = {
   strengths(w, s) {

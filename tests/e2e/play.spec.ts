@@ -341,11 +341,14 @@ test('disbanding a corps asks first, and sends the men home', async () => {
 test('a damaged wall can be repaired', async () => {
   const { app, page } = await open();
   // The tiny pack calls its wall "thanh".
-  await changeState(page, (s) => { s.wall[0] = 40; });
+  await changeState(page, (s) => { s.wall[0] = 40; s.factions[s.player]!.money = 249; });
   await pickProvince(page, 'a');
   await expect(panel(page).getByText('40/100')).toBeVisible();
   await button(page, 'Sửa tường').click();
-  await expect(button(page, 'Ngừng sửa')).toBeVisible();
+  await expect(button(page, 'Ngừng sửa')).toContainText('250 tiền mỗi lượt, 25 máu');
+  await expect(panel(page).getByText('Tạm dừng: cần 250 tiền.')).toBeVisible();
+  await changeState(page, (s) => { s.factions[s.player]!.money = 5000; });
+  await expect(panel(page).getByText('Tạm dừng')).toHaveCount(0);
   await button(page, 'Hết lượt').click();
   await expect(panel(page).getByText('65/100')).toBeVisible();
   await app.close();

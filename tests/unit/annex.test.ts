@@ -63,9 +63,13 @@ describe('the price', () => {
 
   test('what is missing counts the treasury and what 8 turns bring', () => {
     const game = worth30();
-    const { change } = booksOf(game.w, game.s, ME);
+    game.corps('me', 'a', 7000);
     game.s.factions[ME]!.money = 1000;
+    const { change } = booksOf(game.w, game.s, ME);
     expect(offer(game).missing).toBe(9000 - 1000 - 8 * change);
+    // Nothing melts away of money that is meant for a purchase.
+    game.s.factions[ME]!.money = 8500;
+    expect(offer(game).missing).toBe(9000 - 8500 - 8 * change);
     game.s.factions[ME]!.money = 1_000_000;
     expect(offer(game).missing).toBe(0);
   });
@@ -125,9 +129,10 @@ describe('8 turns of paying', () => {
   });
 
   test('exactly 8 payments are made, on top of the usual books', () => {
-    const [bought, not] = [board(), board()];
+    // Too little for any of it to melt away.
+    const [bought, not] = [board({ money: { me: 4000 } }, 60, 7000), board({ money: { me: 0 } }, 60, 7000)];
     const [one, other] = [play(bought, started(bought), 8).s, play(not, not.s, 8).s];
-    expect(other.factions[ME]!.money - one.factions[ME]!.money).toBe(8 * 450);
+    expect(other.factions[ME]!.money + 4000 - one.factions[ME]!.money).toBe(8 * 450);
   });
 
   test('land, people, buildings and corps come over, the treasury does not', () => {

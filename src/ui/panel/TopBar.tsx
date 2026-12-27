@@ -22,7 +22,7 @@ function Treasury({ books }: { books: Books }) {
   const { value, lines, warning } = moneyWords(books);
   const label = [`${TEXT.game.money}: ${value}`, ...lines.map((line) => line.join(' ')), ...(warning ? [warning] : [])].join('. ');
   return (
-    <span className={warning ? 'stat money short' : 'stat money'} tabIndex={0} role="img" aria-label={label}>
+    <span className={warning || books.money < 0 ? 'stat money short' : 'stat money'} tabIndex={0} role="img" aria-label={label}>
       <Icon name="two-coins" />{value}
       <span className="purse">
         {lines.map(([name, change]) => <span key={name}><span>{name}</span><b>{change}</b></span>)}

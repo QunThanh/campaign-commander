@@ -72,6 +72,10 @@ export function CountryPage({ game, clock, page, building, cancelling, isLocked,
             </button>
           ))}
         </div>
+        <label className="check">
+          <input type="checkbox" checked={state.autoRepair} disabled={isLocked} onChange={() => onRun({ type: 'setAutoRepair', isOn: !state.autoRepair })} />
+          <span>{LABEL.autoRepair}<small className="muted">{LABEL.autoRepairNote}</small></span>
+        </label>
         {hasLife(bundle, state.story) && <section aria-label={TEXT.story.life}><h3>{TEXT.story.life}</h3><Life bundle={bundle} story={state.story} boons={state.boons} /></section>}
       </div>
     </Panel>

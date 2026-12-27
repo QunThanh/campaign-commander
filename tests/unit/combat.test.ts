@@ -25,9 +25,9 @@ describe('strength of the classes, per 1,000 men', () => {
     expect(w.rules.combat.fieldPower(w, s, [one('chinh-quy', 2)])).toBeCloseTo(1300 * 0.76, 6);
   });
 
-  test('walls 35%, moat 15%, watchtower 5%', () => {
+  test('walls 25%, moat 12%, watchtower 5%', () => {
     const worth = (...buildings: string[]) => { s.buildings[5] = buildings; s.wall[5] = buildings.includes('tuong') ? 100 : 0; return Number(w.rules.combat.fortification(w, s, 5).toFixed(6)); };
-    expect([worth(), worth('tuong'), worth('hao'), worth('thap'), worth('thanh', 'tuong', 'hao', 'thap')]).toEqual([1, 1.35, 1.15, 1.05, 1.55]);
+    expect([worth(), worth('tuong'), worth('hao'), worth('thap'), worth('thanh', 'tuong', 'hao', 'thap')]).toEqual([1, 1.25, 1.12, 1.05, 1.42]);
   });
 });
 
@@ -75,7 +75,7 @@ test('men who are worth nothing in a fight never win, and nothing turns into NaN
 test('an order to attack lowers the defence, a merge raises it', () => {
   const { w, s, p, corps } = testGame({ links: 'a-b', factions: { me: 'b a', foe: '' } });
   const c = corps('me', 'a', 1000);
-  const power = () => Math.round(w.rules.combat.defencePower(w, s, p('a')) - 1000);
+  const power = () => Math.round(w.rules.combat.defencePower(w, s, p('a')) - 500);
   expect(power()).toBe(1100);
   c.order = { type: 'attack', to: p('b') };
   expect(power()).toBe(770);
@@ -117,7 +117,7 @@ test('allies in the province help to hold it, passing enemies do not', () => {
   const { w, s, p, corps } = testGame({ links: 'a-b', factions: { me: 'b a', ally: '', enemy: '' }, alliances: ['me-ally'], wars: ['me-enemy'] });
   corps('ally', 'a', 1000);
   corps('enemy', 'a', 1000);
-  expect(w.rules.combat.defencePower(w, s, p('a'))).toBeCloseTo(2100, 6);
+  expect(w.rules.combat.defencePower(w, s, p('a'))).toBeCloseTo(1600, 6);
 });
 
 test('losses depend on how close the fight was', () => {
@@ -134,4 +134,25 @@ test('walls lose 6 to 60 points in an assault, less when they fall at once', () 
   const damage = (men: number, won = false) => Number(w.rules.combat.wallDamage(w, s, [corps('me', 'a', men)], won).toFixed(6));
   expect([damage(100), damage(4000), damage(30_000)]).toEqual([6, 14, 60]);
   expect(damage(4000, true)).toBe(8.4);
+});
+
+describe('militia', () => {
+  /** The strength of a province without any corps. */
+  const militia = (buildings: Record<string, string[]>, at: string, occupied = false) => {
+    const { w, s, p, f } = testGame({ links: 'seat-land land-camp', factions: { me: 'camp', enemy: 'seat land' }, buildings, wars: ['me-enemy'] });
+    if (occupied) s.occupier[p(at)] = f('me') + 1;
+    return w.rules.combat.defencePower(w, s, p(at));
+  };
+
+  test('a capital has most, with or without a citadel', () => {
+    expect([militia({}, 'seat'), militia({ seat: ['city'] }, 'seat')]).toEqual([2500, 2500]);
+  });
+
+  test('other provinces have more with a citadel than without', () => {
+    expect([militia({ land: ['city'] }, 'land'), militia({ land: ['tower'] }, 'land') / 1.05, militia({}, 'land')]).toEqual([1000, 500, 500]);
+  });
+
+  test('an occupier gets what the buildings of the province give', () => {
+    expect([militia({ land: ['city'] }, 'land', true), militia({}, 'land', true)]).toEqual([1000, 500]);
+  });
 });

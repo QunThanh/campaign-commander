@@ -23,6 +23,8 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
   const loser = state.factions[draft.from];
   if (!war || !loser) return null;
   const { minMen } = bundle.balance.combat;
+  // Whoever is in debt has nothing to give.
+  const most = Math.max(0, loser.money);
   const foes = draft.vassal ? foesWords(state, draft.from) : null;
   const theirs = state.owner.flatMap((owner, province) => (owner === draft.from + 1 || draft.provinces.includes(province) ? [province] : []));
 
@@ -69,8 +71,8 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
           <input type="number" min={0} step={100} value={draft.men} disabled={isLocked} onChange={(event) => onDraft({ ...draft, men: Number(event.target.value) || 0 })} />
         </label>
         <label className="men">
-          <span>{TEXT.peace.money}<small>{TEXT.peace.moneyNote(numberWords(loser.money))}</small></span>
-          <input type="number" min={0} max={loser.money} step={100} value={draft.money} disabled={isLocked} onChange={(event) => onDraft({ ...draft, money: Number(event.target.value) || 0 })} />
+          <span>{TEXT.peace.money}<small>{TEXT.peace.moneyNote(numberWords(most))}</small></span>
+          <input type="number" min={0} max={most} step={100} value={draft.money} disabled={isLocked} onChange={(event) => onDraft({ ...draft, money: Number(event.target.value) || 0 })} />
         </label>
       </div>
     </Panel>

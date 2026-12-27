@@ -6,11 +6,11 @@ export const tinyBalance: Balance = {
   jointAttackBonus: [0, 0, 0.05],
   attack: { linh: 1 },
   defence: { linh: 1.1 },
-  buildings: { wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai', port: 'trai' },
+  buildings: { citadel: 'thanh', wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai', port: 'trai' },
   siegeClass: 'linh', regularClass: 'linh', levyClass: 'linh', cavalryClass: 'linh',
   combat: {
-    eraLagPenalty: 0.12, stableBonus: 0.1, wallBonus: 0.35, moatBonus: 0.2, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, capitalMilitia: 2500,
-    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, captureMen: 21, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, wallRepair: 25, closeWinBonus: 1,
+    eraLagPenalty: 0.12, stableBonus: 0.1, wallBonus: 0.35, moatBonus: 0.2, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, openMilitia: 500, capitalMilitia: 2500,
+    luck: 0.12, jointMinMen: 1000, minMen: 300, breakUpMen: 20, captureMen: 21, wallDamageMin: 6, wallDamageMax: 60, wallDamagePerMan: 0.0035, menPerEngine: 500, bombardDamage: 5, bombardMax: 45, bombardRange: 2, wallRepair: 25, closeWinBonus: 1, shellMen: 0.0015, shellMilitia: 0.005, militiaRecovery: 0.1,
   },
   supply: {
     cutOffFirst: 0.04, cutOffStep: 0.02, cutOffMax: 0.12, surroundedPerProvince: 0.03, surroundedMax: 0.12, totalMax: 0.2,
@@ -31,11 +31,11 @@ export const tinyBalance: Balance = {
   ranks: [{ name: 'Sĩ', wins: 2, bonus: 0.03 }, { name: 'Úy', wins: 5, bonus: 0.06 }, { name: 'Tá', wins: 10, bonus: 0.09 }, { name: 'Tướng', wins: 15, bonus: 0.12 }],
   construction: { thanh: { price: 1000, turns: 4, needs: null, tax: 0.2, growth: 0.0025, money: 0, coast: false }, trai: { price: 800, turns: 2, needs: null, tax: 0, growth: 0, money: 0, coast: false } },
   economy: {
-    startMoney: 1500, taxPerThousand: 10, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
+    startMoney: 1500, taxPerThousand: 10, taxTurns: 5, tradePerFriend: 0.05, tradeMax: 0.2, growth: { plain: 0.005, hills: 0.004, mountain: 0.0025 }, desertion: 0.1, inflationAtWar: 1.5, inflationRate: 0.1, debtTurns: 5, campWage: 0.75, campPrice: 0.75, enginePrice: 120, moneyPerPoint: 300, seaWage: 2,
     wages: { linh: 35 }, prices: { linh: 150 },
   },
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
-  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500 },
+  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['trai'], buildableOccupied: ['trai'], maxAllies: 2,
   relations: {
