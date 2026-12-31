@@ -28,7 +28,7 @@ export interface Stops {
 /** `closed`: what is read from the state, but may be left as it is, and was in this turn. */
 interface Pile { told: readonly Stop[]; done: number; isAside: boolean; closed: readonly string[] }
 const NOTHING: Pile = { told: [], done: 0, isAside: false, closed: [] };
-const idOf = ({ turn }: GameState, { scene, other }: Stop): string => `${turn}/${scene}/${other}`;
+const idOf = ({ turn }: GameState, { scene, other, on }: Stop): string => `${turn}/${scene}/${other}/${on}`;
 
 /** What the player still has to look at, one after the other. Offers, votes and what ends after this turn are read from the state, so they go with their answer and come back after loading. */
 export function useStops(game: Game, skipped: readonly OptionalScene[]): Stops {

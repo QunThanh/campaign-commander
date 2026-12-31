@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 /** Still to be drawn. A pop-up without a picture says all the same. */
-const UNDRAWN: readonly SceneId[] = ['renew', 'pledge'];
+const UNDRAWN: readonly SceneId[] = ['call', 'parley', 'renew', 'pledge', 'called'];
 
 test('those without a picture are exactly the ones still to be drawn', async () => {
   for (const { symbolsDirs, campaign } of bundles) {

@@ -242,12 +242,12 @@ test('two provinces that both said yes', async () => {
 test('a beaten country is made a vassal and gives land as well', async () => {
   const { page, close } = await open();
   await changeState(page, (s) => {
-    const mine = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-    const theirs = { land: { 2: 2, 3: 12 }, capital: 3, landPoints: 14, men: 2000, killed: 2000 };
+    const mine = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+    const theirs = { land: { 2: 2, 3: 12 }, capital: 3, landPoints: 14, men: 2000, killed: 2000, killedBy: {} };
     s.owner[2] = 2;
     s.occupier[2] = 1;
     s.occupier[3] = 1;
-    s.wars = [{ sides: [0, 1], since: 1, stakes: [mine, theirs] }];
+    s.wars = [{ sides: [0, 1], since: 1, stakes: [mine, theirs], helpers: [[], []], quiet: [0, 0] }];
     s.corps = s.corps.filter((corps) => corps.faction === 0);
     // So few men that the land each side holds decides who is stronger.
     for (const corps of s.corps) for (const unit of corps.units) unit.men = 10;

@@ -32,8 +32,8 @@ const open = async () => {
     s.owner[beside] = foe + 1;
     s.occupier[beside] = 0;
     s.truces = [];
-    const stake = { land: {}, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
-    s.wars = [{ sides: [Math.min(me, foe), Math.max(me, foe)], since: 1, stakes: [stake, stake] }];
+    const stake = { land: {}, capital: 0, landPoints: 60, men: 20_000, killed: 0, killedBy: {} };
+    s.wars = [{ sides: [Math.min(me, foe), Math.max(me, foe)], since: 1, stakes: [stake, stake], helpers: [[], []], quiet: [0, 0] }];
     const corps = (id: number, faction: number, at: number, men: number) => ({ ...s.corps[0]!, id, number: id, faction, at, order: null, engaged: false, resting: false, engines: 0, raised: men, full: men, lost: 0, units: [{ ...s.corps[0]!.units[0]!, men }] });
     s.corps = [corps(1, me, home, 5000), corps(2, foe, beside, 3000)];
     s.nextCorpsId = 3;

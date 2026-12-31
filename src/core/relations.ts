@@ -1,4 +1,4 @@
-import { allied, alliesOf, groupsAtWar, headOf, lordOf, truceBetween, warBetween, warsBehind } from './diplomacy.ts';
+import { allied, alliesOf, dropHelpers, fightTogether, groupsAtWar, isHelping, lordOf, truceBetween, warBetween, warsBehind } from './diplomacy.ts';
 import type { World } from './rules.ts';
 import { random } from './random.ts';
 import { hasTicket, spendTicket } from './tickets.ts';
@@ -51,7 +51,7 @@ export function borderingFactions(w: World, s: GameState, faction: number): numb
 
 export function effortProblem(w: World, s: GameState, from: number, to: number, kind: Effort['kind']): EffortProblem | null {
   if (from === to || !s.factions[to]?.alive) return 'badTarget';
-  if (kind === 'improve' && warBetween(s, from, to)) return 'atWar';
+  if (kind === 'improve' && (warBetween(s, from, to) || isHelping(s, from, to) || isHelping(s, to, from))) return 'atWar';
   if (kind === 'provoke' && allied(s, from, to)) return 'alreadyAllied';
   if (kind === 'provoke' && lordOf(s, to) === from) return 'ownVassal';
   const running = s.efforts.filter((effort) => effort.from === from);
@@ -102,9 +102,9 @@ export const owedBy = (s: GameState, faction: number): number => s.annexations.r
 
 // ---------- What wars and alliances change ----------
 
-/** Whether a war would have a reason: hatred, or the other one already fights for an enemy of the group. The war of an ally alone is none. */
+/** Whether a war would have a reason: hatred, or the two already are on the two sides of a war. The war of an ally that was not joined is none. */
 export const isJustWar = (w: World, s: GameState, by: number, on: number): boolean =>
-  isHated(w, s, by, on) || warsBehind(s, by, on).some(({ ours }) => headOf(s, ours) === headOf(s, by));
+  isHated(w, s, by, on) || warsBehind(s, by, on).length > 0;
 
 /** Everybody's view of a new war. Returns whether there was a reason for it. Call it before the war exists. */
 export function judgeWar(w: World, s: GameState, by: number, on: number): boolean {
@@ -159,13 +159,15 @@ export function blame(w: World, s: GameState, by: number, other: number): void {
 /** One side leaves an alliance before its time. Everybody takes note, and the two cannot fight at once. */
 export function breakAlliance(w: World, s: GameState, by: number, other: number): TurnEvent {
   s.alliances = s.alliances.filter(({ sides }) => !(sides.includes(by) && sides.includes(other)));
+  dropHelpers(s);
   blame(w, s, by, other);
   if (!truceBetween(s, by, other)) s.truces.push({ sides: [by, other], until: s.turn + w.bundle.balance.relations.breakTruce });
   return { type: 'allianceEnded', sides: [by, other], by };
 }
 
-/** Alliances that have run their time end by themselves, on good terms. */
+/** Alliances that have run their time end by themselves, on good terms, but not while one of the two helps the other in a war. */
 export function expireAlliances(w: World, s: GameState): TurnEvent[] {
+  for (const pact of s.alliances) if (pact.until <= s.turn && fightTogether(s, ...pact.sides)) pact.until = s.turn + 1;
   const over = s.alliances.filter(({ until }) => until <= s.turn);
   if (over.length === 0) return [];
   s.alliances = s.alliances.filter(({ until }) => until > s.turn);

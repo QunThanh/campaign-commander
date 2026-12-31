@@ -262,7 +262,7 @@ json('rules/co-ban/balance.json', {
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'],
   buildableOccupied: ['hao', 'thap'],
-  maxAllies: 2,
+  maxAllies: 5,
   relations: {
     start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,
     warTarget: -50, warFriends: -20, warHaters: 15, unjustWar: -10, landTaken: -20,
@@ -281,6 +281,16 @@ json('rules/co-ban/balance.json', {
   vote: {
     base: 50, perOpinion: 0.5, culture: 15, religion: 10, stabilityFrom: 75, perStability: 0.4, peoplePerPoint: 3000, peopleMax: 15, capital: 15, passAt: 50,
     step: 10, stepPrice: 0.1, stepMost: 3, maxAdded: 20, spareTurns: 5, maxWishes: 3, warnTurns: 3,
+  },
+  // Whether an ally joins a war when it is called.
+  calls: {
+    base: 0.5, perPoint: 0.01, attacked: 0.2, hatesThem: 0.2, friendOfThem: -0.4, unjust: -0.15, busy: -0.2, outmatched: -0.2, min: 0.05, max: 0.95,
+    refused: -15, retry: 5, joined: -20,
+  },
+  // How the side of a war votes on peace.
+  council: {
+    base: 0.6, goodShare: 0.25, goodFrom: 0.5, nothing: -0.3, losing: 0.2, bled: 0.15, bledFrom: 0.3, hatesThem: -0.2, min: 0.05, max: 0.95,
+    passAbove: 0.5, mostWeight: 0.5, splitAfter: 2, retry: 3,
   },
   // Whatever a country begins with another one costs a ticket.
   tickets: { start: 2, most: 4, every: 5 },

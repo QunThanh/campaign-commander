@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { applyCommand, type Command } from '../../src/core/commands.ts';
 import { truceBetween, warBetween } from '../../src/core/diplomacy.ts';
 import { opinionOf } from '../../src/core/relations.ts';
-import { acceptCeasefire, compensation, leadOf, proposeCeasefire, proposeTerms, signTerms, termsProblem, valueOf } from '../../src/core/settlement.ts';
+import { bestTerms } from '../../packs/rules/co-ban/ai.ts';
+import { acceptCeasefire, compensation, leadOf, proposeCeasefire, proposeTerms, receiverOf, signTerms, termsProblem, valueOf } from '../../src/core/settlement.ts';
 import type { GameState, Terms } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
@@ -19,7 +20,7 @@ const stakes = (game: TestGame): void => {
   const { w, s } = game;
   s.wars = s.wars.map((war) => ({ ...war, stakes: war.sides.map((side) => {
     const land = Object.fromEntries(s.owner.flatMap((owner, i) => (owner === side + 1 ? [[i, w.rules.peace.provincePoints(w, s, i, s.factions[side]?.capital === i)]] : [])));
-    return { land, capital: s.factions[side]!.capital, landPoints: Object.values(land).reduce((sum, one) => sum + one, 0), men: 0, killed: 0 };
+    return { land, capital: s.factions[side]!.capital, landPoints: Object.values(land).reduce((sum, one) => sum + one, 0), men: 0, killed: 0, killedBy: {} };
   }) as typeof war.stakes }));
 };
 const moneyOf = (s: GameState) => s.factions.map(({ money }) => money);
@@ -190,5 +191,113 @@ describe('an offer to the player', () => {
     const silent = runTurn(game.w, game.s).state;
     for (const state of [said, silent]) expect([state.peaceOffers, state.wars.length, state.refusals.map(({ sides }) => sides)]).toEqual([[], 1, [[FOE, ME]]]);
     expect(proposeTerms(game.w, said, FOE, ME, terms())).toEqual([]);
+  });
+});
+
+describe('peace for a side of several countries', () => {
+  const PAL = 3;
+  /** `pal` helps the player, and what both have earned is fixed: 10 points, half of them each. */
+  const party = (more: Partial<Setup> = {}): TestGame => {
+    const game = board({
+      links: 'home-a a-b b-c c-d d-x x-y y-z z-w w-seat seat-far pal-z pal-home', factions: { me: 'home a b c d', foe: 'seat x y z w', third: 'far', pal: 'pal' },
+      money: { me: 5000, foe: 5000, third: 5000, pal: 0 }, alliances: ['me-pal'], helpers: ['me-foe:pal'], ...more,
+    });
+    stakes(game);
+    return game;
+  };
+  const earn = ({ s }: TestGame, mine: number, pals: number) => Object.assign(s.wars[0]!.stakes[1], { men: 40_000, killed: (mine + pals) * 1000, killedBy: { [PAL]: pals * 1000 } });
+
+  test('the example of the design: everybody is paid for the land it holds', () => {
+    const paid = (money: number) => {
+      const game = party({ money: { me: 0, foe: money, third: 0, pal: 0 }, buildings: { a: [], x: ['tower'], y: [], z: [], w: [] } });
+      const { w, s } = game;
+      w.bundle.balance.peace.provinceBase = 1;
+      hold(game, ME, 'x y');
+      hold(game, PAL, 'z w');
+      hold(game, FOE, 'a');
+      expect(compensation(w, s, ME, FOE)).toEqual(compensation(w, s, FOE, ME));
+      const { payer, money: all, shares } = compensation(w, s, ME, FOE);
+      const events = acceptCeasefire(w, s, ME, FOE);
+      expect(events).toEqual([{ type: 'ceasefire', sides: [ME, FOE], payer, money: all, shares, resting: [PAL] }]);
+      return [payer, all, moneyOf(s)];
+    };
+    expect(paid(5000)).toEqual([FOE, 1200, [720, 3800, 0, 480]]);
+    expect(paid(600)).toEqual([FOE, 600, [360, 0, 0, 240]]);
+    // What is left over by rounding belongs to the main country.
+    expect(paid(601)).toEqual([FOE, 601, [361, 0, 0, 240]]);
+  });
+
+  test('the main country pays alone', () => {
+    const game = party({ money: { me: 5000, foe: 0, third: 0, pal: 5000 } });
+    hold(game, FOE, 'a b');
+    acceptCeasefire(game.w, game.s, FOE, ME);
+    expect(moneyOf(game.s)).toEqual([3200, 1800, 0, 5000]);
+  });
+
+  test('each keeps what it occupies', () => {
+    const game = party();
+    const { w, s, p } = game;
+    hold(game, ME, 'x');
+    hold(game, PAL, 'z w');
+    earn(game, 5, 5);
+    const wish = terms({ take: [p('x'), p('z')], money: 600, helped: [{ faction: PAL, money: 300 }] });
+    expect([termsProblem(w, s, ME, FOE, wish), receiverOf(s, p('z')), receiverOf(s, p('x'))]).toEqual([null, PAL, ME]);
+    const before = opinionOf(w, s, PAL, FOE);
+    expect(signTerms(w, s, ME, FOE, wish)).toEqual([{ type: 'settled', by: ME, with: FOE, take: [p('x'), p('z')], give: [], money: 600, helped: [{ faction: PAL, money: 300 }], lands: [{ faction: PAL, provinces: [p('z')] }], resting: [PAL] }]);
+    expect(['x', 'z', 'w'].map((id) => [s.owner[p(id)], s.occupier[p(id)]])).toEqual([[ME + 1, 0], [PAL + 1, 0], [FOE + 1, 0]]);
+    expect([moneyOf(s), truceBetween(s, PAL, FOE), opinionOf(w, s, PAL, FOE) - before]).toEqual([[5600, 4100, 5000, 300], true, -20]);
+  });
+
+  test('land that is given goes to whoever of the other side holds it', () => {
+    const game = party();
+    const { w, s, p } = game;
+    hold(game, PAL, 'z');
+    hold(game, ME, 'x');
+    signTerms(w, s, FOE, ME, terms({ give: [p('x'), p('z')] }));
+    expect([s.owner[p('x')], s.owner[p('z')]]).toEqual([ME + 1, PAL + 1]);
+  });
+
+  test('a helper gets no more than its points, the main country may ask for more', () => {
+    const game = party();
+    const { w, s, p } = game;
+    hold(game, ME, 'x y');
+    hold(game, PAL, 'z w');
+    const problem = (more: Partial<Terms>) => termsProblem(w, s, ME, FOE, terms(more));
+    // Each province it holds is worth 2.
+    expect([problem({ take: [p('z'), p('w')] }), problem({ take: [p('z'), p('w')], helped: [{ faction: PAL, money: 300 }] }), problem({ take: [p('z')], helped: [{ faction: PAL, money: 600 }] })]).toEqual([null, 'points', null]);
+    expect(problem({ take: [p('x'), p('y')], money: 4000 })).toBeNull();
+    expect([problem({ money: -1, helped: [{ faction: PAL, money: 1 }] }), problem({ helped: [{ faction: PAL, money: -1 }] }), problem({ helped: [{ faction: THIRD, money: 1 }] }), problem({ money: 4500, helped: [{ faction: PAL, money: 501 }] })]).toEqual(['badMoney', 'badMoney', 'badMoney', 'money']);
+  });
+
+  test('the last province counts by whom it goes to', () => {
+    const game = party({ factions: { me: 'home', foe: 'seat x y z w a b c d', third: 'far', pal: 'pal' } });
+    hold(game, FOE, 'home');
+    hold(game, PAL, 'z');
+    // What a helper gets does not save the main country.
+    expect(termsProblem(game.w, game.s, ME, FOE, terms({ take: [game.p('z')], give: [game.p('home')] }))).toBe('landLeft');
+  });
+
+  test('the lead and the value are those of the whole side', () => {
+    const game = party();
+    const { w, s, p } = game;
+    earn(game, 4, 6);
+    const war = s.wars[0]!;
+    expect([leadOf(w, s, war, ME), leadOf(w, s, war, FOE)].map((one) => Math.round(one * 1e6) / 1e6)).toEqual([10, -10]);
+    hold(game, PAL, 'z');
+    expect(valueOf(w, s, war, ME, terms({ take: [p('z')], money: 300, helped: [{ faction: PAL, money: 600 }] }))).toBe(2 + 1 + 2);
+  });
+
+  test('the computer asks for nothing a helper has no points for', () => {
+    const game = party();
+    const { w, s, p } = game;
+    hold(game, ME, 'x y');
+    hold(game, PAL, 'z w');
+    const wish = bestTerms(w, s, s.wars[0]!, ME, false);
+    expect([...wish!.take].sort((a, b) => a - b)).toEqual(['x', 'y', 'z', 'w'].map(p));
+    // The points for the land were lost to men the other one has killed.
+    w.rules = { ...w.rules, peace: { ...w.rules.peace, score: (_w, _s, _war, country) => ({ progress: 0.1, points: country === ME ? 10 : country === PAL ? 3 : 0 }) } };
+    const less = bestTerms(w, s, s.wars[0]!, ME, false);
+    expect(less!.take.filter((province) => s.occupier[province] === PAL + 1)).toHaveLength(1);
+    expect(termsProblem(w, s, ME, FOE, less!)).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import type { Turn } from './battle.ts';
+import { callEverybody } from './calls.ts';
 import { hostile } from './diplomacy.ts';
 import { sendHome, startWar } from './peace.ts';
 import { changeOpinion } from './relations.ts';
@@ -94,4 +95,6 @@ export function secede(t: Turn, provinces: number[]): void {
   for (const { place, group } of founded) {
     for (const province of group) for (const corps of corpsAt(s, province)) if (hostile(s, corps.faction, place)) sendHome(w, s, corps);
   }
+  // Whoever has lost land to them asks for help; they have no allies themselves.
+  for (const { place, from } of founded) for (const old of from) events.push(...callEverybody(w, s, old, place));
 }

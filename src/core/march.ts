@@ -35,6 +35,10 @@ export function heldByFriend(s: GameState, faction: number, province: number): b
   return holder > 0 && friendly(s, faction, holder - 1);
 }
 
+/** Corps that hold a province together with its holder. With `against` only those who fight any of these countries: a friend that has not been called to the war stands aside. */
+export const guardsOf = (s: GameState, province: number, against?: readonly number[]): Corps[] =>
+  corpsAt(s, province).filter((corps) => heldByFriend(s, corps.faction, province) && (against?.some((faction) => hostile(s, corps.faction, faction)) ?? true));
+
 export const hasPort = (w: World, s: GameState, province: number): boolean => s.buildings[province]?.includes(w.bundle.balance.buildings.port) ?? false;
 
 export const crossesSea = (s: GameState, path: readonly number[]): boolean => path.some((place) => isSea(s, place));

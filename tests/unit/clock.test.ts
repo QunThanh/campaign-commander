@@ -46,6 +46,10 @@ describe('what stops the time', () => {
     { type: 'annexStopped', by: me, of: foe, why: 'money' },
     { type: 'voted', by: me, of: foe, joined: [b], against: [], percents: [60] },
     { type: 'settled', by: foe, with: me, take: [], give: [], money: 0 },
+    { type: 'called', by: other, to: me, on: foe },
+    { type: 'ceasefire', sides: [foe, other], payer: null, money: 0, resting: [me] },
+    { type: 'settled', by: foe, with: other, take: [], give: [], money: 0, resting: [me] },
+    { type: 'peace', winner: foe, loser: other, provinces: [], men: 0, money: 0, resting: [me] },
     { type: 'pledgeDue', province: a, left: 3 },
     { type: 'pledgeBroken', province: b, by: me },
     { type: 'gameOver', outcome: 'lost' },
@@ -53,6 +57,7 @@ describe('what stops the time', () => {
 
   test.each<TurnEvent>([
     { type: 'warDeclared', by: foe, on: other, just: true },
+    { type: 'joinedWar', faction: other, by: foe, on: me },
     { type: 'allianceEnded', sides: [foe, other], by: foe },
     // It was told a turn ahead.
     { type: 'allianceEnded', sides: [foe, me], by: null },

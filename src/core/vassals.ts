@@ -1,4 +1,4 @@
-import { allied, alliesOf, friendly, lordOf, recentlyRefused, vassalsOf } from './diplomacy.ts';
+import { allied, alliesOf, dropHelpers, friendly, lordOf, recentlyRefused, vassalsOf } from './diplomacy.ts';
 import { endWar, settle } from './peace.ts';
 import { random } from './random.ts';
 import { blame, opinionOf, pairKey, stopAnnexations } from './relations.ts';
@@ -68,9 +68,10 @@ export function swear(w: World, s: GameState, lord: number, vassal: number, isFo
   const lost = stopAnnexations(s, vassal, 'lost');
   // Friends of the lord are friends now; whoever else fights the vassal fights the lord as well.
   const ended = s.wars.filter(({ sides: [a, b] }) => (a === vassal || b === vassal) && friendly(s, a, b));
-  for (const { sides } of ended) endWar(w, s, ...sides);
+  const news = ended.flatMap(({ sides }): TurnEvent[] => [{ type: 'ceasefire', sides, payer: null, money: 0 }, ...endWar(w, s, ...sides)]);
+  dropHelpers(s);
   settle(w, s);
-  return [{ type: 'sworn', lord, vassal, isForced, left }, ...freed, ...lost, ...ended.map(({ sides }): TurnEvent => ({ type: 'ceasefire', sides, payer: null, money: 0 }))];
+  return [{ type: 'sworn', lord, vassal, isForced, left }, ...freed, ...lost, ...news];
 }
 
 /** A country obeys nobody any more. Whoever was its lord loses what it has paid for it. */
@@ -86,6 +87,8 @@ function setFree(s: GameState, vassal: number): TurnEvent[] {
 /** Ends the bond between two countries, who cannot fight at once. */
 function part(w: World, s: GameState, lord: number, vassal: number, why: 'released' | 'strong' | 'cold'): TurnEvent[] {
   const stopped = setFree(s, vassal);
+  // Those who helped the vassal did so for its lord.
+  dropHelpers(s);
   s.truces.push({ sides: [lord, vassal], until: s.turn + w.bundle.balance.relations.breakTruce });
   settle(w, s);
   return [...stopped, { type: 'vassalLeft', lord, vassal, why }];

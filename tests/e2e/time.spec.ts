@@ -37,8 +37,8 @@ const open = async ({ hasCalendar = true, userData = newUserData() } = {}) => {
 const attacked = (page: Page) => changeState(page, (s) => {
   s.random = 1;
   s.truces = [];
-  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
-  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }] }];
+  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0, killedBy: {} };
+  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }], helpers: [[], []], quiet: [0, 0] }];
   s.corps[1]!.order = { type: 'attack', to: 2 };
 });
 

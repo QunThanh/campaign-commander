@@ -1,8 +1,11 @@
 import type { Game } from '../../core/game.ts';
 import { warBetween } from '../../core/diplomacy.ts';
+import { receiverOf } from '../../core/settlement.ts';
 import { Banner } from '../art.tsx';
 import { toggleTerm, type TermsDraft, type TermsView } from '../demand.ts';
-import { countryProblemWords, numberWords, percentWords, placeName, TEXT } from '../words.ts';
+import { countryProblemWords, numberWords, percentWords, placeName, pointWords, TEXT } from '../words.ts';
+import { CouncilRows } from './CouncilRows.tsx';
+import { waitOf } from './PeaceActs.tsx';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 
 interface Props {
@@ -16,18 +19,22 @@ interface Props {
 }
 
 const { terms: LABEL } = TEXT;
-const points = (value: number): string => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
 
 /** What the player asks for and gives for peace while the war is still open. */
 export function TermsTable({ game, draft, view, isLocked, onDraft, onOffer, onCancel }: Props) {
   const { world, state, bundle } = game;
   const { player } = state;
-  const { to } = draft;
-  const war = warBetween(state, player, to);
+  const { to, parley } = draft;
+  const main = parley ?? player;
+  const war = warBetween(state, main, to);
   const other = state.factions[to];
   if (!war || !other) return null;
+  const nameOf = (faction: number) => (faction === player ? TEXT.council.you : (state.factions[faction]?.name ?? '?'));
+  /** The name within a sentence. */
+  const inside = (faction: number) => (faction === player ? TEXT.council.you.toLocaleLowerCase('vi') : nameOf(faction));
+  const helpers = view.seats.slice(1).map(({ faction }) => faction);
 
-  const land = (name: string, none: string, provinces: readonly number[], chosen: readonly number[], owner: number) => (
+  const land = (name: string, none: string, provinces: readonly number[], chosen: readonly number[], owner: number, isLocked: boolean) => (
     <div className="row" role="group" aria-label={name}>
       <h3>{name}</h3>
       {provinces.length === 0 && <p className="muted">{none}</p>}
@@ -36,28 +43,29 @@ export function TermsTable({ game, draft, view, isLocked, onDraft, onOffer, onCa
           <li key={province}>
             <label>
               <input type="checkbox" checked={chosen.includes(province)} disabled={isLocked} onChange={() => onDraft(toggleTerm(state, draft, province))} />
-              <span>{placeName(bundle, province)}</span>
-              <strong>{points(world.rules.peace.landPrice(world, war, owner, province))}</strong>
+              <span>{placeName(bundle, province)}{helpers.length > 0 && owner === to && <small>{LABEL.receives(nameOf(receiverOf(state, province)))}</small>}</span>
+              <strong>{pointWords(world.rules.peace.landPrice(world, war, owner, province))}</strong>
             </label>
           </li>
         ))}
       </ul>
     </div>
   );
+  const treasury = (faction: number) => numberWords(Math.max(0, state.factions[faction]?.money ?? 0));
   const money = (name: string, side: 'asked' | 'offered', payer: number) => (
     <label className="men">
-      <span>{name}<small>{(payer === player ? LABEL.weHave : LABEL.theyHave)(numberWords(Math.max(0, state.factions[payer]?.money ?? 0)))}</small></span>
-      <input type="number" min={0} step={100} value={draft[side]} disabled={isLocked} onChange={(event) => onDraft({ ...draft, [side]: Number(event.target.value) || 0 })} />
+      <span>{name}<small>{payer === player ? LABEL.weHave(treasury(payer)) : payer === to ? LABEL.theyHave(treasury(payer)) : LABEL.theirs(nameOf(payer))}</small></span>
+      <input type="number" min={0} step={100} value={draft[side]} disabled={isLocked || payer === parley} onChange={(event) => onDraft({ ...draft, [side]: Number(event.target.value) || 0 })} />
     </label>
   );
   const foot = (
     <>
-      <Tiles tiles={[{ name: LABEL.lead, value: points(view.lead) }, { name: LABEL.value, value: points(view.value) }, { name: LABEL.chance, value: percentWords(view.chance) }]} />
+      <Tiles tiles={[{ name: LABEL.lead, value: pointWords(view.lead) }, { name: LABEL.value, value: pointWords(view.value) }, { name: LABEL.chance, value: percentWords(view.chance) }]} />
       {view.problem && <p className="problem">{countryProblemWords(world, state, to, view.problem)}</p>}
-      <p className="muted">{LABEL.truce(bundle.balance.peace.truceTurns)}</p>
+      {parley === null && <p className="muted">{LABEL.truce(bundle.balance.peace.truceTurns)}</p>}
       <div className="buttons">
         <Act name={TEXT.cancel} onClick={onCancel} />
-        <Act name={LABEL.offer} kind="main" isOff={isLocked || view.problem !== null} onClick={onOffer} />
+        <Act name={parley === null ? LABEL.offer : LABEL.agree} kind="main" isOff={isLocked || view.problem !== null} onClick={onOffer} />
       </div>
     </>
   );
@@ -66,10 +74,17 @@ export function TermsTable({ game, draft, view, isLocked, onDraft, onOffer, onCa
       <Head title={LABEL.title(other.name)} flag={<FlagOf game={game} faction={to} />} banner={<Banner color={other.color} land={[...view.takeable, ...view.giveable]} />} onClose={onCancel} />
       <div className="body">
         <p className="muted">{LABEL.how}</p>
-        {land(LABEL.take, LABEL.noTake, view.takeable, view.terms.take, to)}
-        {money(LABEL.asked, 'asked', to)}
-        {land(LABEL.give, LABEL.noGive, view.giveable, view.terms.give, player)}
-        {money(LABEL.offered, 'offered', player)}
+        {land(LABEL.take, helpers.length > 0 ? LABEL.noTakeOf : LABEL.noTake, view.takeable, view.terms.take, to, isLocked)}
+        {money(parley === null ? LABEL.asked : LABEL.helped(nameOf(parley)), 'asked', to)}
+        {helpers.map((faction) => (
+          <label key={faction} className="men">
+            <span>{LABEL.helped(inside(faction))}<small>{LABEL.helpedNote(inside(faction))}</small></span>
+            <input type="number" min={0} step={100} value={draft.helped[faction] ?? 0} disabled={isLocked} onChange={(event) => onDraft({ ...draft, helped: { ...draft.helped, [faction]: Number(event.target.value) || 0 } })} />
+          </label>
+        ))}
+        {land(parley === null ? LABEL.give : LABEL.gives(nameOf(parley)), parley === null ? LABEL.noGive : LABEL.noGiveOf(nameOf(parley)), view.giveable, view.terms.give, main, isLocked || parley !== null)}
+        {money(LABEL.offered, 'offered', main)}
+        <CouncilRows game={game} seats={view.seats} wait={waitOf(state, war, main)} />
       </div>
     </Panel>
   );

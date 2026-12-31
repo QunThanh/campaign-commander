@@ -3,6 +3,7 @@ import { applyCommand, type Command } from '../../src/core/commands.ts';
 import { allied, truceBetween, warBetween } from '../../src/core/diplomacy.ts';
 import { declareWar, eliminate, signPeace } from '../../src/core/peace.ts';
 import { changeOpinion, isFriend, isHated, opinionOf } from '../../src/core/relations.ts';
+import { endingWith } from '../../src/core/renewal.ts';
 import { startGame } from '../../src/core/setup.ts';
 import type { GameState, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
@@ -211,6 +212,18 @@ describe('alliances', () => {
     expect(over.s.corps.find((c) => c.id === guest.id)?.at).toBe(game.p('me'));
   });
 
+  test('an alliance does not run out while both fight in one war', () => {
+    const game = board({ wars: ['me-foe'], helpers: [], alliances: [] });
+    game.s.alliances = [{ sides: [ME, NEAR], until: 2, since: 1 }];
+    game.s.wars[0]!.helpers[0].push({ faction: NEAR, men: 0, lost: 0, against: 0 });
+    expect(endingWith(game.s, ME)).toEqual([]);
+    const during = after(game, 3);
+    expect(allied(during.s, ME, NEAR)).toBe(true);
+    during.s.wars = [];
+    expect(endingWith(during.s, ME)).toEqual([{ kind: 'alliance', with: NEAR }]);
+    expect(allied(runTurn(game.w, during.s).state, ME, NEAR)).toBe(false);
+  });
+
   test('a siege fought together stops for the one who no longer has a war there', () => {
     const game = board({ wars: ['me-foe'], links: 'me-foe near-foe foe-far' });
     game.s.alliances = [{ sides: [ME, NEAR], until: 2, since: 1 }];
@@ -334,9 +347,9 @@ describe('dealing with vassals', () => {
     expect(offer(with_('near', { wars: ['me-far'] }), NEAR)).toBe('atWar');
   });
 
-  test('a country with two allies takes no third one', () => {
+  test('a country with as many allies as it may have takes no other one', () => {
     const more = { links: 'me-near me-foe foe-far far-last', factions: { me: 'me', near: 'near', foe: 'foe', far: 'far', last: 'last' } };
-    const busy = (alliances: string[]) => { const game = board({ ...more, alliances }); set(game, ME, NEAR, 90); return offer(game, NEAR); };
+    const busy = (alliances: string[]) => { const game = board({ ...more, alliances }); game.w.bundle.balance.maxAllies = 2; set(game, ME, NEAR, 90); return offer(game, NEAR); };
     expect([busy(['near-foe', 'far-near']), busy(['near-foe'])]).toEqual(['theyAreFull', null]);
   });
 });

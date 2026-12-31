@@ -1,9 +1,10 @@
 import { culturesOf } from './cultures.ts';
+import { alliesOf, friendly, headOf, truceBetween, warBetween } from './diplomacy.ts';
 import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
 import { placeAt } from './places.ts';
 import { pairKey, pairOf } from './relations.ts';
-import { menOf, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Effort, type Faction, type GameState, type History, type Order, type Pact, type PeaceOffer, type Pledge, type Refusal, type Stake, type Unit, type War, type Work } from './state.ts';
+import { menOf, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Demand, type Effort, type Faction, type GameState, type Helper, type History, type Order, type Pact, type Parley, type PeaceOffer, type Pledge, type Refusal, type Stake, type Terms, type Unit, type War, type Work } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
@@ -33,9 +34,11 @@ export function toSave(bundle: Bundle, s: GameState): string {
   const sides = (pair: [number, number]) => pair.map(faction);
   const byProvince = (prices: Record<number, number>) => Object.fromEntries(Object.entries(prices).map(([index, price]) => [province(Number(index)), price]));
   const pact = (one: Pact) => ({ sides: sides(one.sides), until: one.until });
-  const stake = (one: Stake) => ({ ...one, capital: province(one.capital), land: Object.fromEntries(Object.entries(one.land).map(([index, points]) => [province(Number(index)), points])) });
+  const stake = (one: Stake) => ({ ...one, capital: province(one.capital), land: Object.fromEntries(Object.entries(one.land).map(([index, points]) => [province(Number(index)), points])), killedBy: Object.fromEntries(Object.entries(one.killedBy).map(([index, men]) => [faction(Number(index)), men])) });
   const order = (one: Order | null) => (one && 'to' in one ? { ...one, to: place(one.to) } : one);
 
+  const termsOut = ({ take, give, money, helped }: Terms) => ({ take: take.map(province), give: give.map(province), money, ...(helped ? { helped: helped.map((one) => ({ ...one, faction: faction(one.faction) })) } : {}) });
+  const demandOut = (demand: Demand) => ({ ...demand, provinces: demand.provinces.map(province), ...(demand.shares ? { shares: demand.shares.map((one) => ({ ...one, faction: faction(one.faction), provinces: one.provinces.map(province) })) } : {}) });
   return JSON.stringify({
     format: FORMAT, campaign: bundle.manifest.id, packs: packsOf(bundle),
     turn: s.turn, random: s.random, difficulty: s.difficulty, player: faction(s.player), outcome: s.outcome,
@@ -50,14 +53,14 @@ export function toSave(bundle: Bundle, s: GameState): string {
       homes: Object.fromEntries(Object.entries(one.homes).map(([index, weight]) => [province(Number(index)), weight])),
     })),
     nextCorpsId: s.nextCorpsId,
-    wars: s.wars.map((war) => ({ sides: sides(war.sides), since: war.since, stakes: war.stakes.map(stake) })),
-    alliances: s.alliances.map((one) => ({ ...pact(one), since: one.since })), truces: s.truces.map(pact), refusals: s.refusals.map((one) => ({ ...pact(one), ...(one.isRenewal ? { isRenewal: true } : {}) })),
+    wars: s.wars.map((war) => ({ sides: sides(war.sides), since: war.since, stakes: war.stakes.map(stake), helpers: war.helpers.map((list) => list.map((one) => ({ ...one, faction: faction(one.faction) }))), quiet: war.quiet, ...(war.isUnjust ? { isUnjust: true } : {}) })),
+    alliances: s.alliances.map((one) => ({ ...pact(one), since: one.since })), truces: s.truces.map(pact), refusals: s.refusals.map((one) => ({ ...pact(one), ...(one.isRenewal ? { isRenewal: true } : {}), ...(one.isCall ? { isCall: true } : {}) })),
     opinions: Object.entries(s.opinions).map(([key, value]) => ({ sides: sides(pairOf(key)), value })),
     efforts: s.efforts.map((one) => ({ ...one, from: faction(one.from), to: faction(one.to) })),
     annexations: s.annexations.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of), prices: byProvince(one.prices) })),
     consents: s.consents.map(({ by, of, prices }) => ({ by: faction(by), of: faction(of), ...(prices ? { prices: byProvince(prices) } : {}) })),
     ballots: s.ballots.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of), open: one.open.map((vote) => ({ ...vote, province: province(vote.province) })) })),
-    peaceOffers: s.peaceOffers.map(({ from, terms }) => ({ from: faction(from), terms: terms && { take: terms.take.map(province), give: terms.give.map(province), money: terms.money } })), renewals: s.renewals.map((one) => ({ ...one, by: faction(one.by) })), boons: s.boons, story: s.story, autoRepair: s.autoRepair,
+    peaceOffers: s.peaceOffers.map(({ from, terms }) => ({ from: faction(from), terms: terms && termsOut(terms) })), calls: s.calls.map(({ from, on }) => ({ from: faction(from), on: faction(on) })), parleys: s.parleys.map((one) => ({ ...one, by: faction(one.by), on: faction(one.on), terms: one.terms && termsOut(one.terms), demand: one.demand && demandOut(one.demand) })), renewals: s.renewals.map((one) => ({ ...one, by: faction(one.by) })), boons: s.boons, story: s.story, autoRepair: s.autoRepair,
     history: {
       since: s.history.since, first: Object.fromEntries(s.history.first.map((owner, i) => [province(i), power(owner)])),
       changes: s.history.changes.map((one) => ({ ...one, province: province(one.province), owner: power(one.owner) })),
@@ -141,7 +144,8 @@ class Reader {
 
   private readonly refusal = (value: unknown, path: string): Refusal => {
     const pact = this.pact(value, path);
-    return this.check.record(value, path).isRenewal === true ? { ...pact, isRenewal: true } : pact;
+    const json = this.check.record(value, path);
+    return { ...pact, ...(json.isRenewal === true ? { isRenewal: true } : {}), ...(json.isCall === true ? { isCall: true } : {}) };
   };
 
   private readonly alliance = (value: unknown, path: string): Alliance => {
@@ -200,10 +204,37 @@ class Reader {
   private readonly peaceOffer = (value: unknown, path: string): PeaceOffer => {
     const json = this.check.record(value, path);
     const from = this.faction(json.from, `${path}.from`);
-    if (json.terms === null) return { from, terms: null };
-    const terms = this.check.record(json.terms, `${path}.terms`);
-    const land = (side: 'take' | 'give') => this.check.list(terms[side], `${path}.terms.${side}`, this.province);
-    return { from, terms: { take: land('take'), give: land('give'), money: this.check.integer(terms.money, `${path}.terms.money`, -WHOLE, WHOLE) } };
+    return { from, terms: json.terms === null ? null : this.terms(json.terms, `${path}.terms`) };
+  };
+
+  private terms(value: unknown, path: string): Terms {
+    const json = this.check.record(value, path);
+    const land = (side: 'take' | 'give') => this.check.list(json[side], `${path}.${side}`, this.province);
+    const helped = json.helped === undefined ? {} : { helped: this.check.list(json.helped, `${path}.helped`, (item, at) => {
+      const one = this.check.record(item, at);
+      return { faction: this.faction(one.faction, `${at}.faction`), money: this.count(one.money, `${at}.money`) };
+    }) };
+    return { take: land('take'), give: land('give'), money: this.check.integer(json.money, `${path}.money`, -WHOLE, WHOLE), ...helped };
+  }
+
+  private demand(value: unknown, path: string): Demand {
+    const json = this.check.record(value, path);
+    const goods = (one: Json, at: string) => ({ provinces: this.check.list(one.provinces, `${at}.provinces`, this.province), money: this.count(one.money, `${at}.money`) });
+    const shares = json.shares === undefined ? {} : { shares: this.check.list(json.shares, `${path}.shares`, (item, at) => {
+      const one = this.check.record(item, at);
+      return { faction: this.faction(one.faction, `${at}.faction`), ...goods(one, at), ...(one.men === undefined ? {} : { men: this.count(one.men, `${at}.men`) }) };
+    }) };
+    return { ...goods(json, path), men: this.count(json.men, `${path}.men`), ...(json.vassal === true ? { vassal: true } : {}), ...shares };
+  }
+
+  private readonly parley = (value: unknown, path: string): Parley => {
+    const json = this.check.record(value, path);
+    const kind = this.check.oneOf(json.kind, `${path}.kind`, ['white', 'terms', 'demand'] as const);
+    if ((kind === 'terms') !== (json.terms !== null) || (kind === 'demand') !== (json.demand !== null)) this.check.error(path, 'does not fit its kind');
+    return {
+      by: this.faction(json.by, `${path}.by`), on: this.faction(json.on, `${path}.on`), kind, isAnswer: this.flag(json.isAnswer, `${path}.isAnswer`),
+      terms: json.terms === null ? null : this.terms(json.terms, `${path}.terms`), demand: json.demand === null ? null : this.demand(json.demand, `${path}.demand`),
+    };
   };
 
   private readonly prices = (value: unknown, path: string): Record<number, number> =>
@@ -222,16 +253,48 @@ class Reader {
       land: Object.fromEntries(land.map(([id, points]) => [this.province(id, `${path}.land`), points])),
       capital: this.province(json.capital, `${path}.capital`), landPoints: this.amount(json.landPoints, `${path}.landPoints`),
       men: this.amount(json.men, `${path}.men`), killed: this.amount(json.killed, `${path}.killed`),
+      // In older games everything counted for the main country.
+      killedBy: json.killedBy === undefined ? {} : Object.fromEntries(Object.entries(this.check.dictionary(json.killedBy, `${path}.killedBy`, this.amount)).map(([id, men]) => [this.faction(id, `${path}.killedBy`), men])),
     };
   };
 
+  private readonly helper = (value: unknown, path: string): Helper => {
+    const json = this.check.record(value, path);
+    return { faction: this.faction(json.faction, `${path}.faction`), men: this.count(json.men, `${path}.men`), lost: this.count(json.lost, `${path}.lost`), against: this.count(json.against, `${path}.against`) };
+  };
+
+  /** The two entries of something every side of a war has. */
+  private both<T>(value: unknown, path: string, read: (value: unknown, path: string) => T, none: T): [T, T] {
+    const [first, second, ...rest] = this.check.list(value, path, read);
+    if (first === undefined || second === undefined || rest.length > 0) this.check.error(path, 'not one for each side');
+    return [first ?? none, second ?? none];
+  }
+
   private readonly war = (value: unknown, path: string): War => {
     const json = this.check.record(value, path);
-    const [first, second, ...rest] = this.check.list(json.stakes, `${path}.stakes`, this.stake);
-    if (!first || !second || rest.length > 0) this.check.error(`${path}.stakes`, 'not two stakes');
-    const none: Stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-    return { sides: this.pair(json.sides, `${path}.sides`), since: this.count(json.since, `${path}.since`), stakes: [first ?? none, second ?? none] };
+    const none: Stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+    return {
+      sides: this.pair(json.sides, `${path}.sides`), since: this.count(json.since, `${path}.since`), stakes: this.both(json.stakes, `${path}.stakes`, this.stake, none),
+      // Older games are read by oldHelpers(), when everything else is known.
+      helpers: json.helpers === undefined ? [[], []] : this.both<Helper[]>(json.helpers, `${path}.helpers`, (list, at) => this.check.list(list, at, this.helper), []),
+      quiet: json.quiet === undefined ? [0, 0] : this.both(json.quiet, `${path}.quiet`, this.count, 0),
+      ...(json.isUnjust === true ? { isUnjust: true } : {}),
+    };
   };
+
+  /** Once every ally of a country fought in its wars, so those who did when the game was saved go on with it, unless they have a war of their own with the same enemy. */
+  private oldHelpers(s: GameState, rows: unknown): void {
+    const list = Array.isArray(rows) ? (rows as (Json | null)[]) : [];
+    const menOfAll = (faction: number) => s.corps.reduce((sum, corps) => (corps.faction === faction ? sum + menOf(corps) : sum), 0);
+    s.wars.forEach((war, i) => {
+      if (list[i]?.helpers !== undefined) return;
+      war.helpers = ([0, 1] as const).map((side) => {
+        const enemy = war.sides[side === 0 ? 1 : 0];
+        const [ours, theirs] = [headOf(s, war.sides[side]), headOf(s, enemy)];
+        return alliesOf(s, ours).filter((ally) => !friendly(s, ally, theirs) && !truceBetween(s, ally, theirs) && !warBetween(s, ally, enemy) && !warBetween(s, ally, theirs)).map((ally): Helper => ({ faction: ally, men: menOfAll(ally), lost: 0, against: 0 }));
+      }) as War['helpers'];
+    });
+  }
 
   private order(value: unknown, path: string): Order | null {
     if (value === null) return null;
@@ -460,7 +523,7 @@ class Reader {
     const asked = Object.entries(check.dictionary(json.allianceAsked, 'allianceAsked', this.count));
     const [turn, land] = [check.integer(json.turn, 'turn', 1, WHOLE), this.land(json.provinces)];
     const annexations = json.annexations === undefined ? [] : check.list(json.annexations, 'annexations', (item, path) => this.annexation(item, path, land.owner));
-    return {
+    const state: GameState = {
       turn, random: this.count(json.random, 'random'),
       difficulty: check.oneOf(json.difficulty, 'difficulty', DIFFICULTIES), player,
       factions, ...land, corps, nextCorpsId: check.integer(json.nextCorpsId, 'nextCorpsId', highest + 1, WHOLE),
@@ -473,6 +536,11 @@ class Reader {
       consents: json.consents === undefined ? annexations.map(({ by, of }) => ({ by, of })) : check.list(json.consents, 'consents', this.consent),
       // Before there were terms, only a white peace could be offered.
       peaceOffers: json.peaceOffers === undefined ? check.list(json.ceasefireOffers, 'ceasefireOffers', this.faction).map((from) => ({ from, terms: null })) : check.list(json.peaceOffers, 'peaceOffers', this.peaceOffer),
+      calls: json.calls === undefined ? [] : check.list(json.calls, 'calls', (item, path) => {
+        const one = check.record(item, path);
+        return { from: this.faction(one.from, `${path}.from`), on: this.faction(one.on, `${path}.on`) };
+      }),
+      parleys: json.parleys === undefined ? [] : check.list(json.parleys, 'parleys', this.parley),
       renewals: json.renewals === undefined ? [] : check.list(json.renewals, 'renewals', (item, path) => {
         const one = check.record(item, path);
         return { by: this.faction(one.by, `${path}.by`), kind: check.oneOf(one.kind, `${path}.kind`, PACT_KINDS) };
@@ -489,6 +557,8 @@ class Reader {
         return { story: check.text(choice.story, `${path}.story`), option: check.text(choice.option, `${path}.option`) };
       }),
     };
+    this.oldHelpers(state, json.wars);
+    return state;
   }
 }
 

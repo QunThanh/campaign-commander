@@ -1,5 +1,7 @@
+import { openCalls } from '../core/calls.ts';
 import { applyCommand, isHeld, orderProblem, type Command } from '../core/commands.ts';
-import { renewalRefused } from '../core/diplomacy.ts';
+import { isOpen } from '../core/council.ts';
+import { allied, renewalRefused, truceBetween } from '../core/diplomacy.ts';
 import { planOf, voyageOf } from '../core/march.ts';
 import { TAX_LEVELS } from '../core/packs/types.ts';
 import { missingOf } from '../core/pledges.ts';
@@ -11,20 +13,21 @@ import { holderOf, menOf, type Corps, type GameState, type Order, type TurnEvent
 // What stops the time, sorted into pop-ups: what each one shows and what can be done about it at once. The words are in words.ts.
 
 /** In the order they are shown in. */
-export const SCENES = ['offer', 'vote', 'renew', 'surrender', 'lost', 'pledge', 'seceded', 'war', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce', 'sworn', 'allied'] as const;
+export const SCENES = ['offer', 'call', 'parley', 'vote', 'renew', 'surrender', 'lost', 'pledge', 'seceded', 'war', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce', 'sworn', 'allied', 'called'] as const;
 export type SceneId = (typeof SCENES)[number];
-/** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. */
-export interface Stop { scene: SceneId; other: number | null; events: readonly TurnEvent[] }
+/** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. `on`: the enemy in a war of `other` that the player is asked about. */
+export interface Stop { scene: SceneId; other: number | null; on?: number; events: readonly TurnEvent[] }
 
-/** Those the player may do without. An offer and a vote are not among them: silence counts as an answer. */
-export type OptionalScene = Exclude<SceneId, 'offer' | 'vote'>;
-const isOptional = (scene: SceneId): scene is OptionalScene => scene !== 'offer' && scene !== 'vote';
+/** Those that wait for a word of the player: silence counts as an answer, so nobody can do without them. */
+const ASKING = ['offer', 'call', 'parley', 'vote'] as const;
+export type OptionalScene = Exclude<SceneId, (typeof ASKING)[number]>;
+const isOptional = (scene: SceneId): scene is OptionalScene => !ASKING.some((one) => one === scene);
 export const OPTIONAL_SCENES: readonly OptionalScene[] = SCENES.filter(isOptional);
 export const wantedStops = (stops: readonly Stop[], skipped: readonly OptionalScene[]): Stop[] => stops.filter(({ scene }) => !isOptional(scene) || !skipped.includes(scene));
 
-export const needsAnswer = ({ scene }: Stop): boolean => scene === 'offer';
-/** Whether it is made anew from every state, not from an event: offers, what ends after this turn, and votes with provinces that can still be won over. */
-export const isFromState = ({ scene, events }: Stop): boolean => scene === 'offer' || scene === 'renew' || (scene === 'vote' && events.length === 0);
+export const needsAnswer = ({ scene }: Stop): boolean => scene === 'offer' || scene === 'call' || scene === 'parley';
+/** Whether it is made anew from every state, not from an event: offers, calls, parleys, what ends after this turn, and votes with provinces that can still be won over. */
+export const isFromState = ({ scene, events }: Stop): boolean => needsAnswer({ scene, other: null, events }) || scene === 'renew' || (scene === 'vote' && events.length === 0);
 
 /** Whoever has just beaten a corps: what becomes of the beaten follows their fight in the list, with nothing in between. */
 function victorOver(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): number | null {
@@ -37,6 +40,11 @@ function victorOver(s: GameState, event: TurnEvent, events: readonly TurnEvent[]
 }
 
 const otherOf = ([a, b]: readonly [number, number], me: number): number => (a === me ? b : a);
+/** Whom the player has peace with when two countries sign one: the other one, or the enemy of whoever it has helped. */
+function enemyIn(s: GameState, sides: readonly [number, number]): number {
+  if (sides.includes(s.player)) return otherOf(sides, s.player);
+  return sides.find((one) => truceBetween(s, s.player, one) && !allied(s, s.player, one)) ?? sides[1];
+}
 
 /** The pop-up an event belongs to, or null when it has none. */
 function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): [SceneId, number | null] | null {
@@ -51,9 +59,9 @@ function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): 
     case 'occupied': case 'captured': return ['lost', event.by];
     case 'destroyed': return ['gone', victorOver(s, event, events)];
     case 'orderCancelled': return s.corps.some(({ id }) => id === event.corps) ? ['back', victorOver(s, event, events)] : null;
-    case 'ceasefire': return ['truce', otherOf(event.sides, s.player)];
-    case 'settled': return ['truce', event.by === s.player ? event.with : event.by];
-    case 'peace': return ['surrender', event.winner];
+    case 'ceasefire': return ['truce', enemyIn(s, event.sides)];
+    case 'settled': return ['truce', enemyIn(s, [event.by, event.with])];
+    case 'peace': return event.loser === s.player ? ['surrender', event.winner] : ['truce', enemyIn(s, [event.winner, event.loser])];
     case 'allianceEnded': return ['apart', otherOf(event.sides, s.player)];
     case 'annexStopped': return ['apart', event.of];
     case 'unrest': case 'riot': return ['riot', null];
@@ -62,16 +70,20 @@ function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): 
     case 'voted': return ['vote', event.of];
     case 'allied': return ['allied', otherOf([event.by, event.with], s.player)];
     case 'sworn': return ['sworn', event.vassal];
+    case 'splitOff': return ['truce', event.on === s.player ? event.from : event.on];
+    case 'leftWar': return ['truce', event.on];
+    // Allies of the enemy are told together with the own ones.
+    case 'joinedWar': case 'callRefused': return ['called', event.on === s.player ? event.by : event.on];
     case 'pledgeDue': case 'pledgeBroken': return ['pledge', null];
     case 'indebted': return ['debt', null];
     case 'bankrupt': case 'deserted': return ['deserted', null];
-    // Offers are read from the state.
+    // Offers, calls and parleys are read from the state.
     default: return null;
   }
 }
 
 /**
- * The pop-ups for what stops the time. Offers, open votes and what ends after this turn come from the state and not from the events, so that they are asked again after loading.
+ * The pop-ups for what stops the time. Offers, calls, parleys, open votes and what ends after this turn come from the state and not from the events, so that they are asked again after loading.
  * `events`: everything that happened in the turn, in its order.
  */
 export function gatherStops(s: GameState, reasons: readonly TurnEvent[], events: readonly TurnEvent[] = reasons): Stop[] {
@@ -86,16 +98,25 @@ export function gatherStops(s: GameState, reasons: readonly TurnEvent[], events:
     stops.set(found.join(), stop);
   }
   const offers = s.peaceOffers.map(({ from: other }): Stop => ({ scene: 'offer', other, events: [] }));
+  const calls = openCalls(s).map(({ from: other, on }): Stop => ({ scene: 'call', other, on, events: [] }));
+  const parleys = s.parleys.filter((parley) => isOpen(s, parley)).map(({ by: other, on }): Stop => ({ scene: 'parley', other, on, events: [] }));
   const votes = s.ballots.flatMap(({ by, of }): Stop[] => (by === s.player ? [{ scene: 'vote', other: of, events: [] }] : []));
   // Whoever has just said no is not asked again.
   const endings = endingWith(s, s.player).flatMap(({ kind, with: other }): Stop[] => (renewalRefused(s, s.player, other) && !hasOffered(s, other, kind) ? [] : [{ scene: 'renew', other, events: [] }]));
-  return [...offers, ...votes, ...endings, ...stops.values()].sort((a, b) => SCENES.indexOf(a.scene) - SCENES.indexOf(b.scene));
+  return [...offers, ...calls, ...parleys, ...votes, ...endings, ...stops.values()].sort((a, b) => SCENES.indexOf(a.scene) - SCENES.indexOf(b.scene));
 }
 
-/** What others say to commands of the player and what has a pop-up: a peace that was asked for, a new ally, a new vassal. A peace they offered is no news to whoever accepts it. */
+/** What others say to commands of the player and what has a pop-up: a peace that was asked for, a new ally, a new vassal, allies called to a war, those of the enemy that come at once, who goes on fighting or helps no more after a peace, and the end of a war the player has helped in. A peace they offered is no news to whoever accepts it. */
 export function answersTo(me: number, commands: readonly Command[], news: readonly TurnEvent[]): TurnEvent[] {
   const hasAsked = commands.some(({ type }) => type === 'proposeCeasefire' || type === 'negotiate');
+  const hasCalled = commands.some(({ type }) => type === 'declareWar' || type === 'callAllies');
+  const hasVoted = commands.some(({ type }) => type === 'answerParley');
   return news.filter((event) => {
+    if (hasVoted && (event.type === 'ceasefire' || event.type === 'settled' || event.type === 'peace')) return event.resting?.includes(me) ?? false;
+    if (event.type === 'splitOff') return event.from === me || event.on === me;
+    if (event.type === 'leftWar') return event.faction === me || event.by === me;
+    if (event.type === 'joinedWar' && event.on === me) return true;
+    if (event.type === 'joinedWar' || event.type === 'callRefused') return hasCalled && event.by === me;
     if (event.type === 'ceasefire' || event.type === 'settled') return hasAsked;
     if (event.type === 'allied') return event.accepted && event.by === me;
     return event.type === 'sworn' && event.lord === me;
@@ -109,8 +130,9 @@ export type Deed =
   | { type: 'command'; commands: readonly Command[] }
   /** These lead away from the pop-up. */
   | { type: 'centre'; province: number } | { type: 'corps'; corps: number } | { type: 'raise'; province: number }
+  | { type: 'parley'; by: number; on: number }
   | { type: 'country'; faction: number } | { type: 'tax' } | { type: 'army' };
-export type ActId = 'accept' | 'buildPledge' | 'refuse' | 'goTo' | 'goToBorder' | 'guardBorder' | 'repair' | 'retake' | 'propose' | 'renew' | 'raise' | 'army' | 'reorder' | 'improve' | 'seeCountry' | 'seeOwn' | 'lowerTax' | 'tax';
+export type ActId = 'accept' | 'join' | 'decline' | 'agree' | 'fightOn' | 'divide' | 'buildPledge' | 'refuse' | 'goTo' | 'goToBorder' | 'guardBorder' | 'repair' | 'retake' | 'propose' | 'renew' | 'raise' | 'army' | 'reorder' | 'improve' | 'seeCountry' | 'seeOwn' | 'lowerTax' | 'tax';
 export interface StopAct { id: ActId; kind?: 'main' | 'danger'; deed: Deed }
 
 /** The provinces a pop-up is about, each once. */
@@ -164,7 +186,7 @@ export function retakerOf(w: World, s: GameState, stop: Stop): { corps: Corps; p
 /** Of several provinces the one whose people are least content. */
 const worstOf = (s: GameState, provinces: readonly number[]): number | undefined => [...provinces].sort((a, b) => (s.stability[a] ?? 0) - (s.stability[b] ?? 0))[0];
 
-/** At most two, the first is the main one. What cannot be done now is left out. */
+/** At most three, the first is the main one. What cannot be done now is left out. */
 export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
   const { scene, other } = stop;
   // Only whether it is refused may be looked at: the rest would tell how the computer is going to answer.
@@ -184,6 +206,22 @@ export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
 
   const actsOf: Record<SceneId, () => StopAct[]> = {
     offer: () => (other === null ? [] : [...order('accept', [{ type: 'answerCeasefire', from: other, accept: true }]), ...order('refuse', [{ type: 'answerCeasefire', from: other, accept: false }])]),
+    call: () => {
+      const { on } = stop;
+      if (other === null || on === undefined) return [];
+      return [...order('join', [{ type: 'answerCall', from: other, on, accept: true }]), ...order('decline', [{ type: 'answerCall', from: other, on, accept: false }])];
+    },
+    parley: () => {
+      const { on } = stop;
+      const parley = s.parleys.find((one) => one.by === other && one.on === on);
+      if (other === null || on === undefined || !parley) return [];
+      const answer = (accept: boolean): Command => ({ type: 'answerParley', by: other, on, accept });
+      const divide = lead('divide', { type: 'parley', by: other, on });
+      // Whoever has won does not ask for a vote.
+      if (parley.kind === 'demand') return [...divide, ...order('agree', [answer(true)])];
+      return [...order('agree', [answer(true)]), ...order('fightOn', [answer(false)]), ...(parley.kind === 'terms' && !parley.isAnswer ? divide : [])];
+    },
+    called: seeCountry,
     war: () => {
       const border = borderWith(w, s, other);
       if (border.length === 0) return seeCountry();
@@ -223,7 +261,7 @@ export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
     deserted: () => [...lead('tax', { type: 'tax' }), ...lead('army', { type: 'army' })],
   };
   return actsOf[scene]().map((act, i) => {
-    if (act.id === 'refuse') return { ...act, kind: 'danger' };
+    if (act.id === 'refuse' || act.id === 'decline' || act.id === 'fightOn') return { ...act, kind: 'danger' };
     return i === 0 ? { ...act, kind: 'main' } : act;
   });
 }

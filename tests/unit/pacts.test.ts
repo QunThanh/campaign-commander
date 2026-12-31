@@ -11,8 +11,8 @@ const board = (more: Partial<GameState> = {}) => {
   const of = (faction: number): Partial<Record<SectionId, Sign[]>> => Object.fromEntries(sectionsOf(w, s, faction).map(({ id, signs }) => [id, signs]));
   return { w, s, of };
 };
-const stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-const war = (a: number, b: number, since: number): GameState['wars'][number] => ({ sides: [a, b], since, stakes: [stake, stake] });
+const stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+const war = (a: number, b: number, since: number): GameState['wars'][number] => ({ sides: [a, b], since, stakes: [stake, stake], helpers: [[], []], quiet: [0, 0] });
 
 describe('each kind of sign, seen from both sides', () => {
   test('nothing to do with anybody', () => {

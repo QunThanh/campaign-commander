@@ -91,7 +91,7 @@ export function startGame(world: World, options: StartOptions): GameState {
     turn: 1, random: options.seed >>> 0, difficulty: options.difficulty, player: playerIndex(world, factions, options.player), factions,
     owner, occupier: each(0), buildings: map.provinces.map((province) => [...(campaign.buildings[province.id] ?? [])]),
     wall: each(0), repairing: each(false), autoRepair: false, militiaLost: each(0), works: each(null), stability: each(100), assimilation: each(null), garrison: each(0), people, peak: [...people], cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], consents: [], ballots: [], pledges: each(null), truces: [], refusals: [],
-    peaceOffers: [], renewals: [], allianceAsked: {}, outcome: null, boons: (options.boons ?? []).filter((id) => Object.hasOwn(balance.boons, id)), story: [...(options.story ?? [])], history: { since: 1, first: [], changes: [] },
+    peaceOffers: [], calls: [], parleys: [], renewals: [], allianceAsked: {}, outcome: null, boons: (options.boons ?? []).filter((id) => Object.hasOwn(balance.boons, id)), story: [...(options.story ?? [])], history: { since: 1, first: [], changes: [] },
   };
   placeChieftains(world, s);
   s.history.first = [...s.owner];

@@ -5,7 +5,8 @@ import { isHome } from '../core/recruit.ts';
 import { holderOf, type GameState } from '../core/state.ts';
 import type { World } from '../core/rules.ts';
 import type { SendAction } from '../core/targets.ts';
-import type { Draft, TermsDraft } from './demand.ts';
+import { isOnTable, type Draft, type TermsDraft } from './demand.ts';
+import { frontId, ownWars } from './fronts.ts';
 
 /** Provinces of a country the player is about to ask for. */
 export interface AnnexDraft { of: number; provinces: readonly number[] }
@@ -22,8 +23,8 @@ export interface Selection {
   faction: number | null;
   /** Stays open behind the panel of a country, which goes back to it. */
   list: ListName | null;
-  /** The enemy whose war is open in the small panel beside the small map. */
-  front: number | null;
+  /** The war that is open in the small panel beside the small map (`frontId`). */
+  front: string | null;
   /** A page of the panel of a province, or of the selected corps. */
   page: 'raise' | 'build' | 'reinforce' | null;
   /** A page of the panel of the player's own country. */
@@ -70,7 +71,7 @@ export type SelectionEvent =
   | { type: 'closeFaction' }
   | { type: 'list'; list: ListName }
   /** The war that is open already closes. */
-  | { type: 'front'; on: number | null }
+  | { type: 'front'; id: string | null }
   | { type: 'page'; page: Selection['page'] }
   | { type: 'country'; page: Selection['country'] }
   | { type: 'building'; building: string | null }
@@ -135,7 +136,7 @@ function keepValid(selection: Selection, world: World, state: GameState): Select
     corps: isUnchanged ? selection.corps : corps.map(({ id }) => id),
     faction: isOpen ? faction : null,
     list,
-    front: front !== null && warBetween(state, state.player, front) ? front : null,
+    front: front !== null && ownWars(state).some((war) => frontId(war) === front) ? front : null,
     page: canStay ? page : null,
     country: isOpen ? selection.country : null,
     building: isOpen ? selection.building : null,
@@ -147,8 +148,8 @@ function keepValid(selection: Selection, world: World, state: GameState): Select
     leaving: leaving !== null && allied(state, state.player, leaving) ? leaving : null,
     annex: annex && annexProblem(world, state, state.player, annex.of) === null && annex.provinces.every((province) => state.owner[province] === annex.of + 1) ? annex : null,
     realm: realm && realmProblem(world, state, realm.act, realm.on) === null ? realm : null,
-    draft: draft && warBetween(state, state.player, draft.from) ? draft : null,
-    terms: terms && warBetween(state, state.player, terms.to) ? terms : null,
+    draft: draft && isOnTable(state, draft.from, draft.parley) ? draft : null,
+    terms: terms && isOnTable(state, terms.to, terms.parley) ? terms : null,
   };
   const isSame = next.province === selection.province && next.corps === selection.corps && next.faction === faction && next.front === front && next.page === page && next.action === action && next.confirmWar === confirmWar && next.confirmSail === confirmSail
     && next.country === selection.country && next.building === selection.building && next.isDisbanding === isDisbanding && next.cancelling === cancelling && next.leaving === leaving && next.annex === annex && next.realm === realm && next.draft === draft && next.terms === terms;
@@ -173,7 +174,7 @@ export function select(selection: Selection, event: SelectionEvent): Selection {
     case 'country': return { ...selection, country: event.page, building: null, cancelling: null };
     case 'building': return { ...selection, building: event.building, cancelling: null };
     case 'list': return shownList(selection) === event.list ? NOTHING_SELECTED : { ...NOTHING_SELECTED, list: event.list };
-    case 'front': return { ...selection, front: event.on === selection.front ? null : event.on };
+    case 'front': return { ...selection, front: event.id === selection.front ? null : event.id };
     case 'page': return { ...selection, page: event.page, cancelling: null };
     case 'draft': return { ...selection, draft: event.draft, front: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, leaving: null, realm: null };
     case 'terms': return { ...selection, terms: event.terms, front: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, leaving: null, realm: null };

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RealmAct } from '../../src/core/commands.ts';
 import { changeOpinion } from '../../src/core/relations.ts';
+import { newDraft, newTerms } from '../../src/ui/demand.ts';
 import { NOTHING_SELECTED, select, shownList, type Selection, type SelectionEvent } from '../../src/ui/selection.ts';
 import { testGame } from '../helpers/world.ts';
 
@@ -146,7 +147,7 @@ test('the question about a war is over once there is one', () => {
 
 test('demands for peace are dropped before anything else, and with the war itself', () => {
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, wars: ['me-other'] });
-  const draft = { from: 1, provinces: [1], men: 0, money: 0, vassal: false };
+  const draft = { ...newDraft(0, 1), provinces: [1] };
   const drafting = select(some({ faction: 1 }), { type: 'draft', draft });
   expect(drafting).toEqual(some({ faction: 1, draft }));
   expect(select(drafting, { type: 'escape' })).toEqual(some({ faction: 1 }));
@@ -156,9 +157,18 @@ test('demands for peace are dropped before anything else, and with the war itsel
   expect(select(drafting, { type: 'stateChanged', world, state: g.s })).toEqual(some({ faction: 1 }));
 });
 
+test('a table in the war of an ally goes with its question', () => {
+  const g = testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b', pal: 'c' }, alliances: ['me-pal'], wars: ['pal-other'], helpers: ['pal-other:me'] });
+  g.s.parleys = [{ by: 2, on: 1, kind: 'demand', terms: null, demand: null, isAnswer: false }];
+  const tables = [some({ draft: newDraft(0, 1, 2) }), some({ terms: { ...newTerms(1), parley: 2 } })];
+  for (const open of tables) expect(select(open, { type: 'stateChanged', world, state: g.s })).toBe(open);
+  g.s.parleys = [];
+  for (const open of tables) expect(select(open, { type: 'stateChanged', world, state: g.s })).toEqual(some({}));
+});
+
 test('terms of a peace are dropped like demands, and hide the list', () => {
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, wars: ['me-other'] });
-  const terms = { to: 1, take: [], give: [], asked: 0, offered: 0 };
+  const terms = newTerms(1);
   const talking = select(some({ faction: 1, list: 'log' }), { type: 'terms', terms });
   expect(talking).toEqual(some({ faction: 1, list: 'log', terms }));
   expect(shownList({ ...talking, faction: null })).toBeNull();
@@ -346,17 +356,17 @@ describe('the small panel of a war', () => {
 
   test('opens beside whatever is there, closes with the same button and changes to another war', () => {
     const before = some({ province: 0, corps: [1], list: 'army', action: 'attack' });
-    const open = select(before, { type: 'front', on: 1 });
-    expect(open).toEqual({ ...before, front: 1 });
-    expect(select(open, { type: 'front', on: 1 })).toEqual(before);
-    expect(select(open, { type: 'front', on: 2 })).toEqual({ ...before, front: 2 });
-    expect(select(open, { type: 'front', on: null })).toEqual(before);
+    const open = select(before, { type: 'front', id: '0-1' });
+    expect(open).toEqual({ ...before, front: '0-1' });
+    expect(select(open, { type: 'front', id: '0-1' })).toEqual(before);
+    expect(select(open, { type: 'front', id: '2-0' })).toEqual({ ...before, front: '2-0' });
+    expect(select(open, { type: 'front', id: null })).toEqual(before);
   });
 
   test('makes room for a table, a country, a list and whatever is picked', () => {
-    const open = some({ province: 0, front: 1 });
+    const open = some({ province: 0, front: '0-1' });
     const closing: SelectionEvent[] = [
-      { type: 'draft', draft: { from: 1, provinces: [], men: 0, money: 0, vassal: false } }, { type: 'terms', terms: { to: 1, take: [], give: [], asked: 0, offered: 0 } },
+      { type: 'draft', draft: newDraft(0, 1) }, { type: 'terms', terms: newTerms(1) },
       { type: 'openFaction', faction: 1 }, { type: 'list', list: 'log' }, { type: 'picked', province: 1, corps: null },
     ];
     expect(closing.map((event) => select(open, event).front)).toEqual(closing.map(() => null));
@@ -365,22 +375,30 @@ describe('the small panel of a war', () => {
   });
 
   test('Escape closes questions and tables first, then this, then the rest', () => {
-    const steps = [select(select(some({ faction: 1, corps: [1], action: 'attack' }), { type: 'front', on: 1 }), { type: 'askWar', on: 2, attack: null })];
+    const steps = [select(select(some({ faction: 1, corps: [1], action: 'attack' }), { type: 'front', id: '0-1' }), { type: 'askWar', on: 2, attack: null })];
     for (let i = 0; i < 4; i++) steps.push(select(steps.at(-1)!, { type: 'escape' }));
     expect(steps.map(({ confirmWar, front, action, faction }) => [confirmWar !== null, front, action, faction])).toEqual([
-      [true, 1, 'attack', 1], [false, 1, 'attack', 1], [false, null, 'attack', 1], [false, null, null, 1], [false, null, null, null],
+      [true, '0-1', 'attack', 1], [false, '0-1', 'attack', 1], [false, null, 'attack', 1], [false, null, null, 1], [false, null, null, null],
     ]);
-    const drafting = some({ front: 1, draft: { from: 1, provinces: [], men: 0, money: 0, vassal: false } });
-    expect(select(drafting, { type: 'escape' })).toEqual(some({ front: 1 }));
-    expect(select(some({ front: 1, terms: { to: 1, take: [], give: [], asked: 0, offered: 0 } }), { type: 'escape' })).toEqual(some({ front: 1 }));
+    const drafting = some({ front: '0-1', draft: newDraft(0, 1) });
+    expect(select(drafting, { type: 'escape' })).toEqual(some({ front: '0-1' }));
+    expect(select(some({ front: '0-1', terms: newTerms(1) }), { type: 'escape' })).toEqual(some({ front: '0-1' }));
   });
 
   test('is gone with the war', () => {
     const { s } = atWar();
-    const open = some({ front: 1 });
+    const open = some({ front: '0-1' });
     expect(select(open, { type: 'stateChanged', world, state: s })).toBe(open);
-    expect(select(some({ front: 2 }), { type: 'stateChanged', world, state: s }).front).toBe(2);
+    expect(select(some({ front: '2-0' }), { type: 'stateChanged', world, state: s }).front).toBe('2-0');
     s.wars = s.wars.slice(1);
+    expect(select(open, { type: 'stateChanged', world, state: s })).toEqual(NOTHING_SELECTED);
+  });
+
+  test('is also there for a war the player only helps in, as long as it helps', () => {
+    const { s } = testGame({ links: 'a-b b-c', factions: { me: 'a', pal: 'b', foe: 'c' }, wars: ['pal-foe'], alliances: ['me-pal'], helpers: ['pal-foe:me'] });
+    const open = some({ front: '1-2' });
+    expect(select(open, { type: 'stateChanged', world, state: s })).toBe(open);
+    s.wars[0]!.helpers = [[], []];
     expect(select(open, { type: 'stateChanged', world, state: s })).toEqual(NOTHING_SELECTED);
   });
 });

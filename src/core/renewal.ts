@@ -1,4 +1,4 @@
-import { allied, friendly, groupsAtWar, lordOf, renewalRefused } from './diplomacy.ts';
+import { allied, fightTogether, friendly, groupsAtWar, lordOf, renewalRefused } from './diplomacy.ts';
 import { random } from './random.ts';
 import { changeOpinion, opinionOf, pairKey } from './relations.ts';
 import type { World } from './rules.ts';
@@ -19,7 +19,8 @@ const lastTruce = (s: GameState, a: number, b: number): Pact | undefined =>
 /** What ends for a country in that many turns, and with whom. In the last turn it is still in force. */
 export function endingWith(s: GameState, faction: number, inTurns = 1): { kind: PactKind; with: number }[] {
   const isOver = ({ sides, until }: Pact) => until === s.turn + inTurns && sides.includes(faction);
-  const alliances = s.alliances.filter(isOver).map((pact) => ({ kind: 'alliance' as const, with: otherOf(pact, faction) }));
+  // Nobody has to be asked while they fight together.
+  const alliances = s.alliances.filter((pact) => isOver(pact) && !fightTogether(s, ...pact.sides)).map((pact) => ({ kind: 'alliance' as const, with: otherOf(pact, faction) }));
   const others = [...new Set(s.truces.filter(isOver).map((pact) => otherOf(pact, faction)))]
     // Friends need no peace, and a war has ended it already.
     .filter((other) => lastTruce(s, faction, other)?.until === s.turn + inTurns && !friendly(s, faction, other) && !groupsAtWar(s, faction, other));

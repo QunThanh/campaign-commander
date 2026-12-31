@@ -44,7 +44,7 @@ describe('what is about to end', () => {
     const ending = (change: (s: GameState) => void) => { const { s: other } = board('truce'); change(other); return endingWith(other, ME); };
     expect(ending((now) => { now.alliances = [{ sides: [ME, NEAR], until: 60, since: 30 }]; })).toEqual([]);
     expect(ending((now) => { now.factions[NEAR]!.lord = ME; })).toEqual([]);
-    expect(ending((now) => { now.wars = [{ sides: [ME, NEAR], since: 30, stakes: [] as never }]; })).toEqual([]);
+    expect(ending((now) => { now.wars = [{ sides: [ME, NEAR], since: 30, stakes: [] as never, helpers: [[], []], quiet: [0, 0] }]; })).toEqual([]);
   });
 });
 

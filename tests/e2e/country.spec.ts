@@ -279,9 +279,9 @@ const entangled = async (page: Page) => {
   await changeState(page, (s) => {
     const me = s.player;
     const [one, two, three, four, five, six, seven] = s.factions.flatMap((faction, i) => (i !== me && faction.kind === 'major' ? [i] : [])) as [number, number, number, number, number, number, number];
-    const stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
+    const stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
     s.turn = 10;
-    s.wars = [{ sides: [one, two], since: 4, stakes: [stake, stake] }];
+    s.wars = [{ sides: [one, two], since: 4, stakes: [stake, stake], helpers: [[], []], quiet: [0, 0] }];
     s.alliances = [{ sides: [one, three], until: 23, since: 1 }];
     s.truces = [{ sides: [me, one], until: 17 }];
     s.efforts = [{ from: one, to: me, kind: 'improve', until: 18 }, { from: one, to: four, kind: 'provoke', until: 20 }];

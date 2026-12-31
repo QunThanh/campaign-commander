@@ -31,8 +31,8 @@ const attacked = (page: Page) => changeState(page, (s) => {
   s.truces = [];
   s.refusals = [];
   s.wall = s.wall.map(() => 0);
-  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
-  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }] }];
+  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0, killedBy: {} };
+  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }], helpers: [[], []], quiet: [0, 0] }];
   const corps = (id: number, faction: number, at: number, men: number) => ({ ...s.corps[0]!, id, number: id, faction, at, order: null, engaged: false, resting: false, raised: men, full: men, lost: 0, units: [{ ...s.corps[0]!.units[0]!, men }] });
   s.corps = [corps(1, 0, 0, 3000), { ...corps(2, 1, 3, 15_000), order: { type: 'attack', to: 2 } }];
   s.nextCorpsId = 3;
@@ -412,5 +412,54 @@ test('whoever does not want an alliance says so at once, and when to ask again',
   await expect(page.getByRole('alert')).toHaveText('Phe Xanh từ chối liên minh với bạn. 5 lượt nữa mới hỏi lại được.');
   await expect(popup(page)).toHaveCount(0);
   await expect(button(page, /^Liên minh/).first()).toBeDisabled();
+  await close();
+});
+
+/** The other one is my ally, at war with my neighbour, and calls me. */
+const calledUpon = (page: Page) => changeState(page, (s) => {
+  const [me, pal] = [s.player, s.factions.findIndex((_, i) => i !== s.player)] as [number, number];
+  s.factions = [...s.factions, { ...structuredClone(s.factions[pal]!), id: 'third', name: 'Phe Vàng', capital: 2 }];
+  const foe = s.factions.length - 1;
+  s.owner = [me + 1, me + 1, foe + 1, pal + 1];
+  s.occupier = [0, 0, 0, 0];
+  s.truces = [];
+  s.refusals = [];
+  s.alliances = [{ sides: [me, pal], until: s.turn + 30, since: 1 }];
+  const stake = { land: { 2: 10 }, capital: 2, landPoints: 10, men: 1000, killed: 0, killedBy: {} };
+  s.wars = [{ sides: [pal, foe], since: s.turn, stakes: [stake, stake], helpers: [[], []], quiet: [0, 0] }];
+  s.opinions = { [`${Math.min(me, pal)}-${Math.max(me, pal)}`]: 50 };
+  s.calls = [{ from: pal, on: foe }];
+});
+/** The change of friendliness is kept for each pair of countries that differs from the start. */
+const friendliness = async (page: Page) => (await stateOf(page)).opinions['0-1'];
+
+test('called by an ally: no costs friendliness, and the war stays somebody else\'s', async () => {
+  const { page, close } = await open();
+  await calledUpon(page);
+  const dialog = page.getByRole('alertdialog', { name: 'Phe Xanh gọi bạn cùng đánh Phe Vàng', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('img', { name: /^Sức hai phe: Phe Xanh \d+, Phe Vàng \d+$/ })).toBeVisible();
+  await stopReady(page);
+  // It can wait, but it does not go away.
+  await page.keyboard.press('Escape');
+  await expect(waiting(page)).toContainText('Chưa trả lời. Hết lượt này là từ chối');
+  await waiting(page).click();
+  await stopReady(page);
+  await dialog.getByRole('button', { name: /^Từ chối\s*−15 thân thiện với Phe Xanh$/ }).click();
+  await expect(popup(page)).toHaveCount(0);
+  expect(await friendliness(page)).toBe(35);
+  expect((await stateOf(page)).wars[0]!.helpers).toEqual([[], []]);
+  await close();
+});
+
+test('called by an ally: yes brings the player into the war at once', async () => {
+  const { page, close } = await open();
+  await calledUpon(page);
+  await stopReady(page);
+  await button(page, /^Tham chiến/).click();
+  await expect(popup(page)).toHaveCount(0);
+  const { wars, player } = await stateOf(page);
+  expect(wars[0]!.helpers[0].map(({ faction }) => faction)).toEqual([player]);
+  await expect(page.getByRole('region', { name: 'Chiến tranh của bạn', exact: true })).toContainText('0%');
   await close();
 });

@@ -1,9 +1,8 @@
 import { boonOf } from '../../../src/core/boons.ts';
-import { friendly } from '../../../src/core/diplomacy.ts';
 import { experienceOf } from '../../../src/core/experience.ts';
-import { routeOf } from '../../../src/core/march.ts';
+import { guardsOf, routeOf } from '../../../src/core/march.ts';
 import type { Rules, World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, menOf, type Corps, type GameState, type Unit } from '../../../src/core/state.ts';
+import { holderOf, menOf, type Corps, type GameState, type Unit } from '../../../src/core/state.ts';
 
 // Shares of men, all from the mockup's resolve() and clash().
 const WINNER_LOSES = 0.35;
@@ -56,9 +55,8 @@ const combat: Rules['combat'] = {
   attackPower: (w, s, attackers, province) =>
     attackers.reduce((sum, corps) => sum + corpsAttack(w, s, corps, province), 0) * (1 + combat.jointBonus(w, s, attackers, province)),
 
-  defencePower(w, s, province) {
-    const holder = holderOf(s, province);
-    const guards = holder > 0 ? corpsAt(s, province).filter((corps) => friendly(s, corps.faction, holder - 1)) : [];
+  defencePower(w, s, province, against) {
+    const guards = guardsOf(s, province, against);
     return (militia(w, s, province) * (1 - (s.militiaLost[province] ?? 0)) + combat.fieldPower(w, s, guards)) * combat.fortification(w, s, province);
   },
 

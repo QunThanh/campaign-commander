@@ -415,8 +415,10 @@ describe('a turn', () => {
     expect(safe()[0]).toBe(3600);
     s.owner[p('a2')] = 2;
     expect(safe().slice(0, 2)).toEqual([3000, 5400]);
-    // Whoever is an ally of one side is in it as well.
+    // An ally of one side is in it only when it helps.
     s.alliances = [{ sides: [0, 1], until: 99, since: 1 }];
+    expect(safe()[0]).toBe(3000);
+    s.wars[0]!.helpers[0].push({ faction: 0, men: 0, lost: 0, against: 0 });
     expect(safe()[0]).toBe(4500);
   });
 

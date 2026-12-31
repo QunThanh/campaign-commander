@@ -333,7 +333,7 @@ describe('what goes wrong', () => {
   test('a war of its own makes it wait', () => {
     const game = board();
     const s = started(game);
-    const war = { sides: [X, VASSAL] as [number, number], since: 10, stakes: testGame({ links: 'q', factions: { q: 'q', r: '' }, wars: ['q-r'] }).s.wars[0]!.stakes };
+    const war = { sides: [X, VASSAL] as [number, number], since: 10, stakes: testGame({ links: 'q', factions: { q: 'q', r: '' }, wars: ['q-r'] }).s.wars[0]!.stakes, helpers: [[], []], quiet: [0, 0] } as GameState['wars'][number];
     s.wars = [war];
     expect(booksOf(game.w, s, ME)).toMatchObject({ annexation: 0, stopsAnnexing: false });
     const { s: waiting } = play(game, s, 3);

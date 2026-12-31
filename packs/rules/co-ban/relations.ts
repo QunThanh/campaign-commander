@@ -1,10 +1,11 @@
 import { boonOf, cutOf } from '../../../src/core/boons.ts';
-import { alliesOf, enemiesOf } from '../../../src/core/diplomacy.ts';
-import { isFriend, isHated, opinionOf } from '../../../src/core/relations.ts';
+import { alliesOf, enemiesOf, headOf, isFighting, otherOf, vassalsOf, warsOf } from '../../../src/core/diplomacy.ts';
+import { isFriend, isHated, isJustWar, opinionOf } from '../../../src/core/relations.ts';
 import { atTaxLevel } from '../../../src/core/economy.ts';
 import { culturesOf, mainCulture } from '../../../src/core/cultures.ts';
 import { totalOf, type Rules, type World } from '../../../src/core/rules.ts';
 import type { GameState } from '../../../src/core/state.ts';
+import { leadOf } from '../../../src/core/settlement.ts';
 import { strengthOf } from './peace.ts';
 
 /** Rounding errors must not make anything dearer. */
@@ -36,6 +37,45 @@ const relations: Rules['relations'] = {
       { reason: 'boon' as const, value: boonOf(w, s, asker, 'pact'), applies: boonOf(w, s, asker, 'pact') > 0 },
     ].filter(({ applies }) => applies).map(({ reason, value }) => ({ reason, value }));
     const chance = reasons.reduce((sum, { value }) => sum + value, 0);
+    return { chance: Math.min(numbers.max, Math.max(numbers.min, chance)), reasons };
+  },
+
+  joinChance(w, s, by, to, on, isAttacked) {
+    const { calls: numbers, relations: levels } = w.bundle.balance;
+    const [found] = warsOf(s, by, on);
+    const isUnjust = found ? found.war.isUnjust === true : !isJustWar(w, s, by, on);
+    const strengths = w.rules.peace.strengths(w, s);
+    const [ours, theirs] = [found?.war.helpers[found.side] ?? [], found?.war.helpers[otherOf(found.side)] ?? []];
+    const sum = (heads: number[]) => [...new Set(heads.flatMap((head) => [head, ...vassalsOf(s, head)]))].reduce((all, one) => all + (strengths[one] ?? 0), 0);
+    const [mine, foes] = [sum([by, to, ...ours.map(({ faction }) => faction)]), sum([headOf(s, on), ...theirs.map(({ faction }) => faction)])];
+    const reasons = [
+      { reason: 'ally' as const, value: numbers.base + numbers.perPoint * Math.max(0, opinionOf(w, s, by, to) - levels.ally), applies: true },
+      { reason: 'attacked' as const, value: numbers.attacked, applies: isAttacked },
+      { reason: 'hatesThem' as const, value: numbers.hatesThem, applies: isHated(w, s, to, on) },
+      { reason: 'friendOfThem' as const, value: numbers.friendOfThem, applies: isFriend(w, s, to, on) },
+      { reason: 'unjust' as const, value: numbers.unjust, applies: !isAttacked && isUnjust },
+      { reason: 'busy' as const, value: numbers.busy, applies: isFighting(s, to) },
+      { reason: 'outmatched' as const, value: numbers.outmatched, applies: foes > mine },
+    ].filter(({ applies }) => applies).map(({ reason, value }) => ({ reason, value }));
+    const chance = reasons.reduce((all, { value }) => all + value, 0);
+    return { chance: Math.min(numbers.max, Math.max(numbers.min, chance)), reasons };
+  },
+
+  peaceVote(w, s, war, helper, gets, points) {
+    const { council: numbers, calls, relations: levels } = w.bundle.balance;
+    const side = war.helpers[1].some(({ faction }) => faction === helper) ? 1 : 0;
+    const seat = war.helpers[side].find(({ faction }) => faction === helper);
+    // To join the war has cost some friendliness, which is no hatred of old.
+    const before = opinionOf(w, s, helper, war.sides[otherOf(side)]) - calls.joined;
+    const reasons = [
+      { reason: 'base' as const, value: numbers.base, applies: true },
+      { reason: 'goodShare' as const, value: numbers.goodShare, applies: points > 0 && gets >= numbers.goodFrom * points },
+      { reason: 'nothing' as const, value: numbers.nothing, applies: points > 0 && gets <= 0 },
+      { reason: 'losing' as const, value: numbers.losing, applies: leadOf(w, s, war, war.sides[side]) < 0 },
+      { reason: 'bled' as const, value: numbers.bled, applies: seat !== undefined && seat.men > 0 && seat.lost >= numbers.bledFrom * seat.men },
+      { reason: 'hatesThem' as const, value: numbers.hatesThem, applies: before <= levels.hatred },
+    ].filter(({ applies }) => applies).map(({ reason, value }) => ({ reason, value }));
+    const chance = reasons.reduce((all, { value }) => all + value, 0);
     return { chance: Math.min(numbers.max, Math.max(numbers.min, chance)), reasons };
   },
 

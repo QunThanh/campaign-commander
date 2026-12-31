@@ -4,7 +4,8 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords, campWords, callRowWords } from '../../src/ui/words.ts';
+import { oddsOf } from '../../src/ui/odds.ts';
 import type { SignKind } from '../../src/ui/pacts.ts';
 import { hasCoast } from '../../src/core/works.ts';
 import { annexOffer } from '../../src/core/annex.ts';
@@ -109,11 +110,29 @@ test('a war is asked about with its reason or its price', () => {
 
 test('a war is asked about with whom else it brings', () => {
   const { w, s } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', prey: 'b', lord: 'c', chief: 'd' }, chieftains: ['chief'], vassals: ['lord-prey'] });
-  expect(warQuestion(w, s, 1).text).toBe('Đây là cuộc chiến vô lý: mọi nước giáp bạn sẽ giảm 10 thân thiện. Bạn cũng sẽ phải đánh lord.');
-  expect(warQuestion(w, s, 3).text).not.toContain('phải đánh');
+  const others = (on: number) => campWords(s, on, oddsOf(w, s, on, []).theirs);
+  expect(others(1)).toEqual(['Chắc chắn đánh cùng prey: nước chủ lord.']);
+  expect(others(2)).toEqual(['Chắc chắn đánh cùng lord: chư hầu prey.']);
+  expect(others(3)).toEqual([]);
   s.annexations = [{ by: 0, of: 3, left: 3, perTurn: 5, prices: {} }];
   s.opinions['0-3'] = 60;
   expect(warQuestion(w, s, 3).text).toContain(' Việc nhập đất của chief sẽ dừng, tiền đã trả mất.');
+});
+
+test('whoever may still be called by the other side is named with its strength, whoever helps already only by name', () => {
+  const { w, s } = testGame({
+    links: 'a-b b-c c-d d-e', factions: { me: 'a', foe: 'b', slave: 'c', pal: 'd', friend: 'e' }, vassals: ['foe-slave'], alliances: ['foe-pal', 'foe-friend'], wars: ['me-foe'], helpers: ['foe-me:pal'],
+  });
+  w.rules = { ...w.rules, peace: { ...w.rules.peace, strengths: () => [1, 1, 1, 1, 12] } };
+  expect(campWords(s, 1, oddsOf(w, s, 1, []).theirs)).toEqual(['Chắc chắn đánh cùng foe: chư hầu slave, pal.', 'Foe có thể gọi: friend (sức 12).']);
+});
+
+test('a row of somebody who can be called says how strong it is, or why it cannot be', () => {
+  const row = { faction: 1, strength: 15, chance: 0.7, reasons: [{ reason: 'ally' as const, value: 0.5 }, { reason: 'attacked' as const, value: 0.2 }], problem: null, wait: 0, isVassal: false };
+  expect(callRowWords(row)).toEqual({ note: 'sức 15', reasons: [{ name: 'Là đồng minh, và mức thân thiện', value: '+50%' }, { name: 'Bạn đang bị đánh', value: '+20%' }] });
+  expect(callRowWords({ ...row, chance: null, reasons: [], problem: 'tooSoon', wait: 3 }).note).toBe('còn 3 lượt nữa mới gọi lại được');
+  expect(callRowWords({ ...row, chance: null, reasons: [], problem: 'alreadyIn' }).note).toBe('đang đánh nước này rồi');
+  expect(callRowWords({ ...row, chance: null, reasons: [], isVassal: true }).note).toBe('sức 15, chư hầu, luôn theo bạn');
 });
 
 test('a country that fights for an enemy is an enemy, and says whose war it is', () => {
@@ -122,6 +141,12 @@ test('a country that fights for an enemy is an enemy, and says whose war it is',
   expect(warQuestion(w, s, 2).text).toBe('Họ đang cùng phe với kẻ thù của bạn nên đây là cuộc chiến hợp lý.');
   expect(hostilityWords(s, 2)).toBe('Họ là kẻ thù vì chiến tranh giữa bạn và x. Muốn đòi đất của họ thì phải tuyên chiến riêng.');
   expect([hostilityWords(s, 1), hostilityWords(s, 3)]).toEqual([null, null]);
+});
+
+test('an enemy of an ally the player helps: its land is shared, so nobody has to declare a war', () => {
+  const { s } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', x: 'b', v: 'c', pal: 'd' }, vassals: ['x-v'], alliances: ['me-pal'], wars: ['pal-x'], helpers: ['pal-x:me'] });
+  expect(hostilityWords(s, 1)).toBe('Họ là kẻ thù vì bạn đang giúp pal đánh họ. Thắng thì bạn có phần khi chia đất.');
+  expect(hostilityWords(s, 2)).toBe('Họ là kẻ thù vì chiến tranh giữa pal và x. Muốn đòi đất của họ thì phải tuyên chiến riêng.');
 });
 
 describe('vassals and purchases', () => {
@@ -600,4 +625,45 @@ test.each<[TurnEvent, string | null]>([
   [{ type: 'riot', province: 0 }, null],
 ])('a refusal is told to whoever has asked: %j', (event, expected) => {
   expect(refusalOf(board().game, event)).toBe(expected);
+});
+
+describe('news of a side of several countries', () => {
+  const [ME, FOE, PAL] = [0, 1, 2];
+  const game = (wars: string[], helpers: string[]) => {
+    const { w, s } = testGame({ links: 'a-b b-c', factions: { me: 'a', foe: 'b', pal: 'c' }, alliances: ['me-pal'], wars, helpers });
+    return new Game(w, s, async (state) => ({ state, events: [] }));
+  };
+  const council = (more: object = {}): TurnEvent => ({ type: 'council', by: ME, on: FOE, for: [ME], against: [PAL], passed: false, ...more });
+
+  test('a vote that failed is told at once, and so is being left alone', () => {
+    const mine = game(['me-foe'], ['me-foe:pal']);
+    expect(refusalOf(mine, council())).toBe('Phe bạn không thuận hòa với foe: pal chống. 3 lượt nữa mới biểu quyết lại được.');
+    expect(refusalOf(mine, council({ passed: true, against: [] }))).toBeNull();
+    const helping = game(['pal-foe'], ['pal-foe:me']);
+    expect(refusalOf(helping, council({ by: PAL, for: [PAL], against: [ME] }))).toBe('Phe pal không thuận hòa với foe: Bạn chống. 3 lượt nữa mới biểu quyết lại được.');
+    expect(refusalOf(helping, { type: 'splitOff', faction: ME, from: PAL, on: FOE })).toBe('Bạn không chịu hòa cùng pal, đánh tiếp foe một mình.');
+    expect(refusalOf(helping, council({ by: FOE, on: PAL, for: [FOE], against: [3] }))).toBeNull();
+  });
+
+  test('whoever helps hears that the enemy will have no peace', () => {
+    const refused: TurnEvent = { type: 'ceasefireOffered', by: PAL, to: FOE, refused: true, terms: null };
+    const helping = game(['pal-foe'], ['pal-foe:me']);
+    expect([eventWords(helping, refused), refusalOf(helping, refused)]).toEqual(Array(2).fill('foe từ chối hòa trắng với pal.'));
+    const aside = game(['pal-foe'], []);
+    expect([eventWords(aside, refused), refusalOf(aside, refused)]).toEqual([null, null]);
+  });
+
+  test('what helpers got is told with the peace, money only to those who took part', () => {
+    const mine = game([], []);
+    const aside = game([], []);
+    const white = (sides: [number, number]): TurnEvent => ({ type: 'ceasefire', sides, payer: FOE, money: 1200, shares: [{ faction: PAL, money: 480 }], resting: [PAL] });
+    expect(eventWords(mine, white([ME, FOE]))).toBe('Bạn và foe đã ký hòa trắng, foe trả 1.200 tiền, trong đó pal nhận 480.');
+    expect(eventWords(aside, { ...white([PAL, FOE]), shares: [{ faction: ME, money: 480 }], resting: [ME] } as TurnEvent)).toBe('pal và foe đã ký hòa trắng, foe trả 1.200 tiền, trong đó bạn nhận 480.');
+    expect(eventWords(aside, { ...white([PAL, FOE]), shares: undefined, resting: [3] } as TurnEvent)).toBe('pal và foe đã ký hòa trắng.');
+    expect(eventWords(mine, { type: 'settled', by: ME, with: FOE, take: [1], give: [], money: 600, helped: [{ faction: PAL, money: 300 }], resting: [PAL] })).toBe('Bạn và foe đã ký hòa: bạn nhận B và 600 tiền; pal nhận 300 tiền.');
+    expect(eventWords(mine, { type: 'settled', by: ME, with: FOE, take: [1, 2], give: [], money: 600, lands: [{ faction: PAL, provinces: [2] }], resting: [PAL] })).toBe('Bạn và foe đã ký hòa: bạn nhận B và 600 tiền; pal nhận C.');
+    expect(eventWords(mine, { type: 'leftWar', faction: PAL, by: ME, on: FOE })).toBe('pal đã hòa với foe nên thôi giúp bạn.');
+    expect(eventWords(mine, { type: 'leftWar', faction: PAL, by: 3, on: FOE })).toBeNull();
+    expect(eventWords(mine, { type: 'peace', winner: ME, loser: FOE, provinces: [1], men: 0, money: 0, shares: [{ faction: PAL, provinces: [2], money: 300 }], resting: [PAL] })).toBe('Bạn thắng foe và ký hòa bình, nhận B; pal nhận C và 300 tiền.');
+  });
 });

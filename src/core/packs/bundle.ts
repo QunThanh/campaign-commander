@@ -4,7 +4,7 @@ import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import { checkPictures, checkStoryCodes, readHeroes, readStories, type StoryPack } from './stories.ts';
 import {
-  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, VOTE_NUMBERS, BATTLE_KINDS, TERRAINS, WHOLE_KINDS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, CALL_NUMBERS, COUNCIL_NUMBERS, VOTE_NUMBERS, BATTLE_KINDS, TERRAINS, WHOLE_KINDS, withNeeds,
 } from './types.ts';
 import type {
   Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Culture, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
@@ -359,6 +359,8 @@ function readBalance({ json, check }: Document): Balance {
     vassals: readNumbers(check, json.vassals, 'vassals', VASSAL_NUMBERS),
     tickets: readTickets(json.tickets, check),
     vote: readNumbers(check, json.vote, 'vote', VOTE_NUMBERS),
+    calls: readNumbers(check, json.calls, 'calls', CALL_NUMBERS, true),
+    council: readNumbers(check, json.council, 'council', COUNCIL_NUMBERS, true),
     boons: json.boons === undefined ? {} : check.dictionary(json.boons, 'boons', (v, path) => readBoon(v, path, check)),
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
@@ -378,6 +380,13 @@ function readBalance({ json, check }: Document): Balance {
   for (const key of ['step', 'stepMost', 'spareTurns', 'maxWishes', 'warnTurns'] as const) {
     if (typeof vote[key] === 'number' && !(Number.isInteger(vote[key]) && vote[key] >= 1)) check.error(`vote.${key}`, 'Cần số nguyên từ 1 trở lên.');
   }
+  const { retry } = check.record(json.calls, 'calls');
+  if (typeof retry === 'number' && !(Number.isInteger(retry) && retry >= 1)) check.error('calls.retry', 'Cần ít nhất 1 lượt.');
+  const council = check.record(json.council, 'council');
+  for (const key of ['splitAfter', 'retry'] as const) {
+    if (typeof council[key] === 'number' && !(Number.isInteger(council[key]) && council[key] >= 1)) check.error(`council.${key}`, 'Cần số nguyên từ 1 trở lên.');
+  }
+  if (typeof council.mostWeight === 'number' && !(council.mostWeight > 0 && council.mostWeight <= 1)) check.error('council.mostWeight', 'Cần số trên 0, tối đa 1.');
   if (vote.peoplePerPoint === 0) check.error('vote.peoplePerPoint', 'Cần số lớn hơn 0.');
   if (minProvinces > maxProvinces) check.error('chieftains', 'minProvinces không được lớn hơn maxProvinces.');
   if (Array.isArray(start.mixes) && !balance.start.mixes.some((mix) => mix.length > 0)) check.error('start.mixes', 'Cần ít nhất một đội hình đầu ván.');

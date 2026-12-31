@@ -45,6 +45,7 @@ describe('allies', () => {
     changeOpinion(player.w, player.s, ME, BIG, 90);
     expect(overSeeds(player).events).toEqual([]);
     const full = board({ alliances: ['small-far', 'small-me'] });
+    full.w.bundle.balance.maxAllies = 2;
     expect(overSeeds(full).events.filter(({ type }) => type === 'allied')).toEqual([]);
     expect(overSeeds(board({ vassals: ['far-small'] })).events).toEqual([]);
   });

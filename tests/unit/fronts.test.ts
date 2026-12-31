@@ -31,7 +31,7 @@ test('what each side has reached, whoever began', () => {
   const [foe, third] = frontsOf(w, s);
   const war = s.wars[0]!;
   expect(war.sides).toEqual([FOE, ME]);
-  expect(foe).toEqual({ on: FOE, since: 1, ours: w.rules.peace.score(w, s, war, ME).progress, theirs: w.rules.peace.score(w, s, war, FOE).progress, canDemand: false });
+  expect(foe).toEqual({ id: '1-0', on: FOE, leader: null, since: 1, ours: w.rules.peace.score(w, s, war, ME).progress, theirs: w.rules.peace.score(w, s, war, FOE).progress, canDemand: false });
   expect(foe!.ours).toBeGreaterThan(foe!.theirs);
   expect(third).toMatchObject({ on: THIRD, ours: 0, theirs: 0 });
 });
@@ -44,9 +44,24 @@ test('demands can be made as soon as the rules say so', () => {
 });
 
 test('one war after the other, and then none', () => {
-  const fronts = [4, 2, 7].map((on): Front => ({ on, since: 1, ours: 0, theirs: 0, canDemand: false }));
-  expect([null, 4, 2, 7].map((open) => nextFront(fronts, open))).toEqual([4, 2, 7, null]);
+  const fronts = ['0-4', '2-0', '0-7'].map((id): Front => ({ id, on: 1, leader: null, since: 1, ours: 0, theirs: 0, canDemand: false }));
+  expect([null, '0-4', '2-0', '0-7'].map((open) => nextFront(fronts, open))).toEqual(['0-4', '2-0', '0-7', null]);
   // The one that was open is over.
-  expect(nextFront(fronts, 9)).toBe(4);
-  expect([nextFront([], null), nextFront([], 4)]).toEqual([null, null]);
+  expect(nextFront(fronts, '0-9')).toBe('0-4');
+  expect([nextFront([], null), nextFront([], '0-4')]).toEqual([null, null]);
+});
+
+test('the war of an ally is listed once the player helps in it, and only that ally can make demands', () => {
+  const { w, s, p } = board();
+  // What I take counts for my vassal while that has a war of its own there.
+  s.wars = s.wars.filter(({ sides }) => sides[0] !== VASSAL);
+  const war = s.wars.find(({ sides }) => sides[0] === ALLY)!;
+  war.helpers[0].push({ faction: ME, men: 0, lost: 0, against: 0 });
+  s.occupier[p('f')] = ME + 1;
+  const helped = frontsOf(w, s).find(({ leader }) => leader !== null);
+  expect(helped).toEqual({ id: `${ALLY}-${FAR}`, on: FAR, leader: ALLY, since: war.since, ours: 1, theirs: 0, canDemand: false });
+  expect(frontsOf(w, s)).toHaveLength(3);
+  // On the side of whoever was attacked it is the same.
+  war.helpers = [[], [{ faction: ME, men: 0, lost: 0, against: 0 }]];
+  expect(frontsOf(w, s).find(({ leader }) => leader !== null)).toMatchObject({ on: ALLY, leader: FAR });
 });

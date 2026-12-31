@@ -1,19 +1,21 @@
 import { startAnnexation, type AnnexProblem } from './annex.ts';
 import { assimilate, assimilateAll, stopAssimilation, type AssimilationProblem } from './assimilation.ts';
 import { bombardProblem, type BombardProblem } from './bombard.ts';
-import { allied, friendly, lordOf, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
+import { answerCall, callAllies, callProblem, type CallProblem } from './calls.ts';
+import { allied, friendly, isHelping, lordOf, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
 import { rememberPeak, taxWait } from './economy.ts';
 import { attackable, canCapture, heldByFriend, routeOf } from './march.ts';
 import type { TaxLevel } from './packs/types.ts';
-import { canDeclareWar, declareWar, demandProblem, settle, signPeace, type Demand, type DemandProblem } from './peace.ts';
+import { canDeclareWar, declareWar, demandProblem, settle, signPeace, type DemandProblem } from './peace.ts';
 import { hasMaxCorps, raiseCorps, reinforce, type RaiseProblem, type ReinforceKind, type ReinforceProblem } from './recruit.ts';
 import { breakAlliance, offerPact, opinionOf, pactProblem, startEffort, stopAnnexations, type EffortProblem, type PactProblem } from './relations.ts';
 import { renew, renewProblem, type RenewProblem } from './renewal.ts';
 import type { World } from './rules.ts';
-import { acceptCeasefire, proposeCeasefire, proposeTerms, refuseCeasefire, signProblem, signTerms, termsProblem, type TermsProblem } from './settlement.ts';
+import { concludeParley, isOpen, mayVote } from './council.ts';
+import { agree, proposeCeasefire, proposeTerms, refuseCeasefire, signProblem, termsProblem, type TermsProblem } from './settlement.ts';
 import { hasTicket } from './tickets.ts';
 import { persuade, pledge, type VoteProblem } from './vote.ts';
-import { addCorps, holderOf, homecoming, isSea, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Effort, type GameState, type Order, type Terms, type TurnEvent, type Unit } from './state.ts';
+import { addCorps, holderOf, homecoming, isSea, menOf, newCorps, removeCorps, type Corps, type CorpsKind, type Demand, type Effort, type GameState, type Order, type Terms, type TurnEvent, type Unit } from './state.ts';
 import { judge } from './turn.ts';
 import { askVassal, release, vassalProblem, type VassalProblem } from './vassals.ts';
 import { buildAll, cancelWork, construct, setAutoRepair, type WorkProblem } from './works.ts';
@@ -26,7 +28,10 @@ export type Command =
   | { type: 'disband'; corps: number }
   | { type: 'raise'; province: number; kind: CorpsKind; men: number }
   | { type: 'reinforce'; corps: number; kind: ReinforceKind; men: number }
-  | { type: 'declareWar'; on: number }
+  /** `call`: the allies that are asked to join at once. */
+  | { type: 'declareWar'; on: number; call?: readonly number[] }
+  | { type: 'callAllies'; on: number; allies: readonly number[] }
+  | { type: 'answerCall'; from: number; on: number; accept: boolean }
   | { type: 'offerAlliance'; to: number }
   | { type: 'endAlliance'; with: number }
   | { type: 'askVassal'; to: number }
@@ -43,6 +48,8 @@ export type Command =
   /** Peace for land and money before the war is won; `terms` as the player sees them. */
   | { type: 'negotiate'; to: number; terms: Terms }
   | { type: 'answerCeasefire'; from: number; accept: boolean }
+  /** What the player thinks of a peace a country it helps wants. A demand does not ask for `accept`; `terms` and `demand` share anew, as seen by `by`. */
+  | { type: 'answerParley'; by: number; on: number; accept: boolean; terms?: Terms; demand?: Demand }
   | { type: 'demandPeace'; from: number; demand: Demand }
   | { type: 'build'; province: number; building: string }
   | { type: 'cancelBuild'; province: number }
@@ -57,7 +64,7 @@ export type Command =
 export type Problem =
   | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'atSea' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
   | RaiseProblem | ReinforceProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'allysVassal' | 'notAllied' | PactProblem | VassalProblem | AnnexProblem | VoteProblem | 'notAnnexing'
-  | EffortProblem | TermsProblem | RenewProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept' | 'noTicket';
+  | CallProblem | 'helping' | EffortProblem | TermsProblem | RenewProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept' | 'noTicket';
 
 type Result = TurnEvent[] | Problem;
 
@@ -156,7 +163,20 @@ export function warProblem(s: GameState, on: number): Problem | null {
   if (allied(s, s.player, on)) return 'alreadyAllied';
   if (friendly(s, s.player, on)) return 'allysVassal';
   if (truceBetween(s, s.player, on)) return 'truce';
+  if (isHelping(s, s.player, on)) return 'helping';
   return canDeclareWar(s, s.player, on) ? null : 'badTarget';
+}
+
+/** Those who cannot come are left out, unless nobody can. */
+function callThem(w: World, s: GameState, on: number, allies: readonly number[]): Result {
+  const problems = allies.map((to) => callProblem(w, s, s.player, to, on));
+  if (problems.includes(null)) return callAllies(w, s, s.player, on, allies);
+  return problems[0] ?? 'badTarget';
+}
+
+function answerThem(w: World, s: GameState, from: number, on: number, accept: boolean): Result {
+  const isOpen = s.calls.some((call) => call.from === from && call.on === on) && callProblem(w, s, from, s.player, on) === null;
+  return isOpen ? answerCall(w, s, from, on, accept) : 'noOffer';
 }
 
 /** Why the player cannot offer an alliance, or null. */
@@ -221,8 +241,10 @@ function stopEffort(s: GameState, on: number): Result {
 
 /** Why the player cannot ask for a ceasefire, or null. */
 export function ceasefireProblem(s: GameState, to: number): Problem | null {
-  if (!warBetween(s, s.player, to)) return 'notAtWar';
+  const war = warBetween(s, s.player, to);
+  if (!war) return 'notAtWar';
   if (recentlyRefused(s, s.player, to)) return 'tooSoon';
+  if (!mayVote(s, war, s.player)) return 'councilWait';
   return hasTicket(s, s.player) ? null : 'noTicket';
 }
 
@@ -230,9 +252,28 @@ function answerCeasefire(w: World, s: GameState, from: number, accept: boolean):
   const offer = s.peaceOffers.find((one) => one.from === from);
   if (!offer) return 'noOffer';
   if (!accept) return refuseCeasefire(w, s, from, s.player);
-  if (!offer.terms) return acceptCeasefire(w, s, from, s.player);
   // Money may have been spent and land lost or freed since it was made.
-  return signProblem(s, from, s.player, offer.terms) ?? signTerms(w, s, from, s.player, offer.terms);
+  const problem = offer.terms && signProblem(w, s, from, s.player, offer.terms);
+  if (problem) return problem;
+  const war = warBetween(s, from, s.player);
+  if (war && !mayVote(s, war, s.player)) return 'councilWait';
+  return agree(w, s, from, s.player, offer.terms);
+}
+
+function answerParley(w: World, s: GameState, { by, on, accept, terms, demand }: Extract<Command, { type: 'answerParley' }>): Result {
+  const parley = s.parleys.find((one) => one.by === by && one.on === on);
+  const war = warBetween(s, by, on);
+  if (!parley || !war || !isOpen(s, parley)) return 'noOffer';
+  if (parley.kind === 'demand') {
+    if (!demand) return concludeParley(w, s, parley, true);
+    // Men and vassals of the other country are its own business.
+    const wish: Demand = { provinces: demand.provinces, money: demand.money, men: parley.demand?.men ?? 0, ...(parley.demand?.vassal ? { vassal: true } : {}), ...(demand.shares ? { shares: demand.shares } : {}) };
+    return demandProblem(w, s, war, by, wish) ?? concludeParley(w, s, { ...parley, demand: wish }, true);
+  }
+  // What the enemy has offered can only be taken or left.
+  const wish = accept && terms && parley.kind === 'terms' && !parley.isAnswer ? terms : parley.terms;
+  const problem = accept && wish ? signProblem(w, s, by, on, wish) : null;
+  return problem ?? concludeParley(w, s, { ...parley, terms: wish }, accept);
 }
 
 function demandPeace(w: World, s: GameState, from: number, demand: Demand): Result {
@@ -260,7 +301,9 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'disband': return withCorps(s, command.corps, (corps) => disband(s, corps));
     case 'reinforce': return withCorps(s, command.corps, (corps) => reinforce(w, s, corps, command.kind, command.men) ?? []);
     case 'raise': return raiseCorps(w, s, s.player, command.province, command.kind, command.men) ?? [];
-    case 'declareWar': return warProblem(s, command.on) ?? declareWar(w, s, s.player, command.on);
+    case 'declareWar': return warProblem(s, command.on) ?? declareWar(w, s, s.player, command.on, command.call ?? []);
+    case 'callAllies': return callThem(w, s, command.on, command.allies);
+    case 'answerCall': return answerThem(w, s, command.from, command.on, command.accept);
     case 'offerAlliance': return offerAlliance(w, s, command.to);
     case 'endAlliance': return endAlliance(w, s, command.with);
     case 'askVassal': return realmProblem(w, s, 'askVassal', command.to) ?? askVassal(w, s, s.player, command.to);
@@ -275,6 +318,7 @@ function carryOut(w: World, s: GameState, command: Command): Result {
     case 'renew': return renewProblem(w, s, s.player, command.with) ?? renew(w, s, s.player, command.with);
     case 'negotiate': return termsProblem(w, s, s.player, command.to, command.terms) ?? proposeTerms(w, s, s.player, command.to, command.terms);
     case 'answerCeasefire': return answerCeasefire(w, s, command.from, command.accept);
+    case 'answerParley': return answerParley(w, s, command);
     case 'demandPeace': return demandPeace(w, s, command.from, command.demand);
     case 'build': return construct(w, s, s.player, command.province, command.building) ?? [];
     case 'cancelBuild': return cancelWork(s, s.player, command.province) ?? [];

@@ -86,15 +86,21 @@ export interface Work { building: string; left: number; turns: number; paid: num
 /** The people of a province take on the culture of its owner: `from` are the shares of the others when it began, `left` turns remain. */
 export interface Assimilation { left: number; from: Record<string, number> }
 
-/** Values of one country, fixed when the war began. `killed` is the men it lost in this war. */
-export interface Stake { land: Record<number, number>; capital: number; landPoints: number; men: number; killed: number }
-/** stakes[i] belongs to sides[i] */
-export interface War { sides: [number, number]; since: number; stakes: [Stake, Stake] }
+/** Values of one country, fixed when the war began. `killed` is the men it lost in this war, `killedBy` how many of them to which helper of the other side. */
+export interface Stake { land: Record<number, number>; capital: number; landPoints: number; men: number; killed: number; killedBy: Record<number, number> }
+/** A country that fights in the war of another one. `men`: how many it had when it joined, `lost`: how many of them since; `against`: how many times in a row it has voted against peace. */
+export interface Helper { faction: number; men: number; lost: number; against: number }
+/** What a helper gets from the loser of a war. `men`: only the player may ask for them. */
+export interface Share { faction: number; provinces: number[]; money: number; men?: number }
+/** stakes[i] and helpers[i] belong to sides[i], the main countries. `quiet`: from which turn on each side may vote on peace again. `isUnjust`: sides[0] declared it without a reason. */
+export interface War { sides: [number, number]; since: number; stakes: [Stake, Stake]; helpers: [Helper[], Helper[]]; quiet: [number, number]; isUnjust?: true }
+/** An ally asks the player to fight against `on` as well. */
+export interface Call { from: number; on: number }
 /** A country works on its relations with another, up to and including the turn before `until`. */
 export interface Effort { from: number; to: number; kind: 'improve' | 'provoke'; until: number }
 export interface Pact { sides: [number, number]; until: number }
-/** `isRenewal`: they were asked to go on with an alliance or a peace; all other questions are alike. */
-export interface Refusal extends Pact { isRenewal?: true }
+/** `isRenewal`: they were asked to go on with an alliance or a peace; `isCall`: to join a war; all other questions are alike. */
+export interface Refusal extends Pact { isRenewal?: true; isCall?: true }
 /** `since`: the turn it began; making it longer changes nothing about that. */
 export interface Alliance extends Pact { since: number }
 
@@ -104,11 +110,20 @@ export interface OwnerChange { turn: number; province: number; owner: number; ho
 export interface History { since: number; first: number[]; changes: OwnerChange[] }
 
 /** What a country wants for peace, as seen by itself: provinces it takes and gives, and money it gets, or pays when below 0. */
-export interface Terms { take: number[]; give: number[]; money: number }
+export interface Terms { take: number[]; give: number[]; money: number; /** Money for its helpers on top of `money`; the land they get is what they occupy. */ helped?: Payment[] }
+export interface Payment { faction: number; money: number }
 /** What can go on when its time is over. */
 export type PactKind = 'alliance' | 'truce';
 /** Without `terms` a white peace is offered. */
 export interface PeaceOffer { from: number; terms: Terms | null }
+
+/** What the winner of a war wants. `vassal`: the loser has to obey it. `shares`: what its helpers get, in the order they are served. */
+export interface Demand { provinces: number[]; men: number; money: number; vassal?: boolean; shares?: Share[] }
+/**
+ * A country the player helps wants to end its war with `on`, and waits one turn for the vote of the player, who may also share anew.
+ * `terms` as seen by `by`; `isAnswer`: the enemy has asked, so it is signed as soon as the side agrees. A demand needs no vote.
+ */
+export interface Parley { by: number; on: number; kind: 'white' | 'terms' | 'demand'; terms: Terms | null; demand: Demand | null; isAnswer: boolean }
 
 /** Plain data. Provinces and factions are indexes; only save files use their ids. */
 export interface GameState {
@@ -158,6 +173,9 @@ export interface GameState {
   refusals: Refusal[];
   /** Offers of peace waiting for the player's answer this turn, one of each country. */
   peaceOffers: PeaceOffer[];
+  /** Allies waiting for the player to join a war of theirs. Not answering this turn is a no. */
+  calls: Call[];
+  parleys: Parley[];
   /** Countries of the computer that would go on with what they and the player agreed, in its last turn. */
   renewals: { by: number; kind: PactKind }[];
   /** Faction -> turn it turned down an alliance with the player. */
@@ -206,6 +224,16 @@ export type TurnEvent =
   | { type: 'unrest'; provinces: number[]; to: 'riot' | 'secession' }
   | { type: 'orderCancelled'; corps: number; faction: number; province: number }
   | { type: 'warDeclared'; by: number; on: number; just: boolean }
+  /** An ally of `by` has come into its war against `on`, or has said no. */
+  | { type: 'joinedWar' | 'callRefused'; faction: number; by: number; on: number }
+  /** A side has voted on peace with `on`; `for` includes its main country `by`. Nobody else may be told. */
+  | { type: 'council'; by: number; on: number; for: number[]; against: number[]; passed: boolean }
+  /** It did not want the peace `from` has made, and has a war of its own now. */
+  | { type: 'splitOff'; faction: number; from: number; on: number }
+  /** It has made peace with `on`, so it helps `by` no more. */
+  | { type: 'leftWar'; faction: number; by: number; on: number }
+  /** The player is asked to. */
+  | { type: 'called'; by: number; to: number; on: number }
   /** `by` is null when the alliance has run its time. */
   | { type: 'allianceEnded'; sides: [number, number]; by: number | null }
   | { type: 'effortEnded'; by: number; on: number; kind: Effort['kind'] }
@@ -236,10 +264,10 @@ export type TurnEvent =
   /** Without `terms` it is a white peace. */
   | { type: 'ceasefireOffered'; by: number; to: number; refused: boolean; terms: Terms | null }
   /** A white peace: all land went back, and `payer` paid for having lost more of it. */
-  | { type: 'ceasefire'; sides: [number, number]; payer: number | null; money: number }
+  | { type: 'ceasefire'; sides: [number, number]; payer: number | null; money: number; /** How much of it went to helpers. */ shares?: Payment[]; /** Those who have helped either side and have peace as well. */ resting?: number[] }
   /** A negotiated peace, as seen by `by`: what it took, what it gave, and the money it got, or paid when below 0. */
-  | { type: 'settled'; by: number; with: number; take: number[]; give: number[]; money: number }
-  | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number; vassal?: boolean }
+  | { type: 'settled'; by: number; with: number; take: number[]; give: number[]; money: number; helped?: Payment[]; /** What of `take` and `give` went to helpers. */ lands?: { faction: number; provinces: number[] }[]; resting?: number[] }
+  | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number; vassal?: boolean; /** What its helpers got, if anything. */ shares?: Share[]; resting?: number[] }
   | { type: 'eliminated'; faction: number }
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
 

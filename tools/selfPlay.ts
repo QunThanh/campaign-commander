@@ -3,11 +3,12 @@
 // With `vassals` the player wins countries over as well; without it only the computer does.
 // With `stories` chance tells the player five stories before every game; `boons` gives the player exactly those advantages.
 import path from 'node:path';
-import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { fsSource } from '../electron/packFiles.ts';
 import { bombardTargets } from '../src/core/bombard.ts';
 import { assimilateEverywhere } from '../src/core/assimilation.ts';
 import { annexOffer, annexProblem } from '../src/core/annex.ts';
+import { callProblem } from '../src/core/calls.ts';
 import { allianceProblem, applyCommand, realmCommand, realmProblem, type Command } from '../src/core/commands.ts';
 import { alliesOf, enemiesOf, warBetween } from '../src/core/diplomacy.ts';
 import { buildGraph } from '../src/core/graph.ts';
@@ -18,12 +19,12 @@ import { loadBundle } from '../src/core/packs/bundle.ts';
 import { hasMaxCorps, roomIn } from '../src/core/recruit.ts';
 import { loadCatalog } from '../src/core/packs/catalog.ts';
 import { DIFFICULTIES, type Difficulty } from '../src/core/packs/types.ts';
-import { canDeclareWar, demandProblem, provincesOf, type Demand } from '../src/core/peace.ts';
+import { canDeclareWar, demandProblem, provincesOf } from '../src/core/peace.ts';
 import { borderingFactions, isFriend, isHated } from '../src/core/relations.ts';
 import { endingWith, renewProblem } from '../src/core/renewal.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
-import { holderOf, isSea, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent, type War } from '../src/core/state.ts';
+import { holderOf, isSea, menOf, type Corps, type CorpsKind, type Demand, type GameState, type TurnEvent, type War } from '../src/core/state.ts';
 import { boonsOf, chooseForMe, drawStories } from '../src/core/story.ts';
 import { runTurn } from '../src/core/turn.ts';
 import { bestDemand, taxFor } from '../packs/rules/co-ban/ai.ts';
@@ -98,10 +99,11 @@ class Player {
     for (const enemy of enemiesOf(this.s, this.s.player)) {
       const war = warBetween(this.s, this.s.player, enemy);
       if (!war) continue;
-      const demand = this.demandOf(war);
+      const own = this.demandOf(war);
+      const demand = { ...own, shares: this.w.rules.ai.shares(this.w, this.s, war, this.s.player, own) };
       // Land that does not touch the player's cannot be demanded; a war that is won completely ends all the same.
       const isOver = this.w.rules.peace.score(this.w, this.s, war, this.s.player).progress >= 1;
-      if (demand.provinces.length > 0 || isOver) this.send({ type: 'demandPeace', from: enemy, demand });
+      if ([own, ...demand.shares].some(({ provinces }) => provinces.length > 0) || isOver) this.send({ type: 'demandPeace', from: enemy, demand });
     }
   }
 
@@ -113,6 +115,18 @@ class Player {
     const isAll = land.provinces.length === s.owner.filter((owner) => owner === loser + 1).length;
     if (!HAS_COURT || isAll || demandProblem(w, s, war, s.player, { provinces: [], men: 0, money: 0, vassal: true }) !== null) return land;
     return bestDemand(w, s, war, s.player, true);
+  }
+
+  /** Comes whenever an ally calls, and calls its own when somebody attacks it. */
+  answerCalls(): void {
+    for (const { from, on } of [...this.s.calls]) this.send({ type: 'answerCall', from, on, accept: true });
+    for (const { sides: [by, on], since } of [...this.s.wars]) if (HAS_COURT && on === this.s.player && since >= this.s.turn - 1) this.send({ type: 'callAllies', on: by, allies: this.willing(by) });
+  }
+
+  /** Allies that can be called to a war against a country, before it is declared or while it goes on. */
+  willing(on: number): number[] {
+    const { w, s } = this;
+    return alliesOf(s, s.player).filter((ally) => callProblem(w, s, s.player, ally, on, !warBetween(s, s.player, on)) === null);
   }
 
   /** Works on one country it could win over, asks those that are ready, and buys what it can pay for. */
@@ -208,7 +222,7 @@ class Player {
     const isIdle = this.goal === undefined && army.length > 0 && army.every((corps) => menOf(corps) >= RESTED * corps.full);
     if (wars > 2 || (wars > 0 && !isIdle)) return;
     const target = this.prey().find((faction) => isHated(w, s, s.player, faction));
-    if (target !== undefined) this.send({ type: 'declareWar', on: target });
+    if (target !== undefined) this.send({ type: 'declareWar', on: target, call: HAS_COURT ? this.willing(target) : [] });
   }
 
   /** Corps too weak for a battle of their own join each other where they stand. */
@@ -305,7 +319,7 @@ class Player {
   chooseGoal(army: Corps[]): number | undefined {
     const { w, s } = this;
     const border = new Set(s.owner.flatMap((_, province) => (heldByFriend(s, s.player, province) ? neighboursOf(w, province).filter((next) => attackable(s, s.player, next)) : [])));
-    const odds = (province: number) => w.rules.combat.attackPower(w, s, army, province) / Math.max(1, w.rules.combat.defencePower(w, s, province));
+    const odds = (province: number) => w.rules.combat.attackPower(w, s, army, province) / Math.max(1, w.rules.combat.defencePower(w, s, province, [s.player]));
     // The war that is closest to its end comes first, so that two enemies do not keep the army running between them.
     const progress = (enemy: number) => {
       const war = warBetween(s, s.player, enemy);
@@ -354,7 +368,7 @@ class Player {
       return;
     }
     const near = army.filter((corps) => corps.at === goal || neighboursOf(w, corps.at).includes(goal));
-    const strongEnough = near.length > 0 && w.rules.combat.attackPower(w, this.s, near, goal) > ENOUGH * w.rules.combat.defencePower(w, this.s, goal);
+    const strongEnough = near.length > 0 && w.rules.combat.attackPower(w, this.s, near, goal) > ENOUGH * w.rules.combat.defencePower(w, this.s, goal, [this.s.player]);
     const camps = neighboursOf(w, goal).filter((province) => heldByFriend(this.s, this.s.player, province));
     for (const corps of army) {
       const isNear = near.includes(corps);
@@ -367,6 +381,7 @@ class Player {
   play(): void {
     this.makePeace();
     if (this.s.outcome) return;
+    this.answerCalls();
     this.giveUp();
     if (HAS_COURT) {
       this.answerVotes();
@@ -423,7 +438,7 @@ interface Sides { player: number; computer: number }
 const REALM_COUNTS = ['sworn', 'annexed', 'annexStopped', 'vassalLeft'] as const;
 type RealmCount = (typeof REALM_COUNTS)[number];
 /** What the tickets were used for and what came of it. `ticketTurns` counts lords every turn, `tickets` what they had left then. */
-const TALK_COUNTS = ['tickets', 'ticketTurns', 'joined', 'against', 'paid', 'pledged', 'pledgeBroken', 'leftStrong', 'leftCold', 'ceasefire', 'settled', 'renewed'] as const;
+const TALK_COUNTS = ['tickets', 'ticketTurns', 'joined', 'against', 'paid', 'pledged', 'pledgeBroken', 'leftStrong', 'leftCold', 'ceasefire', 'settled', 'renewed', 'joinedWar', 'callRefused', 'councils', 'councilsFailed', 'splitOff'] as const;
 type TalkCount = (typeof TALK_COUNTS)[number];
 
 /** What an event adds to the counts, for whom. A peace of the player counts as the player's. */
@@ -441,6 +456,9 @@ function talksOf(event: TurnEvent, player: number): [TalkCount, number, number][
     case 'ceasefire': return [['ceasefire', isOf(...event.sides), 1]];
     case 'settled': return [['settled', isOf(event.by, event.with), 1]];
     case 'renewed': return event.accepted ? [['renewed', isOf(event.by, event.with), 1]] : [];
+    case 'joinedWar': case 'callRefused': return [[event.type, event.by, 1]];
+    case 'council': return [['councils', event.by, 1], ['councilsFailed', event.by, Number(!event.passed)]];
+    case 'splitOff': return [['splitOff', event.from, 1]];
     default: return [];
   }
 }
@@ -558,24 +576,37 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
 const NAMES: Record<Difficulty, string> = { easy: 'Dễ', normal: 'Vừa', hard: 'Khó', extreme: 'Cực khó' };
 
-/** One part of the games of a difficulty, for one thread. */
-interface Job { difficulty: Difficulty; first: number; step: number }
-const THREADS_EACH = 2;
+/** One game, for whichever thread is free next: hard games take longer than easy ones. */
+interface Job { difficulty: Difficulty; game: number }
+const THREADS = 8;
 const STUCK_SHOWN = 3;
 
-async function playGames({ difficulty, first, step }: Job): Promise<Result[]> {
+/** A thread plays what it is told until nothing is left. */
+async function work(): Promise<void> {
   const world = await loadWorld();
   const players = world.bundle.campaign.factions.map((faction) => faction.id);
-  const results: Result[] = [];
-  for (let i = first; i < GAMES; i += step) results.push({ ...playGame(world, players[i % players.length] ?? '', difficulty, i + 1), game: i + 1 });
-  return results;
+  parentPort?.on('message', (job: Job | null) => {
+    if (!job) return parentPort?.close();
+    const { difficulty, game } = job;
+    parentPort?.postMessage({ difficulty, result: { ...playGame(world, players[(game - 1) % players.length] ?? '', difficulty, game), game } });
+  });
+  parentPort?.postMessage(null);
 }
 
-const run = (job: Job): Promise<Result[]> => new Promise((resolve, reject) => {
-  const worker = new Worker(import.meta.filename, { argv: process.argv.slice(2), workerData: job });
-  worker.once('message', resolve);
-  worker.once('error', reject);
-});
+async function playAll(): Promise<{ difficulty: Difficulty; results: Result[] }[]> {
+  const jobs = Array.from({ length: GAMES }, (_, i) => DIFFICULTIES.map((difficulty): Job => ({ difficulty, game: i + 1 }))).flat();
+  const found = new Map<Difficulty, Result[]>(DIFFICULTIES.map((difficulty) => [difficulty, []]));
+  await Promise.all(Array.from({ length: Math.min(THREADS, jobs.length) }, () => new Promise<void>((resolve, reject) => {
+    const worker = new Worker(import.meta.filename, { argv: process.argv.slice(2) });
+    worker.on('message', (done: { difficulty: Difficulty; result: Result } | null) => {
+      if (done) found.get(done.difficulty)?.push(done.result);
+      worker.postMessage(jobs.shift() ?? null);
+    });
+    worker.once('error', reject);
+    worker.once('exit', () => resolve());
+  })));
+  return [...found].map(([difficulty, results]) => ({ difficulty, results: results.sort((a, b) => a.game - b.game) }));
+}
 
 function printRow(difficulty: Difficulty, results: Result[]): void {
   const of = (outcome: Result['outcome']) => results.filter((result) => result.outcome === outcome);
@@ -643,6 +674,19 @@ function printTalks(difficulty: Difficulty, results: Result[]): void {
   console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
 }
 
+/** How often allies were called to a war and came, and how the sides voted on peace, by whose war it was. */
+function printCalls(difficulty: Difficulty, results: Result[]): void {
+  const both = (cell: (side: keyof Sides) => string) => `${cell('computer')} / ${cell('player')}`;
+  const sum = (count: TalkCount, side: keyof Sides) => results.reduce((all, { talks }) => all + talks[count][side], 0);
+  const perGame = (...counts: TalkCount[]) => both((side) => mean(results.map(({ talks }) => counts.reduce((all, count) => all + talks[count][side], 0))));
+  const share = (part: TalkCount, all: (side: keyof Sides) => number) => both((side) => (all(side) > 0 ? `${Math.round((sum(part, side) / all(side)) * 100)}%` : '-'));
+  const cells = [
+    perGame('joinedWar', 'callRefused'), share('joinedWar', (side) => sum('joinedWar', side) + sum('callRefused', side)),
+    perGame('councils'), share('councilsFailed', (side) => sum('councils', side)), perGame('splitOff'),
+  ];
+  console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
+}
+
 /** Games won by every lord, over all difficulties: some begin with far less than others. */
 function printLords(names: string[], results: Result[]): void {
   const cells = names.map((name, i) => {
@@ -654,9 +698,7 @@ function printLords(names: string[], results: Result[]): void {
 
 async function printTable(): Promise<void> {
   const started = performance.now();
-  const threads = Array.from({ length: THREADS_EACH }, (_, first) => first);
-  const all = await Promise.all(DIFFICULTIES.map(async (difficulty) =>
-    ({ difficulty, results: (await Promise.all(threads.map((first) => run({ difficulty, first, step: THREADS_EACH })))).flat().sort((a, b) => a.game - b.game) })));
+  const all = await playAll();
   console.log(`${GAMES} ván mỗi độ khó, tối đa ${MAX_TURNS} lượt, lần lượt mỗi phe làm người chơi.\n`);
   console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván | Ly khai mỗi ván (máy / người chơi) | Máy đổ bộ mỗi ván | Trận trên biển mỗi ván | Lượt lênh đênh lâu nhất |');
   console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
@@ -672,6 +714,8 @@ async function printTable(): Promise<void> {
   for (const { difficulty, results } of all) printRealm(difficulty, results);
   console.log('\n| Mỗi ván (máy / người chơi) | Phiếu dư | Tỉnh thuận ngay | Thêm tiền | Hứa xây | Thất hứa | Chư hầu bỏ vì mạnh | vì bất mãn | Hòa trắng | Hòa đàm phán | Gia hạn |\n|---|---|---|---|---|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printTalks(difficulty, results);
+  console.log('\n| Mỗi ván (cuộc chiến của máy / của người chơi) | Lời gọi | Nhận lời | Biểu quyết | Không qua | Tách ra |\n|---|---|---|---|---|---|');
+  for (const { difficulty, results } of all) printCalls(difficulty, results);
   for (const { difficulty, results } of all) {
     for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
   }
@@ -679,4 +723,4 @@ async function printTable(): Promise<void> {
 }
 
 if (isMainThread) await printTable();
-if (!isMainThread) parentPort?.postMessage(await playGames(workerData as Job));
+if (!isMainThread) await work();

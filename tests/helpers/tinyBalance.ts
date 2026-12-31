@@ -37,7 +37,7 @@ export const tinyBalance: Balance = {
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
   stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
-  buildable: ['trai'], buildableOccupied: ['trai'], maxAllies: 2,
+  buildable: ['trai'], buildableOccupied: ['trai'], maxAllies: 5,
   relations: {
     start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,
     warTarget: -50, warFriends: -20, warHaters: 15, unjustWar: -10, landTaken: -20,
@@ -56,6 +56,8 @@ export const tinyBalance: Balance = {
     base: 50, perOpinion: 0.5, culture: 15, religion: 10, stabilityFrom: 75, perStability: 0.4, peoplePerPoint: 3000, peopleMax: 15, capital: 15, passAt: 50,
     step: 10, stepPrice: 0.1, stepMost: 3, maxAdded: 20, spareTurns: 5, maxWishes: 3, warnTurns: 3,
   },
+  calls: { base: 0.5, perPoint: 0.01, attacked: 0.2, hatesThem: 0.2, friendOfThem: -0.4, unjust: -0.15, busy: -0.2, outmatched: -0.2, min: 0.05, max: 0.95, refused: -15, retry: 5, joined: -20 },
+  council: { base: 0.6, goodShare: 0.25, goodFrom: 0.5, nothing: -0.3, losing: 0.2, bled: 0.15, bledFrom: 0.3, hatesThem: -0.2, min: 0.05, max: 0.95, passAbove: 0.5, mostWeight: 0.5, splitAfter: 2, retry: 3 },
   tickets: { start: 2, most: 4, every: 5 },
   boons: { kho: { kind: 'money', value: 500, buildings: [] }, trai: { kind: 'build', value: 0.4, buildings: ['trai'] } },
 };

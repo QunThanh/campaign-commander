@@ -102,9 +102,11 @@ describe('diplomacy', () => {
     expect([f('enemy'), f('lord'), 0, 42].map((on) => problemOf(game, { type: 'declareWar', on }))).toEqual(['atWar', 'truce', 'badTarget', 'badTarget']);
   });
 
-  test('two allies at most; an alliance can be ended', () => {
+  test('five allies at most; an alliance can be ended', () => {
+    const full = testGame({ links: 'me-a a-b b-c c-d d-e e-f', factions: { me: 'me', a: 'a', b: 'b', c: 'c', d: 'd', e: 'e', f: 'f' }, alliances: ['me-a', 'b-me', 'me-c', 'me-d', 'me-e'] });
+    expect(problemOf(full, { type: 'offerAlliance', to: 6 })).toBe('maxAllies');
     const game = testGame({ links: 'me-a a-b b-c', factions: { me: 'me', a: 'a', b: 'b', c: 'c' }, alliances: ['me-a', 'b-me'] });
-    expect([1, 3].map((to) => problemOf(game, { type: 'offerAlliance', to }))).toEqual(['alreadyAllied', 'maxAllies']);
+    expect([1, 3].map((to) => problemOf(game, { type: 'offerAlliance', to }))).toEqual(['alreadyAllied', 'tooCold']);
     expect(done(game, { type: 'endAlliance', with: 2 }).state.alliances.map(({ sides }) => sides)).toEqual([[0, 1]]);
     expect(problemOf(game, { type: 'endAlliance', with: 3 })).toBe('notAllied');
   });

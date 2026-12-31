@@ -365,11 +365,11 @@ test('hidden soldiers stay hidden in the panel, with a way to find out', async (
 test('the last enemy falls, and the game says so and stops', async () => {
   const { app, page } = await open();
   await changeState(page, (s) => {
-    const none = { land: { 3: 20 }, capital: 3, landPoints: 20, men: 1000, killed: 0 };
+    const none = { land: { 3: 20 }, capital: 3, landPoints: 20, men: 1000, killed: 0, killedBy: {} };
     s.owner[2] = 1;
     s.garrison[2] = 0;
     s.wall[3] = 0;
-    s.wars = [{ sides: [0, 1], since: 1, stakes: [none, none] }];
+    s.wars = [{ sides: [0, 1], since: 1, stakes: [none, none], helpers: [[], []], quiet: [0, 0] }];
     s.corps = [{ ...s.corps[0]!, at: 2, units: [{ ...s.corps[0]!.units[0]!, men: 9000 }], order: { type: 'attack', to: 3 } }];
   });
   await button(page, 'Hết lượt').click();
@@ -436,8 +436,8 @@ test('a panel starts at the top again when it is about something else', async ()
   const { app, page } = await openCampaign();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
   await changeState(page, (s) => {
-    const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-    s.wars = [{ sides: [1, 2], since: 1, stakes: [none, none] }];
+    const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+    s.wars = [{ sides: [1, 2], since: 1, stakes: [none, none], helpers: [[], []], quiet: [0, 0] }];
   });
   await openList(page, 'Ngoại giao');
   const names = (await stateOf(page)).factions.map(({ name }) => name);
@@ -455,8 +455,8 @@ test('a panel starts at the top again when it is about something else', async ()
 test('a bar without progress is empty', async () => {
   const { app, page } = await open();
   await changeState(page, (s) => {
-    const none = { land: { 3: 20 }, capital: 3, landPoints: 20, men: 1000, killed: 0 };
-    s.wars = [{ sides: [0, 1], since: 1, stakes: [none, none] }];
+    const none = { land: { 3: 20 }, capital: 3, landPoints: 20, men: 1000, killed: 0, killedBy: {} };
+    s.wars = [{ sides: [0, 1], since: 1, stakes: [none, none], helpers: [[], []], quiet: [0, 0] }];
   });
   await openWar(page, 'Phe Xanh');
   const fill = panel(page).getByRole('meter', { name: 'Tiến độ của bạn' }).locator('.fill');

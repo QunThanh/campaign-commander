@@ -19,11 +19,22 @@ beforeAll(async () => {
   busy = applyCommand(w, busy, { type: 'declareWar', on: 4 }).state;
   for (let turn = 0; turn < 8; turn++) busy = runTurn(w, attackSomething(busy)).state;
   busy.alliances.push({ sides: [0, 7], until: 30, since: 3 });
+  busy.wars[0]!.helpers[0].push({ faction: 7, men: 4000, lost: 1200, against: 1 });
+  busy.wars[0]!.quiet = [12, 0];
+  busy.wars[0]!.stakes[1].killed += 900;
+  busy.wars[0]!.stakes[1].killedBy = { 7: 900 };
   busy.opinions['0-3'] = -45;
   busy.efforts.push({ from: 0, to: 3, kind: 'provoke', until: 40 });
   busy.truces.push({ sides: [0, 6], until: 30 });
   busy.refusals.push({ sides: [4, 0], until: 25 }, { sides: [0, 6], until: 26, isRenewal: true });
-  busy.peaceOffers.push({ from: 4, terms: null }, { from: 6, terms: { take: [2], give: [3, 5], money: -250 } });
+  busy.peaceOffers.push({ from: 4, terms: null }, { from: 6, terms: { take: [2], give: [3, 5], money: 250, helped: [{ faction: 7, money: 120 }] } });
+  busy.refusals.push({ sides: [0, 7], until: 27, isCall: true });
+  busy.wars[0]!.isUnjust = true;
+  busy.calls.push({ from: 7, on: 5 });
+  busy.parleys.push(
+    { by: 7, on: 5, kind: 'white', terms: null, demand: null, isAnswer: true }, { by: 7, on: 6, kind: 'terms', terms: { take: [2], give: [], money: 0, helped: [{ faction: 0, money: 40 }] }, demand: null, isAnswer: false },
+    { by: 7, on: 4, kind: 'demand', terms: null, demand: { provinces: [3], men: 0, money: 10, vassal: true, shares: [{ faction: 0, provinces: [5, 6], money: 20, men: 500 }] }, isAnswer: false },
+  );
   busy.renewals.push({ by: 4, kind: 'truce' });
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
@@ -302,7 +313,7 @@ describe('files that cannot be opened', () => {
 
   test('every part is needed', () => {
     // Older games do not have these.
-    const added = ['annexations', 'renewals', 'consents', 'ballots', 'boons', 'story', 'history', 'autoRepair'];
+    const added = ['annexations', 'calls', 'parleys', 'renewals', 'consents', 'ballots', 'boons', 'story', 'history', 'autoRepair'];
     for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy))).filter((one) => !added.includes(one))) {
       expect([key, fromSave(w.bundle, edited((file) => delete file[key])).problem]).toEqual([key, 'broken']);
     }
@@ -366,4 +377,40 @@ test('who owned what is saved by id; an older game begins its history where it i
   }
   // As everywhere else, a province the map does not have is the fault of the packs.
   expect(fromSave(w.bundle, edited((file) => { file.history.changes = [{ turn: 1, province: 'gone', owner: null, how: 'taken' }]; })).problem).toBe('packs');
+});
+
+describe('wars of older games', () => {
+  /** The file as it was when every ally was drawn into a war. */
+  const old = (change: (s: GameState) => void) => {
+    const s = structuredClone(busy);
+    s.alliances = [{ sides: [0, 7], until: 30, since: 3 }];
+    change(s);
+    const file = JSON.parse(toSave(w.bundle, s));
+    for (const war of file.wars) {
+      delete war.helpers;
+      delete war.quiet;
+      for (const stake of war.stakes) delete stake.killedBy;
+    }
+    const { state, problem } = fromSave(w.bundle, JSON.stringify(file));
+    expect(problem).toBeNull();
+    return { s, war: state!.wars.find(({ sides }) => sides.includes(0) && sides.includes(4))! };
+  };
+  const side = (war: GameState['wars'][number], of: number) => war.helpers[war.sides.indexOf(of)];
+
+  test('whoever fought as an ally becomes a helper, and what was won so far counts for the main country', () => {
+    const { s, war } = old(() => {});
+    const men = s.corps.reduce((sum, corps) => (corps.faction === 7 ? sum + menOf(corps) : sum), 0);
+    expect([side(war, 0), side(war, 4), war.quiet, war.stakes.map(({ killedBy }) => killedBy)]).toEqual([[{ faction: 7, men, lost: 0, against: 0 }], [], [0, 0], [{}, {}]]);
+  });
+
+  test('an ally with a war of its own against the same enemy helps nobody', () => {
+    const { war } = old((s) => { s.wars.push({ ...structuredClone(s.wars.find(({ sides }) => sides.includes(0) && sides.includes(4))!), sides: [7, 4] }); });
+    expect(war.helpers).toEqual([[], []]);
+  });
+
+  test('an ally with a truce, or allied with both, did not fight', () => {
+    expect(side(old((s) => { s.truces.push({ sides: [7, 4], until: 40 }); }).war, 0)).toEqual([]);
+    const both = old((s) => { s.alliances.push({ sides: [4, 7], until: 40, since: 3 }); }).war;
+    expect(both.helpers).toEqual([[], []]);
+  });
 });

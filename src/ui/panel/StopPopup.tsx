@@ -1,15 +1,23 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
-import { lordOf } from '../../core/diplomacy.ts';
+import { seatsOf } from '../../core/council.ts';
+import { lordOf, warBetween } from '../../core/diplomacy.ts';
+import { mirrored } from '../../core/settlement.ts';
+import type { Terms } from '../../core/state.ts';
 import { EventPicture, Icon } from '../art.tsx';
 import { hasModifier, ShortcutContext } from '../keys.ts';
+import { callRows, oddsOf } from '../odds.ts';
 import { useSettled } from '../settled.ts';
 import { needsAnswer, stopActs, type Deed, type Stop } from '../stops.ts';
 import { STOP_GRACE, type Stops } from '../useStops.ts';
 import { keyWords, stopActWords, stopWords, TEXT } from '../words.ts';
 import { BallotRows } from './BallotRows.tsx';
-import { Corners, FlagOf } from './parts.tsx';
+import { CallRows } from './CallRows.tsx';
+import { CouncilRows } from './CouncilRows.tsx';
+import { Odds } from './Odds.tsx';
+import { Act, Corners, FlagOf } from './parts.tsx';
+import { waitOf } from './PeaceActs.tsx';
 
 /** The picture of an event under the flags of the two countries. Where nobody else has a part in it, land without a lord lends its colour. */
 function Picture({ game: { state, bundle }, stop: { scene, other } }: { game: Game; stop: Stop }) {
@@ -27,6 +35,35 @@ const Side = ({ game, faction, note, isThem = false, onDeed }: SideProps) => {
   );
 };
 
+/** Somebody has declared war on the player: how strong both sides are, and who can be called for help. */
+function Defence({ game, on, isLocked, onCommand }: { game: Game; on: number; isLocked: boolean; onCommand: (command: Command) => void }) {
+  const { world, state } = game;
+  const [called, setCalled] = useState<number[]>([]);
+  const rows = useMemo(() => callRows(world, state, on), [on, state, world]);
+  const onSend = () => {
+    setCalled([]);
+    onCommand({ type: 'callAllies', on, allies: called });
+  };
+  return (
+    <>
+      <Odds game={game} on={on} odds={oddsOf(world, state, on, called)} />
+      {rows.some(({ isVassal }) => !isVassal) && (
+        <>
+          <CallRows game={game} rows={rows} called={called} isLocked={isLocked} onCalled={setCalled} />
+          <div className="send"><Act name={TEXT.calls.send} icon="shaking-hands" isOff={isLocked || called.length === 0} onClick={onSend} /></div>
+        </>
+      )}
+    </>
+  );
+}
+
+/** How the side of `main` will vote on what is on offer, seen from its own side. */
+function Council({ game, main, on, terms }: { game: Game; main: number; on: number; terms: Terms | null }) {
+  const { world, state } = game;
+  const war = warBetween(state, main, on);
+  return war ? <CouncilRows game={game} seats={seatsOf(world, state, war, main, terms)} wait={waitOf(state, war, main)} /> : null;
+}
+
 interface Props {
   game: Game;
   stops: Stops;
@@ -35,7 +72,7 @@ interface Props {
   /** Whether the days can go on once the last one is closed. */
   canRun: boolean;
   isLocked: boolean;
-  /** Wins over a province that has voted against joining. */
+  /** Something done in the pop-up that leaves it open: winning over a province that has voted against joining, or calling allies. */
   onOffer: (command: Command) => void;
   onDeed: (deed: Deed) => void;
   onRun: () => void;
@@ -47,12 +84,14 @@ export function StopPopup(props: Props) {
   const { current } = stops;
   if (!current || !stops.isShown) return null;
   // Another event is another pop-up, which takes the focus and settles anew.
-  return <Popup key={`${game.state.turn}/${stops.at}/${current.scene}/${current.other}`} {...props} stop={current} />;
+  return <Popup key={`${game.state.turn}/${stops.at}/${current.scene}/${current.other}/${current.on}`} {...props} stop={current} />;
 }
 
 function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, onRun }: Props & { stop: Stop }) {
   const { state, world } = game;
   const { other } = stop;
+  const offer = stop.scene === 'offer' ? state.peaceOffers.find(({ from }) => from === other) : undefined;
+  const parley = stop.scene === 'parley' ? state.parleys.find(({ by, on }) => by === other && on === stop.on) : undefined;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const isReady = useSettled(null, STOP_GRACE);
@@ -84,7 +123,7 @@ function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, 
       if (hasModifier(event) || event.key === 'Meta' || event.key === 'Control') return;
       event.stopImmediatePropagation();
       if (event.key === 'Tab') return;
-      const act = acts[['Digit1', 'Digit2'].indexOf(event.code.replace('Numpad', 'Digit'))];
+      const act = acts[['Digit1', 'Digit2', 'Digit3'].indexOf(event.code.replace('Numpad', 'Digit'))];
       const action = event.key === 'Escape' ? onClose : event.code === pauseKey ? onGoOn : act ? () => onDeed(act.deed) : null;
       if (!action && isReady) return;
       event.preventDefault();
@@ -113,6 +152,10 @@ function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, 
           {problem && <p className="problem" role="alert">{problem}</p>}
           {figures.length > 0 && <dl className="figures">{figures.map(({ name, value, isBad }) => <div key={name}><dt>{name}</dt><dd className={isBad ? 'bad' : undefined}>{value}</dd></div>)}</dl>}
           {stop.scene === 'vote' && other !== null && <BallotRows game={game} of={other} isLocked={isLocked} onCommand={onOffer} />}
+          {offer && <Council game={game} main={state.player} on={offer.from} terms={offer.terms && mirrored(offer.terms)} />}
+          {parley && parley.kind !== 'demand' && <Council game={game} main={parley.by} on={parley.on} terms={parley.terms} />}
+          {stop.scene === 'war' && other !== null && warBetween(state, other, state.player) && <Defence game={game} on={other} isLocked={isLocked} onCommand={onOffer} />}
+          {stop.scene === 'call' && other !== null && stop.on !== undefined && <Odds game={game} on={stop.on} by={other} odds={oddsOf(world, state, stop.on, [state.player], other)} />}
         </div>
         {acts.length > 0 && (
           <div className="acts">
@@ -143,7 +186,7 @@ export function WaitingStop({ game, stops }: { game: Game; stops: Stops }) {
   return (
     <button type="button" className="waiting" onClick={stops.reopen}>
       <span className="thumb"><Picture game={game} stop={current} /></span>
-      <span><b>{stopWords(game, current).title}</b><small>{needsAnswer(current) ? TEXT.stops.unanswered : TEXT.stops.left(left)}</small></span>
+      <span><b>{stopWords(game, current).title}</b><small>{current.scene === 'parley' ? TEXT.stops.agreed : needsAnswer(current) ? TEXT.stops.unanswered : TEXT.stops.left(left)}</small></span>
     </button>
   );
 }

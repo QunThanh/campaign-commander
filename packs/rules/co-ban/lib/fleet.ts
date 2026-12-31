@@ -1,4 +1,4 @@
-import { friendly } from '../../../../src/core/diplomacy.ts';
+import { friendly, isFighting } from '../../../../src/core/diplomacy.ts';
 import { attackable, canCapture, crossesSea, enemyAt, hasPort, heldByFriend, routeOf } from '../../../../src/core/march.ts';
 import { isHome } from '../../../../src/core/recruit.ts';
 import type { World } from '../../../../src/core/rules.ts';
@@ -94,7 +94,7 @@ function walks(w: World, s: GameState, corps: Corps, limit: number): Map<number,
 
 /** How many times stronger the corps is than what holds the province when it comes from the zone. */
 const oddsFrom = (w: World, s: GameState, corps: Corps, zone: number, province: number): number =>
-  w.rules.combat.attackPower(w, s, [{ ...corps, at: zone }], province) / Math.max(1, w.rules.combat.defencePower(w, s, province));
+  w.rules.combat.attackPower(w, s, [{ ...corps, at: zone }], province) / Math.max(1, w.rules.combat.defencePower(w, s, province, [corps.faction]));
 
 /** Coasts at these zones that belong to an enemy, or to nobody if that will do; the easiest first. */
 function coastsAt(w: World, s: GameState, corps: Corps, zones: ReadonlyMap<number, number>, isAnyLand = false): Coast[] {
@@ -111,7 +111,7 @@ const canLand = (w: World, corps: Corps): boolean => corps.engines === 0 && canC
 
 /** The enemy coast that is easiest to take over the sea, or null. */
 export function landingFor(w: World, s: GameState, corps: Corps): Landing | null {
-  if (!hasSea(w) || !canLand(w, corps) || !s.wars.some(({ sides }) => sides.includes(corps.faction))) return null;
+  if (!hasSea(w) || !canLand(w, corps) || !isFighting(s, corps.faction)) return null;
   const worth = coastsAt(w, s, corps, zonesInReach(w, s, corps)).filter(({ odds }) => odds > LANDING_ODDS);
   // Land that is as close on foot is no landing. Only the way that far is looked at: a search over the whole map would be too slow.
   const onFoot = isSea(s, corps.at) || worth.length === 0 ? null : walks(w, s, corps, Math.max(...worth.map(({ turns }) => turns)));

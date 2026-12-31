@@ -53,8 +53,8 @@ test('no long frames while a turn of 10,000 provinces at war is worked out', asy
   const { busy, result, save } = await page.evaluate(async () => {
     const { game } = (globalThis as unknown as { __e2e: { game: Game } }).__e2e;
     const state = structuredClone(game.state);
-    const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-    state.wars = state.factions.slice(1).map((_, i) => ({ sides: [i, i + 1], since: 1, stakes: [none, none] }));
+    const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+    state.wars = state.factions.slice(1).map((_, i) => ({ sides: [i, i + 1], since: 1, stakes: [none, none], helpers: [[], []], quiet: [0, 0] }));
     game.replace(state);
     const nextFrame = () => new Promise<number>((done) => requestAnimationFrame(done));
     for (let i = 0; i < 20; i++) await nextFrame();

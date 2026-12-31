@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Game } from '../../src/core/game.ts';
 import type { GameState, TurnEvent } from '../../src/core/state.ts';
@@ -157,3 +159,12 @@ export const nextTurnBrings = (page: Page, events: readonly TurnEvent[], change:
 
 /** The sounds that have begun since the app was started. */
 export const soundsOf = (page: Page): Promise<string[]> => page.evaluate(() => [...((globalThis as { __sounds?: string[] }).__sounds ?? [])]);
+
+/** Pictures for a look by eye: SHOTS=<folder> npx playwright test. */
+export const shot = async (page: Page, name: string) => {
+  if (!process.env.SHOTS) return;
+  const folder = path.resolve(process.env.SHOTS);
+  mkdirSync(folder, { recursive: true });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(folder, `${name}.png`) });
+};

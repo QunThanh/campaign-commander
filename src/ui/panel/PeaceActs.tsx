@@ -1,7 +1,9 @@
 import { ceasefireProblem, type Command, type Problem } from '../../core/commands.ts';
+import { mayVote } from '../../core/council.ts';
 import { warBetween } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import { mayDemand } from '../../core/peace.ts';
+import type { GameState, War } from '../../core/state.ts';
 import type { IconName } from '../icons.ts';
 import { countryProblemWords, paymentWords, percentWords, TEXT } from '../words.ts';
 import { Act } from './parts.tsx';
@@ -16,6 +18,9 @@ interface Props {
 }
 
 const { country: LABEL } = TEXT;
+
+/** Turns until the side of `main` may vote on peace again, 0 when now. */
+export const waitOf = (state: GameState, war: War, main: number): number => (mayVote(state, war, main) ? 0 : (war.quiet[war.sides[0] === main ? 0 : 1] ?? state.turn) - state.turn);
 
 /** The ways to end the war with a country, or nothing without one. */
 export function PeaceActs({ game, faction, isLocked, onCommand, onDemand, onTerms }: Props) {

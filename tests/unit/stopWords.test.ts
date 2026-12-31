@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { Game } from '../../src/core/game.ts';
-import type { TurnEvent } from '../../src/core/state.ts';
+import type { Parley, TurnEvent } from '../../src/core/state.ts';
 import { gatherStops, stopActs } from '../../src/ui/stops.ts';
 import { stopActWords, stopWords } from '../../src/ui/words.ts';
 import { testGame } from '../helpers/world.ts';
@@ -348,4 +348,142 @@ test('a new vassal: what it pays, and when its land can be asked for', () => {
   expect(told([sworn(true)])).toEqual([{ ...all, title: 'third phải làm chư hầu của bạn' }]);
   s.turn = 14;
   expect(told([sworn(false)])[0]!.figures.at(-1)).toBe('Hỏi nhập đất được: ngay');
+});
+
+describe('calls to a war', () => {
+  const allies = () => {
+    const made = testGame({ links: 'home-near near-far far-isle isle-cove', factions: { me: 'home', foe: 'near', pal: 'far isle', third: 'cove' }, wars: ['pal-foe'], alliances: ['me-pal', 'me-third'] });
+    const game = new Game(made.w, made.s, async (state) => ({ state, events: [] }));
+    const wordsOf = (events: TurnEvent[]) => gatherStops(game.state, events).map((stop) => ({ ...stopWords(game, stop), acts: stopActs(made.w, game.state, stop).map((act) => stopActWords(game, stop, act)) }));
+    return { ...made, game, wordsOf };
+  };
+
+  test('an ally calls the player, who learns what no costs', () => {
+    const { w, s, wordsOf } = allies();
+    w.bundle.balance.calls.refused = -12;
+    s.calls = [{ from: 2, on: 1 }];
+    s.opinions = { '0-1': -20, '0-2': 64 };
+    expect(wordsOf([])).toEqual([{
+      title: 'pal gọi bạn cùng đánh foe', text: 'pal đang đánh foe. Tham chiến thì foe và mọi nước cùng phe họ thành kẻ thù của bạn, và bạn có phần khi chia đất. Hết lượt mà chưa trả lời là từ chối.',
+      figures: [{ name: 'Thân thiện với pal', value: '64', isBad: false }, { name: 'Thân thiện với foe', value: '−20', isBad: true }],
+      acts: [{ name: 'Tham chiến', note: 'Đánh foe cùng pal' }, { name: 'Từ chối', note: '−12 thân thiện với pal' }],
+    }]);
+    s.wars[0]!.sides = [1, 2];
+    expect(wordsOf([])[0]?.text).toMatch(/^foe đánh pal\. /);
+  });
+
+  test('a purchase that the war would end is told before', () => {
+    const { s, wordsOf } = allies();
+    s.calls = [{ from: 2, on: 1 }];
+    s.annexations = [{ by: 0, of: 1, left: 3, perTurn: 20, prices: { 1: 100 } }];
+    expect(wordsOf([])[0]?.text).toContain('Việc nhập đất của foe sẽ dừng, tiền đã trả mất.');
+  });
+
+  test('who has come and who has not', () => {
+    const { w, wordsOf } = allies();
+    Object.assign(w.bundle.balance.calls, { refused: -15, retry: 5 });
+    const yes: TurnEvent = { type: 'joinedWar', faction: 2, by: 0, on: 1 };
+    const no: TurnEvent = { type: 'callRefused', faction: 3, by: 0, on: 1 };
+    expect(wordsOf([yes, no])).toMatchObject([{ title: '1 trong 2 đồng minh tham chiến', text: 'Cùng bạn đánh foe: pal. Từ chối: third, giảm 15 thân thiện, 5 lượt nữa mới gọi lại được.' }]);
+    expect(wordsOf([yes])).toMatchObject([{ title: 'pal tham chiến cùng bạn', text: 'Cùng bạn đánh foe: pal.' }]);
+    expect(wordsOf([no])).toMatchObject([{ title: 'third từ chối tham chiến', text: 'Từ chối: third, giảm 15 thân thiện, 5 lượt nữa mới gọi lại được.' }]);
+  });
+});
+
+describe('peace for a side of several countries', () => {
+  const [ME, FOE, PAL] = [0, 1, 2];
+  const helping = (kind: Parley['kind'], more: Partial<Parley> = {}) => {
+    const made = testGame({ links: 'home-near near-far far-isle', factions: { me: 'home', foe: 'near far', pal: 'isle' }, alliances: ['me-pal'], wars: ['pal-foe'], helpers: ['pal-foe:me'], money: { foe: 5000 } });
+    const { rules } = made.w;
+    made.w.rules = { ...rules, peace: { ...rules.peace, score: () => ({ progress: 1, points: 9.5 }) } };
+    made.s.turn = 13;
+    made.s.occupier[1] = ME + 1;
+    made.s.parleys = [{ by: PAL, on: FOE, kind, terms: null, demand: null, isAnswer: false, ...more }];
+    const game = new Game(made.w, made.s, async (state) => ({ state, events: [] }));
+    const wordsOf = (events: TurnEvent[] = []) => gatherStops(game.state, events).map((stop) => ({ ...stopWords(game, stop), acts: stopActs(made.w, game.state, stop).map((act) => stopActWords(game, stop, act)) }))[0]!;
+    return { ...made, game, wordsOf };
+  };
+
+  test('a white one: what the player gets, and what a no means', () => {
+    const { s, wordsOf } = helping('white');
+    const [first] = [wordsOf()];
+    expect(first.title).toBe('pal muốn kết thúc chiến tranh với foe');
+    expect(first.text).toMatch(/^Hòa trắng: hai bên trả lại đất đã chiếm của nhau\. Bạn nhận [\d.]+ tiền\. Chống 2 lần liền thì bạn tách ra đánh tiếp một mình\. Hết lượt mà chưa trả lời là đồng ý\.$/);
+    expect(first.figures).toEqual([{ name: 'Điểm của riêng bạn', value: '9,5' }, { name: 'Đã đánh nhau', value: '12 lượt' }]);
+    expect(first.acts.map(({ name }) => name)).toEqual(['Đồng ý', 'Đánh tiếp']);
+    expect(first.acts[1]!.note).toBe('Bỏ phiếu chống, lần 1');
+    s.wars[0]!.helpers[0][0]!.against = 1;
+    const second = wordsOf();
+    expect(second.text).toContain('Bạn đã chống 1 lần. Chống lần nữa mà phe vẫn hòa thì bạn phải đánh tiếp một mình.');
+    expect(second.acts[1]!.note).toBe('Chống lần 2: phe hòa thì bạn đánh một mình');
+  });
+
+  test('one with terms, by the ally or by the enemy', () => {
+    const terms = { take: [1], give: [], money: 600, helped: [{ faction: ME, money: 300 }] };
+    const mine = helping('terms', { terms }).wordsOf();
+    expect(mine.text).toMatch(/^Phe bạn được: NEAR và 900 tiền\. Phần của bạn: NEAR và 300 tiền\. Đất chiếm còn lại thì trả nhau\. /);
+    expect(mine.acts).toMatchObject([{ name: 'Đồng ý', note: 'Bạn nhận NEAR và 300 tiền' }, { name: 'Đánh tiếp' }, { name: 'Chia đất', note: 'Mở bàn hòa' }]);
+    const theirs = helping('terms', { terms: { take: [], give: [3], money: -200 }, isAnswer: true });
+    theirs.s.occupier[3] = FOE + 1;
+    expect(theirs.wordsOf().text).toMatch(/^foe ngỏ lời hòa đàm phán\. Phe bạn mất: ISLE và 200 tiền\. Phần của bạn: không gì cả\. /);
+  });
+
+  test('a war that is won: the player chooses first', () => {
+    const { wordsOf } = helping('demand', { demand: { provinces: [2], men: 0, money: 0, shares: [{ faction: ME, provinces: [1], money: 0 }] } });
+    expect(wordsOf()).toMatchObject({
+      title: 'pal muốn kết thúc chiến tranh với foe', text: 'pal đã đủ điểm để ra điều kiện nên không cần biểu quyết. Bạn chọn phần của mình trước, rồi tới các nước kia. Hết lượt mà chưa chia thì game tự chia.',
+      acts: [{ name: 'Chia đất', note: 'Mở bàn hòa' }, { name: 'Để game tự chia', note: 'Bạn nhận NEAR' }],
+    });
+  });
+
+  test('what came of it, for whoever only helped', () => {
+    const { s, wordsOf } = helping('white');
+    s.parleys = [];
+    s.wars = [];
+    s.truces = [{ sides: [ME, FOE], until: 48 }];
+    s.owner[1] = ME + 1;
+    const settled = wordsOf([{ type: 'settled', by: PAL, with: FOE, take: [1, 2], give: [], money: 600, helped: [{ faction: ME, money: 300 }], resting: [ME] }]);
+    expect(settled).toMatchObject({ title: 'Pal và foe đã hòa', text: 'Cuộc chiến bạn giúp đã kết thúc. Bạn nhận NEAR và 300 tiền. Đất chiếm còn lại đã trả nhau.' });
+    expect(wordsOf([{ type: 'ceasefire', sides: [PAL, FOE], payer: FOE, money: 900, shares: [{ faction: ME, money: 480 }], resting: [ME] }]).text).toBe('Cuộc chiến bạn giúp đã kết thúc. Bạn nhận 480 tiền. Đất chiếm còn lại đã trả nhau.');
+    expect(wordsOf([{ type: 'peace', winner: PAL, loser: FOE, provinces: [2], men: 0, money: 0, shares: [{ faction: ME, provinces: [1], money: 0 }], resting: [ME] }]).text).toContain('Bạn nhận NEAR.');
+    expect(wordsOf([{ type: 'peace', winner: FOE, loser: PAL, provinces: [3], men: 0, money: 0, resting: [ME] }])).toMatchObject({ title: 'Pal và foe đã hòa', text: 'Cuộc chiến bạn giúp đã kết thúc. Đất chiếm còn lại đã trả nhau.' });
+  });
+});
+
+describe('peace of the player with helpers on either side', () => {
+  const [ME, FOE, PAL, THEIRS] = [0, 1, 2, 3];
+  const told = (...events: TurnEvent[]) => {
+    const { w, s } = testGame({ links: 'home-near near-far far-isle isle-cove', factions: { me: 'home near', foe: 'cove', pal: 'far', theirs: 'isle' } });
+    s.truces = [{ sides: [ME, FOE], until: 36 }];
+    const game = new Game(w, s, async (state) => ({ state, events: [] }));
+    return stopWords(game, gatherStops(s, events)[0]!);
+  };
+  const theirs: TurnEvent = { type: 'splitOff', faction: THEIRS, from: FOE, on: ME };
+
+  test('land and money of an ally are not called the player\'s', () => {
+    const settled: TurnEvent = { type: 'settled', by: ME, with: FOE, take: [1, 2], give: [], money: 600, helped: [{ faction: PAL, money: 300 }], lands: [{ faction: PAL, provinces: [2] }], resting: [PAL] };
+    expect(told(settled).text).toBe('Chiến tranh kết thúc. Bạn nhận NEAR và 600 tiền. Pal nhận FAR và 300 tiền. Đất chiếm còn lại đã trả nhau.');
+    const { with: _, ...rest } = settled;
+    expect(told({ ...rest, by: FOE, with: ME, take: [], give: [1, 2], money: -600, helped: undefined }).text).toBe('Chiến tranh kết thúc. Bạn nhận NEAR và 600 tiền. Pal nhận FAR. Đất chiếm còn lại đã trả nhau.');
+    expect(told({ type: 'ceasefire', sides: [ME, FOE], payer: FOE, money: 1200, shares: [{ faction: PAL, money: 600 }], resting: [PAL] }).text)
+      .toBe('Chiến tranh kết thúc. Hai bên đã trả lại đất chiếm của nhau. Họ đã trả 1.200 tiền: bạn nhận 600, pal nhận 600.');
+  });
+
+  test('who goes on fighting', () => {
+    const truce: TurnEvent = { type: 'ceasefire', sides: [ME, FOE], payer: null, money: 0, resting: [] };
+    expect(told(theirs, truce)).toMatchObject({ title: 'foe nhận hòa trắng', text: 'Chiến tranh kết thúc. Hai bên đã trả lại đất chiếm của nhau. Theirs không chịu hòa nên vẫn đánh tiếp với bạn, muốn dừng thì phải hòa riêng.' });
+    expect(told({ type: 'splitOff', faction: PAL, from: ME, on: FOE }, truce).text).toContain('Pal không chịu hòa nên đánh tiếp foe một mình, bạn không phải đánh cùng.');
+    expect(told(theirs)).toEqual({ title: 'Theirs vẫn đánh tiếp với bạn', text: 'Theirs không chịu hòa nên vẫn đánh tiếp với bạn, muốn dừng thì phải hòa riêng.', figures: [] });
+  });
+
+  test('whose help has ended with it', () => {
+    expect(told({ type: 'leftWar', faction: ME, by: PAL, on: FOE })).toEqual({ title: 'Bạn thôi giúp pal đánh foe', text: 'Bạn đã hòa với foe nên cũng thôi giúp pal đánh họ, điểm của bạn trong cuộc chiến đó mất.', figures: [] });
+    expect(told({ type: 'leftWar', faction: PAL, by: ME, on: FOE })).toEqual({ title: 'Pal thôi giúp bạn đánh foe', text: 'Pal đã hòa với foe nên thôi giúp bạn đánh họ, điểm của nước này trong cuộc chiến mất.', figures: [] });
+  });
+
+  test('allies of the enemy that come at once', () => {
+    const joined: TurnEvent = { type: 'joinedWar', faction: THEIRS, by: FOE, on: ME };
+    expect(told(joined)).toMatchObject({ title: 'Theirs tham chiến cùng foe đánh bạn', text: 'Cùng foe đánh bạn: theirs.' });
+    expect(told(joined, { type: 'joinedWar', faction: PAL, by: ME, on: FOE })).toMatchObject({ title: 'pal tham chiến cùng bạn', text: 'Cùng bạn đánh foe: pal. Cùng foe đánh bạn: theirs.' });
+  });
 });

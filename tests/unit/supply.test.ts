@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { random, randomIndex } from '../../src/core/random.ts';
 import { startGame } from '../../src/core/setup.ts';
+import type { War } from '../../src/core/state.ts';
 import { LORDS, mockup, toMockup } from '../helpers/mockup.ts';
 import { landOnly, realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
@@ -85,7 +86,7 @@ test('strain matches the mockup on random positions', async () => {
   for (let round = 0; round < 40; round++) {
     const s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed: round });
     s.corps = s.corps.filter((c) => c.faction < LORDS.length);
-    const war = (enemy: number) => ({ sides: [0, enemy] as [number, number], since: 1, stakes: [{ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 }, { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 }] as never });
+    const war = (enemy: number) => ({ sides: [0, enemy] as [number, number], since: 1, stakes: [{ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} }, { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} }] as never, helpers: [enemy === 4 ? [{ faction: 2, men: 0, lost: 0, against: 0 }] : [], []] as War['helpers'], quiet: [0, 0] as [number, number] });
     s.wars = [war(4), war(5)];
     s.alliances = [{ sides: [0, 2], until: 999, since: 1 }];
     s.owner = s.owner.map((owner) => (owner > LORDS.length ? 0 : random(dice) < 0.2 ? [1, 3, 5, 6][randomIndex(dice, 4)]! : owner));

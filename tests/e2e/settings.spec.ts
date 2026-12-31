@@ -170,8 +170,8 @@ test('a pop-up shows the keys of its own buttons', async () => {
   await play(page);
   await changeState(page, (s) => {
     s.owner = [1, 1, 1, 2];
-    const stake = { land: {}, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
-    s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }] }];
+    const stake = { land: {}, capital: 0, landPoints: 60, men: 20_000, killed: 0, killedBy: {} };
+    s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }], helpers: [[], []], quiet: [0, 0] }];
     s.peaceOffers = [{ from: 1, terms: null }];
   });
   await stopReady(page);
@@ -201,8 +201,8 @@ const loseLand = (page: Page) => changeState(page, (s) => {
   s.occupier = [0, 0, 0, 0];
   s.wall = s.wall.map(() => 0);
   s.truces = [];
-  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
-  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }] }];
+  const stake = { land: { 0: 12, 1: 2, 2: 2, 3: 12 }, capital: 0, landPoints: 60, men: 20_000, killed: 0, killedBy: {} };
+  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }], helpers: [[], []], quiet: [0, 0] }];
   const corps = (id: number, faction: number, at: number, men: number) => ({ ...s.corps[0]!, id, number: id, faction, at, order: null, engaged: false, resting: false, raised: men, full: men, lost: 0, units: [{ ...s.corps[0]!.units[0]!, men }] });
   s.corps = [corps(1, 0, 0, 3000), { ...corps(2, 1, 3, 15_000), order: { type: 'attack', to: 2 } }];
   s.nextCorpsId = 3;

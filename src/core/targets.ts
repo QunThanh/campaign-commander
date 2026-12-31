@@ -39,5 +39,5 @@ export function oddsOf(w: World, s: GameState, corps: Corps, province: number): 
     return { ...other, units: [{ class: w.bundle.balance.regularClass, lag: 0, men: menOf(other) }], order: null, wins: 0 };
   };
   const seen: GameState = { ...s, corps: s.corps.map(known) };
-  return combat.attackPower(w, s, attackersWith(w, s, corps, province), province) / Math.max(1, combat.defencePower(w, seen, province));
+  return combat.attackPower(w, s, attackersWith(w, s, corps, province), province) / Math.max(1, combat.defencePower(w, seen, province, [corps.faction]));
 }

@@ -149,7 +149,7 @@ describe('unowned land and neighbours', () => {
 });
 
 describe('allies', () => {
-  const board = () => play({ links: 'me-target friend-target', factions: { me: 'me', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'] });
+  const board = () => play({ links: 'me-target friend-target', factions: { me: 'me', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'], helpers: ['me-enemy:ally'] });
 
   test('join an attack of the player next to them, in the same turn, and stop when it is called off', () => {
     const { w, s, p, corps } = board();
@@ -177,8 +177,17 @@ describe('allies', () => {
     }
   });
 
+  test('do nothing against the enemy while they have not been called', () => {
+    const { w, s, p, corps } = board();
+    s.wars[0]!.helpers = [[], []];
+    const mine = corps('me', 'me', 5000);
+    const friend = corps('ally', 'friend', 9000);
+    const { state } = applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: p('target') } });
+    expect(state.corps.find(({ id }) => id === friend.id)?.order).toEqual({ type: 'defend' });
+  });
+
   test('stay out of a hopeless attack, and of one that is still on its way', () => {
-    const { w, s, p, corps } = play({ links: 'far-me me-target friend-target', factions: { me: 'me far', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'] });
+    const { w, s, p, corps } = play({ links: 'far-me me-target friend-target', factions: { me: 'me far', ally: 'friend', enemy: 'target' }, wars: ['me-enemy'], alliances: ['me-ally'], helpers: ['me-enemy:ally'] });
     const mine = corps('me', 'far', 9000);
     corps('ally', 'friend', 500);
     const { state } = applyCommand(w, s, { type: 'order', corps: mine.id, order: { type: 'attack', to: p('target') } });

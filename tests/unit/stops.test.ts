@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { applyCommand } from '../../src/core/commands.ts';
-import { menOf, type GameState, type TurnEvent } from '../../src/core/state.ts';
+import { menOf, type GameState, type Parley, type TurnEvent } from '../../src/core/state.ts';
+import { stopReasons } from '../../src/ui/clock.ts';
 import { answersTo, gatherStops, isFromState, needsAnswer, OPTIONAL_SCENES, SCENES, stopActs, wantedStops, type SceneId, type Stop } from '../../src/ui/stops.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
@@ -46,6 +47,8 @@ const EVENTS: [string, SceneId, number | null, TurnEvent][] = [
   ['pledgeDue', 'pledge', null, { type: 'pledgeDue', province: 1, left: 3 }],
   ['pledgeBroken', 'pledge', null, { type: 'pledgeBroken', province: 1, by: 0 }],
   ['allied', 'allied', 2, { type: 'allied', by: 0, with: 2, accepted: true }],
+  ['joinedWar', 'called', 1, { type: 'joinedWar', faction: 2, by: 0, on: 1 }],
+  ['callRefused', 'called', 1, { type: 'callRefused', faction: 2, by: 0, on: 1 }],
   ['sworn', 'sworn', 2, { type: 'sworn', lord: 0, vassal: 2, isForced: false, left: [] }],
 ];
 test.each(EVENTS)('%s gives the scene %s', (_, scene, other, event) => {
@@ -263,9 +266,9 @@ test('what was promised can be begun at once', () => {
   expect(actsOf(game, due).map(({ id }) => id)).toEqual(['goTo']);
 });
 
-test('all kinds can be switched off but an offer and a vote', () => {
-  expect(OPTIONAL_SCENES).toEqual(SCENES.filter((scene) => scene !== 'offer' && scene !== 'vote'));
-  expect(OPTIONAL_SCENES).toHaveLength(17);
+test('all kinds can be switched off but those that wait for a word', () => {
+  expect(OPTIONAL_SCENES).toEqual(SCENES.filter((scene) => !['offer', 'call', 'parley', 'vote'].includes(scene)));
+  expect(OPTIONAL_SCENES).toHaveLength(18);
 });
 
 test('a kind that is switched off has no pop-up, the others keep their order', () => {
@@ -325,4 +328,119 @@ describe('answers that have a pop-up', () => {
     s.outcome = 'won';
     expect(gatherStops(s, [allied(), sworn()])).toEqual([]);
   });
+});
+
+describe('calls to a war', () => {
+  /** The ally `pal` (3) fights the foe and calls me. */
+  const called = () => {
+    const game = testGame({
+      links: 'home-near near-far far-isle isle-cove', factions: { me: 'home', foe: 'near', third: 'far', pal: 'isle', other: 'cove' }, wars: ['pal-foe', 'pal-third'], alliances: ['me-pal'],
+    });
+    game.s.calls = [{ from: 3, on: 1 }, { from: 3, on: 2 }];
+    return game;
+  };
+
+  test('each is there without any event, for each enemy, and has to be answered', () => {
+    const { w, s } = called();
+    const stops = gatherStops(s, []);
+    expect(stops).toEqual([{ scene: 'call', other: 3, on: 1, events: [] }, { scene: 'call', other: 3, on: 2, events: [] }]);
+    expect([stops.map(needsAnswer), stops.map(isFromState), wantedStops(stops, OPTIONAL_SCENES)]).toEqual([[true, true], [true, true], stops]);
+    // The event of the turn that brought it does not tell it twice.
+    expect(gatherStops(s, [{ type: 'called', by: 3, to: 0, on: 1 }])).toHaveLength(2);
+    expect(stopActs(w, s, stops[1]!)).toEqual([
+      { id: 'join', kind: 'main', deed: { type: 'command', commands: [{ type: 'answerCall', from: 3, on: 2, accept: true }] } },
+      { id: 'decline', kind: 'danger', deed: { type: 'command', commands: [{ type: 'answerCall', from: 3, on: 2, accept: false }] } },
+    ]);
+    const leftAfter = (accept: boolean) => gatherStops(applyCommand(w, s, { type: 'answerCall', from: 3, on: 2, accept }).state, []).map(({ on }) => on);
+    expect(leftAfter(true)).toEqual([1]);
+    // Whoever has just said no is not asked by the same country for some turns.
+    expect(leftAfter(false)).toEqual([]);
+  });
+
+  test('one that has lost its reason is not asked about any more', () => {
+    const { s } = called();
+    s.wars = s.wars.slice(1);
+    expect(gatherStops(s, []).map(({ on }) => on)).toEqual([2]);
+  });
+
+  test('those the player has called answer in one pop-up, the others are no answer', () => {
+    const answers: TurnEvent[] = [{ type: 'joinedWar', faction: 3, by: 0, on: 1 }, { type: 'callRefused', faction: 4, by: 0, on: 1 }];
+    const others: TurnEvent[] = [{ type: 'warDeclared', by: 0, on: 1, just: true }, { type: 'joinedWar', faction: 2, by: 1, on: 0 }];
+    // Allies of the enemy that come at once are new enemies, which nobody may miss.
+    expect(answersTo(0, [{ type: 'declareWar', on: 1, call: [3, 4] }], [...others, ...answers])).toEqual([others[1], ...answers]);
+    expect(answersTo(0, [{ type: 'callAllies', on: 1, allies: [3, 4] }], answers)).toEqual(answers);
+    expect(answersTo(0, [{ type: 'declareWar', on: 1 }], others)).toEqual([others[1]]);
+    // The player knows what it has said itself.
+    expect(answersTo(0, [{ type: 'answerCall', from: 3, on: 1, accept: true }], [{ type: 'joinedWar', faction: 0, by: 3, on: 1 }])).toEqual([]);
+    const { s } = called();
+    s.calls = [];
+    expect(only(s, answers)).toEqual({ scene: 'called', other: 1, events: answers });
+    expect(only(s, [others[1]!, ...answers])).toEqual({ scene: 'called', other: 1, events: [others[1], ...answers] });
+  });
+});
+
+describe('an ally wants peace in the war the player helps in', () => {
+  const [ME, FOE, PAL] = [0, 1, 2];
+  const asked = (kind: Parley['kind'], more: Partial<Parley> = {}) => {
+    const game = testGame({
+      links: 'home-near near-far far-isle', factions: { me: 'home', foe: 'near far', pal: 'isle' }, alliances: ['me-pal'], wars: ['pal-foe'], helpers: ['pal-foe:me'], money: { foe: 5000 },
+    });
+    game.s.occupier[game.p('near')] = ME + 1;
+    const terms = kind === 'terms' ? { take: [game.p('near')], give: [], money: 0 } : null;
+    game.s.parleys = [{ by: PAL, on: FOE, kind, terms, demand: null, isAnswer: false, ...more }];
+    // The points are not what this is about.
+    const { rules } = game.w;
+    game.w.rules = { ...rules, peace: { ...rules.peace, score: () => ({ progress: 1, points: 99 }) } };
+    return game;
+  };
+  const answer = (accept: boolean) => ({ type: 'command', commands: [{ type: 'answerParley', by: PAL, on: FOE, accept }] });
+  const idsOf = ({ w, s }: TestGame) => stopActs(w, s, only(s, [])).map(({ id }) => id);
+
+  test('it waits for a word, with a vote for or against', () => {
+    const { w, s } = asked('white');
+    const stop = only(s, []);
+    expect(stop).toEqual({ scene: 'parley', other: PAL, on: FOE, events: [] });
+    expect([needsAnswer(stop), isFromState(stop)]).toEqual([true, true]);
+    expect(stopActs(w, s, stop)).toEqual([{ id: 'agree', kind: 'main', deed: answer(true) }, { id: 'fightOn', kind: 'danger', deed: answer(false) }]);
+    s.wars = [];
+    expect(gatherStops(s, [])).toEqual([]);
+  });
+
+  test('where there is land to share a table can be opened, but what the enemy offers is taken or left', () => {
+    expect([idsOf(asked('terms')), idsOf(asked('terms', { isAnswer: true }))]).toEqual([['agree', 'fightOn', 'divide'], ['agree', 'fightOn']]);
+    const { w, s } = asked('terms');
+    expect(stopActs(w, s, only(s, [])).at(-1)?.deed).toEqual({ type: 'parley', by: PAL, on: FOE });
+  });
+
+  test('a war that is won is ended without a vote', () => {
+    expect(idsOf(asked('demand', { demand: { provinces: [], men: 0, money: 0 } }))).toEqual(['divide', 'agree']);
+  });
+
+  test('what comes of it is told, also to those who only helped', () => {
+    const { s } = asked('white');
+    s.parleys = [];
+    s.truces = [{ sides: [ME, FOE], until: 36 }];
+    const over: TurnEvent[] = [
+      { type: 'ceasefire', sides: [PAL, FOE], payer: null, money: 0, resting: [ME] }, { type: 'settled', by: PAL, with: FOE, take: [], give: [], money: 0, resting: [ME] },
+      { type: 'peace', winner: PAL, loser: FOE, provinces: [], men: 0, money: 0, resting: [ME] }, { type: 'peace', winner: FOE, loser: PAL, provinces: [], men: 0, money: 0, resting: [ME] },
+    ];
+    expect(over.map((event) => scenesOf(s, [event]))).toEqual(over.map(() => [['truce', FOE]]));
+    for (const event of over) expect(answersTo(ME, [{ type: 'answerParley', by: PAL, on: FOE, accept: true }], [event])).toEqual([event]);
+    expect(answersTo(ME, [{ type: 'demandPeace', from: FOE, demand: { provinces: [], men: 0, money: 0 } }], [{ type: 'peace', winner: ME, loser: FOE, provinces: [], men: 0, money: 0, resting: [PAL] }])).toEqual([]);
+  });
+});
+
+test('whoever goes on fighting after a peace, or helps no more, is told with it', () => {
+  const [ME, FOE, PAL, THEIRS] = [0, 1, 2, 3];
+  const { s } = testGame({ links: 'home-near near-far far-isle', factions: { me: 'home', foe: 'near', pal: 'far', theirs: 'isle' } });
+  s.truces = [{ sides: [ME, FOE], until: 36 }];
+  const truce: TurnEvent = { type: 'ceasefire', sides: [ME, FOE], payer: null, money: 0 };
+  const theirs: TurnEvent = { type: 'splitOff', faction: THEIRS, from: FOE, on: ME };
+  const mine: TurnEvent = { type: 'splitOff', faction: PAL, from: ME, on: FOE };
+  const left: TurnEvent = { type: 'leftWar', faction: ME, by: PAL, on: FOE };
+  const other: TurnEvent = { type: 'splitOff', faction: THEIRS, from: PAL, on: FOE };
+  expect(only(s, [theirs, mine, truce, left])).toEqual({ scene: 'truce', other: FOE, events: [theirs, mine, truce, left] });
+  // Also when the player has only said yes to what they asked.
+  expect(answersTo(ME, [{ type: 'answerCeasefire', from: FOE, accept: true }], [theirs, mine, truce, left, other])).toEqual([theirs, mine, left]);
+  expect(stopReasons(s, [theirs, mine, left, other], [])).toEqual([theirs, mine, left]);
 });

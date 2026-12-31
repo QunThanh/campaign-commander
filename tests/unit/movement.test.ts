@@ -21,7 +21,7 @@ test('routes match the mockup while fighting one enemy', async () => {
   // The mockup knows no chieftains; without them their land is ordinary unowned land.
   s.owner = s.owner.map((owner) => (owner > LORDS.length ? 0 : owner));
   s.corps = s.corps.filter((c) => c.faction < LORDS.length);
-  s.wars.push({ sides: [0, LORDS.indexOf('dct')], since: 1, stakes: [{ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 }, { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 }] });
+  s.wars.push({ sides: [0, LORDS.indexOf('dct')], since: 1, stakes: [{ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} }, { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} }], helpers: [[], []], quiet: [0, 0] });
   const mock = mockup('o2');
   const game = toMockup(mock, s);
   let compared = 0;

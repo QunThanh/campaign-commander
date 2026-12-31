@@ -14,8 +14,8 @@ const three = (): Files => editJson(tinyPacks(), 'campaigns/thu/campaign.json', 
 const open = async () => {
   const started = await openCampaign({ PACKS_DIR: await writePacks(three()) });
   await changeState(started.page, (s) => {
-    const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-    s.wars = [{ sides: [0, 2], since: 1, stakes: [none, none] }];
+    const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+    s.wars = [{ sides: [0, 2], since: 1, stakes: [none, none], helpers: [[], []], quiet: [0, 0] }];
     s.alliances = [{ sides: [0, 1], until: 99, since: 1 }];
   });
   return started;

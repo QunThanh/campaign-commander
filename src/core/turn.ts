@@ -1,4 +1,6 @@
-import { alliesOf, hostile, vassalsOf, warBetween, warsBehind } from './diplomacy.ts';
+import { answerCall } from './calls.ts';
+import { concludeParley } from './council.ts';
+import { fightersOf, hostile, warBetween, warsBehind } from './diplomacy.ts';
 import { payAnnexations } from './annex.ts';
 import { advanceVassals } from './vassals.ts';
 import { advanceAssimilation } from './assimilation.ts';
@@ -95,7 +97,7 @@ function dropSmallCorps(t: Turn): void {
 /** Corps at home recover, the computer builds and raises new ones, and the people grow. Whoever is at war thinks of corps first. */
 function recruit({ w, s, weakened, assaulted, shelled }: Turn): void {
   recoverCorps(w, s, (corps) => weakened.has(corps.id) || assaulted.has(corps.at) || shelled.has(corps.at));
-  const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
+  const isAtWar = fightersOf(s);
   const all = s.factions.map((_, i) => i);
   w.rules.ai.build(w, s, all.filter((faction) => !isAtWar.has(faction)));
   w.rules.ai.recruit(w, s);
@@ -140,12 +142,10 @@ function removeLost({ s, events }: Turn): void {
   });
 }
 
-/** Ends the game when the player has no land left, or no lord remains besides the player, its allies and their vassals. Own vassals still have to be annexed. */
+/** Ends the game when the player has no land left, or no other lord remains. Allies and own vassals are lords like all others: vassals have to be annexed. */
 export function judge(s: GameState): TurnEvent[] {
   if (s.outcome) return [];
-  const allies = alliesOf(s, s.player);
-  const ours = new Set([s.player, ...allies, ...allies.flatMap((one) => vassalsOf(s, one))]);
-  const rivals = s.factions.some((faction, i) => faction.alive && faction.kind === 'major' && !ours.has(i));
+  const rivals = s.factions.some((faction, i) => faction.alive && faction.kind === 'major' && i !== s.player);
   s.outcome = !s.factions[s.player]?.alive ? 'lost' : rivals ? null : 'won';
   return s.outcome ? [{ type: 'gameOver', outcome: s.outcome }] : [];
 }
@@ -174,6 +174,8 @@ function play(t: Turn): void {
   s.renewals = [];
   // Not answering is an answer.
   for (const { from } of [...s.peaceOffers]) refuseCeasefire(w, s, from, s.player);
+  for (const { from, on } of [...s.calls]) events.push(...answerCall(w, s, from, on, false));
+  for (const parley of [...s.parleys]) events.push(...concludeParley(w, s, parley, true));
   for (const corps of [...s.corps]) march(t, corps);
   clashes(t);
   bombard(t);

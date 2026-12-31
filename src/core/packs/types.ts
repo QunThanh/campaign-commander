@@ -92,6 +92,13 @@ export const VASSAL_NUMBERS = [
 export const VOTE_NUMBERS = [
   'base', 'perOpinion', 'culture', 'religion', 'stabilityFrom', 'perStability', 'peoplePerPoint', 'peopleMax', 'capital', 'passAt', 'step', 'stepPrice', 'stepMost', 'maxAdded', 'spareTurns', 'maxWishes', 'warnTurns',
 ] as const;
+/** Chances that an ally joins a war when it is called, the friendliness a no costs, after how many turns it can be called again, and what joining costs with the enemy. */
+export const CALL_NUMBERS = ['base', 'perPoint', 'attacked', 'hatesThem', 'friendOfThem', 'unjust', 'busy', 'outmatched', 'min', 'max', 'refused', 'retry', 'joined'] as const;
+/**
+ * Votes of a side on peace: chances that a helper is for it, a good share being from `goodFrom` of its points on and heavy losses from `bledFrom` of its men on.
+ * Then the share of all votes that has to be passed, the most one country has, after how many votes against it in a row a helper leaves, and how many turns to wait after a no.
+ */
+export const COUNCIL_NUMBERS = ['base', 'goodShare', 'goodFrom', 'nothing', 'losing', 'bled', 'bledFrom', 'hatesThem', 'min', 'max', 'passAbove', 'mostWeight', 'splitAfter', 'retry'] as const;
 /** How many tickets a country begins with and can keep, and after how many turns there is another one. */
 export const TICKET_NUMBERS = ['start', 'most', 'every'] as const;
 /** What an advantage of the player changes. */
@@ -169,6 +176,8 @@ export interface Balance {
   vassals: Numbers<typeof VASSAL_NUMBERS>;
   tickets: Numbers<typeof TICKET_NUMBERS>;
   vote: Numbers<typeof VOTE_NUMBERS>;
+  calls: Numbers<typeof CALL_NUMBERS>;
+  council: Numbers<typeof COUNCIL_NUMBERS>;
   /** By id. The stories before a campaign give them to the player. */
   boons: Record<string, Boon>;
 }

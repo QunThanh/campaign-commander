@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { random } from '../../src/core/random.ts';
 import type { GameState } from '../../src/core/state.ts';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, clickMap, colorsAt, isClose, openList, openWar, screenOf, setOverlayVisible, stateOf, stopReady } from './helpers.ts';
+import { changeState, clickMap, colorsAt, isClose, openList, openWar, screenOf, setOverlayVisible, shot, stateOf, stopReady } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -21,12 +21,12 @@ const open = async () => {
 
 /** I hold both provinces of the other country, c and d, but own neither. */
 const winning = (page: Page) => changeState(page, (s) => {
-  const mine = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
-  const theirs = { land: { 2: 2, 3: 12 }, capital: 3, landPoints: 14, men: 2000, killed: 2000 };
+  const mine = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} };
+  const theirs = { land: { 2: 2, 3: 12 }, capital: 3, landPoints: 14, men: 2000, killed: 2000, killedBy: {} };
   s.owner[2] = 2;
   s.occupier[2] = 1;
   s.occupier[3] = 1;
-  s.wars = [{ sides: [0, 1], since: 1, stakes: [mine, theirs] }];
+  s.wars = [{ sides: [0, 1], since: 1, stakes: [mine, theirs], helpers: [[], []], quiet: [0, 0] }];
   s.corps = s.corps.filter((corps) => corps.faction === 0);
 });
 
@@ -90,11 +90,11 @@ test('a ceasefire that is offered can be taken', async () => {
 
 /** I hold c, they hold b, and nobody has won yet. */
 const undecided = (page: Page, more: { peaceOffers?: unknown[]; random?: number } = {}) => changeState(page, (s, extra) => {
-  const stake = (land: Record<number, number>, capital: number) => ({ land, capital, landPoints: Object.values(land).reduce((sum, one) => sum + one, 0), men: 5000, killed: 0 });
+  const stake = (land: Record<number, number>, capital: number) => ({ land, capital, landPoints: Object.values(land).reduce((sum, one) => sum + one, 0), men: 5000, killed: 0, killedBy: {} });
   s.owner[1] = 1;
   s.owner[2] = s.owner[3] = 2;
   s.occupier = [0, 2, 1, 0];
-  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake({ 0: 12, 1: 2 }, 0), stake({ 2: 2, 3: 12 }, 3)] }];
+  s.wars = [{ sides: [0, 1], since: 1, stakes: [stake({ 0: 12, 1: 2 }, 0), stake({ 2: 2, 3: 12 }, 3)], helpers: [[], []], quiet: [0, 0] }];
   Object.assign(s, extra);
 }, more);
 
@@ -208,5 +208,136 @@ test('the panel of a country closes when the country is gone', async () => {
   await changeState(page, (s) => { s.factions[1]!.alive = false; s.owner[3] = 1; s.corps = s.corps.filter((corps) => corps.faction === 0); });
   await expect(side(page).getByRole('region', { name: 'Nước', exact: true })).toHaveCount(0);
   await expect(side(page).getByRole('heading', { name: 'Tỉnh D' })).toBeVisible();
+  await close();
+});
+
+/** I own a, the enemy b and c, and an ally d. `helps`: whether it is the ally who helps me, or I who help the ally. */
+const together = (page: Page, more: { helps: 'pal' | 'me'; isWon: boolean; parley?: 'demand' | 'white' | 'terms'; random?: number }) => changeState(page, (s, { helps, isWon, parley, random: seed }) => {
+  const [me, foe, pal] = [0, 1, 2];
+  s.factions = [...s.factions, { ...structuredClone(s.factions[foe]!), id: 'third', name: 'Phe Vàng', color: '#d8b020', capital: 3, money: 0 }];
+  s.factions[foe]!.capital = 2;
+  s.owner = [me + 1, foe + 1, foe + 1, pal + 1];
+  s.occupier = isWon ? [0, me + 1, pal + 1, 0] : [0, parley === 'terms' ? me + 1 : 0, 0, 0];
+  s.corps = s.corps.filter((corps) => corps.faction === me);
+  s.alliances = [{ sides: [me, pal], until: s.turn + 30, since: 1 }];
+  s.truces = [];
+  s.refusals = [];
+  const killed = isWon ? { killed: 20_000, killedBy: { [helps === 'pal' ? pal : me]: 10_000 } } : { killed: 0, killedBy: {} };
+  const mine = { land: { 0: 12 }, capital: 0, landPoints: 12, men: 20_000, killed: 0, killedBy: {} };
+  const theirs = { land: { 1: 2, 2: 12 }, capital: 2, landPoints: 14, men: 20_000, ...killed };
+  const [leader, helper] = helps === 'pal' ? [me, pal] : [pal, me];
+  s.wars = [{ sides: [leader, foe], since: s.turn, stakes: [mine, theirs], helpers: [[{ faction: helper, men: 5000, lost: 0, against: 0 }], []], quiet: [0, 0] }];
+  if (parley) s.parleys = [{ by: pal, on: foe, kind: parley, terms: parley === 'terms' ? { take: [1], give: [], money: 0 } : null, demand: parley === 'demand' ? { provinces: [], men: 0, money: 0 } : null, isAnswer: false }];
+  if (seed !== undefined) s.random = seed;
+}, more);
+const table = (page: Page) => side(page).getByRole('region', { name: 'Ra điều kiện' });
+const partOf = (page: Page, name: RegExp) => table(page).getByRole('group', { name: 'Phần của từng nước' }).getByRole('button', { name });
+
+test('land won together: the player chooses first, and may change what the ally gets', async () => {
+  const { page, close } = await open();
+  await together(page, { helps: 'pal', isWon: true });
+  await openWar(page, 'Phe Xanh');
+  await button(page, 'Ra điều kiện').click();
+  await expect(partOf(page, /^Bạn/)).toHaveAttribute('aria-pressed', 'true');
+  await pickProvince(page, 'b');
+  await expect(table(page).getByRole('checkbox', { name: 'Tỉnh B' })).toBeChecked();
+  // The part of the computer is there already.
+  await expect(table(page).getByRole('checkbox', { name: /^Tỉnh C.*phần của Phe Vàng/ })).not.toBeChecked();
+  await partOf(page, /^Phe Vàng/).click();
+  await expect(table(page).getByRole('checkbox', { name: 'Tỉnh C' })).toBeChecked();
+  await expect(table(page).getByRole('checkbox', { name: /^Tỉnh B.*phần của bạn/ })).toBeDisabled();
+  await expect(table(page).getByRole('checkbox', { name: /chư hầu/ })).toHaveCount(0);
+  const money = table(page).getByRole('spinbutton', { name: /tiền/ });
+  await money.fill('200');
+  await shot(page, 'chia-dat');
+  await money.fill('9999999');
+  await expect(table(page).getByText(/^Phe Vàng: /)).toBeVisible();
+  await expect(button(page, 'Ký hòa bình')).toBeDisabled();
+  await money.fill('200');
+  await button(page, 'Ký hòa bình').click();
+  await expect(table(page)).toHaveCount(0);
+  const { owner, wars, factions } = await stateOf(page);
+  expect([owner, wars, factions[2]!.money]).toEqual([[1, 1, 3, 3], [], 200]);
+  await close();
+});
+
+test('an ally that is against peace: the war goes on, and three turns later it is asked again', async () => {
+  const { page, close } = await open();
+  // The first roll is a no, whatever the ally thinks.
+  let seed = 0;
+  while (random({ random: seed } as GameState) <= 0.96) seed++;
+  await together(page, { helps: 'pal', isWon: false, random: seed });
+  await openWar(page, 'Phe Xanh');
+  const votes = side(page).getByRole('group', { name: 'Phe bạn biểu quyết' });
+  await expect(votes).toContainText(/Phe Vàng50% số phiếu\d+% thuận/);
+  await shot(page, 'bieu-quyet');
+  await button(page, /^Hòa trắng/).click();
+  await expect(page.getByText(/Phe bạn không thuận hòa với Phe Xanh: Phe Vàng chống\. 3 lượt nữa mới biểu quyết lại được\./).first()).toBeVisible();
+  await expect(votes).toContainText('đã chống 1 lần');
+  await expect(votes).toContainText('Còn 3 lượt mới biểu quyết lại được.');
+  await expect(button(page, /^Hòa trắng/)).toBeDisabled();
+  // Two sure yeses: the ally and the enemy.
+  let yes = 0;
+  const rolls = (from: number) => { const s = { random: from } as GameState; return [random(s), random(s)]; };
+  while (!rolls(yes).every((roll) => roll < 0.05)) yes++;
+  await changeState(page, (s, seedOfYes) => { s.turn += 3; s.random = seedOfYes; }, yes);
+  await button(page, /^Hòa trắng/).click();
+  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh nhận hòa trắng' })).toBeVisible();
+  expect((await stateOf(page)).wars).toEqual([]);
+  await close();
+});
+
+test('the ally the player helps has won: the player shares out the land', async () => {
+  const { page, close } = await open();
+  await together(page, { helps: 'me', isWon: true, parley: 'demand' });
+  const asked = page.getByRole('alertdialog', { name: 'Phe Vàng muốn kết thúc chiến tranh với Phe Xanh' });
+  await expect(asked).toBeVisible();
+  await expect(asked.getByRole('button', { name: /^Đánh tiếp/ })).toHaveCount(0);
+  await stopReady(page);
+  await shot(page, 'dong-minh-muon-hoa');
+  await asked.getByRole('button', { name: /^Chia đất/ }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(page.locator('.waiting')).toContainText('Hết lượt này là đồng ý');
+  await table(page).getByRole('checkbox', { name: /^Tỉnh B/ }).click();
+  await button(page, 'Ký hòa bình').click();
+  await expect(page.getByRole('alertdialog', { name: 'Phe Vàng và Phe Xanh đã hòa' })).toContainText('Bạn nhận Tỉnh B');
+  const { owner, wars, parleys } = await stateOf(page);
+  expect([owner[1], wars, parleys]).toEqual([1, [], []]);
+  await close();
+});
+
+test('the player votes on a white peace of its ally', async () => {
+  const { page, close } = await open();
+  await together(page, { helps: 'me', isWon: false, parley: 'white' });
+  await stopReady(page);
+  await expect(page.locator('.event').getByRole('group', { name: 'Phe bạn biểu quyết' })).toContainText('chờ bạn');
+  await shot(page, 'bo-phieu-hoa-trang');
+  await page.locator('.event').getByRole('button', { name: /^Đánh tiếp/ }).click();
+  await expect(page.locator('.event')).toHaveCount(0);
+  await expect(page.getByText(/Phe Vàng không thuận hòa với Phe Xanh: Bạn chống/).first()).toBeVisible();
+  const { wars } = await stateOf(page);
+  expect([wars.length, wars[0]!.helpers[0][0]!.against]).toEqual([1, 1]);
+  await close();
+});
+
+test('the player shares out the terms of its ally, whose own losses are not the player\'s to choose', async () => {
+  const { page, close } = await open();
+  await together(page, { helps: 'me', isWon: false, parley: 'terms' });
+  await stopReady(page);
+  await shot(page, 'dam-phan-cua-dong-minh');
+  await page.locator('.event').getByRole('button', { name: /^Chia đất/ }).click();
+  const terms = side(page).getByRole('region', { name: 'Hòa đàm phán' });
+  await expect(terms.getByRole('checkbox', { name: /^Tỉnh B.*Bạn nhận/ })).toBeChecked();
+  await expect(terms.getByRole('group', { name: 'Phe bạn biểu quyết' })).toContainText('chờ bạn');
+  await expect(terms.getByText('Phe Vàng quyết phần này')).toBeVisible();
+  await expect(terms.getByRole('spinbutton', { name: /^Đòi tiền cho Phe Vàng/ })).toBeVisible();
+  await expect(terms.getByRole('spinbutton', { name: /^Đòi tiền cho bạn.*Trả thẳng cho bạn/ })).toBeVisible();
+  await expect(terms.getByRole('heading', { name: 'Phe Vàng đưa' })).toBeVisible();
+  await expect(terms.getByText('Họ không chiếm tỉnh nào của Phe Vàng.')).toBeVisible();
+  await expect(terms.getByText(/phiếu\. Bạn còn/)).toHaveCount(0);
+  await shot(page, 'ban-dam-phan');
+  await terms.getByRole('button', { name: 'Đồng ý, chia như vậy' }).click();
+  await expect(terms).toHaveCount(0);
+  expect((await stateOf(page)).parleys).toEqual([]);
   await close();
 });

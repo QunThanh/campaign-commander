@@ -66,7 +66,7 @@ export const shippedRules = (): Rules => {
 };
 
 /** A computer that does nothing, so tests about the turn see only the orders they give. */
-const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], answerVotes: () => [], recruit: () => {}, build: () => {}, govern: () => {}, savings: () => Infinity, repairBudget: (_w, s) => s.factions.map(({ money }) => money) };
+const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], shares: () => [], claims: () => ({ provinces: [], men: 0, money: 0 }), answerVotes: () => [], recruit: () => {}, build: () => {}, govern: () => {}, savings: () => Infinity, repairBudget: (_w, s) => s.factions.map(({ money }) => money) };
 
 export interface Setup {
   /** "a-b b-c": provinces are created in order of appearance, 10 km apart on a line. */
@@ -90,6 +90,8 @@ export interface Setup {
   tickets?: Record<string, number>;
   wars?: string[];
   alliances?: string[];
+  /** "me-foe:ally": the ally helps `me` in the war between `me` and `foe`. */
+  helpers?: string[];
   /** "lord-vassal" */
   vassals?: string[];
   /** Use the shipped computer player instead of an idle one. */
@@ -164,10 +166,17 @@ export function testGame(setup: Setup): TestGame {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
     wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), autoRepair: false, militiaLost: owner.map(() => 0), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
     people: [...people], peak: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
-    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], consents: [], ballots: [], pledges: owner.map(() => null), truces: [], refusals: [], peaceOffers: [], renewals: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
+    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], consents: [], ballots: [], pledges: owner.map(() => null), truces: [], refusals: [], peaceOffers: [], calls: [], parleys: [], renewals: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
   };
   const pair = (text: string): [number, number] => { const [a = '', b = ''] = text.split('-'); return [f(a), f(b)]; };
-  s.wars = (setup.wars ?? []).map((text) => ({ sides: pair(text), since: 1, stakes: [emptyStake(), emptyStake()] }));
+  s.wars = (setup.wars ?? []).map((text) => ({ sides: pair(text), since: 1, stakes: [emptyStake(), emptyStake()], helpers: [[], []], quiet: [0, 0] }));
+  for (const text of setup.helpers ?? []) {
+    const [war = '', helper = ''] = text.split(':');
+    const [by, on] = pair(war);
+    const found = s.wars.find(({ sides }) => sides.includes(by) && sides.includes(on));
+    if (!found) throw new Error(`no war ${war}`);
+    found.helpers[found.sides[0] === by ? 0 : 1].push({ faction: f(helper), men: 0, lost: 0, against: 0 });
+  }
   s.alliances = (setup.alliances ?? []).map((text) => ({ sides: pair(text), until: 999, since: -99 }));
 
   for (const [lord, vassal] of (setup.vassals ?? []).map(pair)) {
@@ -192,5 +201,5 @@ export function testGame(setup: Setup): TestGame {
 }
 
 /** For tests about who fights whom. Tests about points use declareWar(). */
-const emptyStake = (): Stake => ({ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 });
+const emptyStake = (): Stake => ({ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} });
 export const warBetween = (s: GameState, a: number, b: number): War | undefined => s.wars.find(({ sides }) => sides.includes(a) && sides.includes(b));

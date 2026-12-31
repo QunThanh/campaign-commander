@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { hostile, lordOf, truceBetween, warBetween } from '../../src/core/diplomacy.ts';
-import { connectedOf, declareWar, demandProblem, eliminate, priceOf, settle, signPeace, type Demand } from '../../src/core/peace.ts';
+import { hostile, lordOf, principalOf, recordKilled, truceBetween, warBetween } from '../../src/core/diplomacy.ts';
+import { connectedOf, declareWar, demandProblem, eliminate, priceOf, settle, signPeace } from '../../src/core/peace.ts';
 import { proposeCeasefire } from '../../src/core/settlement.ts';
-import { opinionOf } from '../../src/core/relations.ts';
-import { menOf, type War } from '../../src/core/state.ts';
+import { breakAlliance, opinionOf } from '../../src/core/relations.ts';
+import { swear } from '../../src/core/vassals.ts';
+import { menOf, type War, type Demand } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
@@ -509,5 +510,76 @@ describe('making a beaten country a vassal', () => {
     expect(demandProblem(w, s, war, 0, { provinces: [], men: 0, money: 0, vassal: true })).toBeNull();
     signPeace(w, s, war, 0, { provinces: [], men: 0, money: 0, vassal: true });
     expect([lordOf(s, 1), hostile(s, 0, 2), hostile(s, 0, 3), hostile(s, 2, 3)]).toEqual([0, false, true, false]);
+  });
+});
+
+describe('points of each country on one side', () => {
+  const [ME, ENEMY, PAL, PAGE] = [0, 1, 2, 3];
+  /** The example of HUONG_DI.md with a helper of `me`, which has a vassal. */
+  const both = () => {
+    const game = testGame({
+      links: [...LAND.map((id) => `home-${id}`), 'home-friend', 'friend-page'].join(' '), factions: { me: 'home', enemy: LAND.join(' '), pal: 'friend', page: 'page' },
+      buildings: { ...Object.fromEntries(LAND.map((id) => [id, THREE])), cap: [...THREE, 'medic'] }, alliances: ['me-pal'], vassals: ['pal-page'],
+    });
+    const { w, s, p, corps } = game;
+    corps('enemy', 'cap', 21_000);
+    corps('enemy', 'p1', 20_000);
+    declareWar(w, s, ME, ENEMY);
+    const war = s.wars[0]!;
+    war.helpers[0].push({ faction: PAL, men: 5000, lost: 0, against: 0 });
+    const take = (by: number, ...ids: string[]) => { for (const id of ids) s.occupier[p(id)] = by + 1; };
+    const score = (country: number) => { const { progress, points } = w.rules.peace.score(w, s, war, country); return { progress: Number(progress.toFixed(6)), points: Number(points.toFixed(6)) }; };
+    return { ...game, war, take, score };
+  };
+
+  test('both together reach 80%, each with its own points', () => {
+    const { take, score } = both();
+    take(ME, 'cap', 'p1', 'p2');
+    take(PAL, 'p3', 'p4', 'p5', 'p6');
+    expect([score(ME), score(PAL)]).toEqual([{ progress: 0.8, points: 24 }, { progress: 0.8, points: 20 }]);
+  });
+
+  test('men count for whoever killed them', () => {
+    const { war, score } = both();
+    Object.assign(war.stakes[1], { killed: 5000, killedBy: { [PAL]: 2000 } });
+    expect([score(ME), score(PAL)]).toEqual([{ progress: 0.05, points: 3 }, { progress: 0.05, points: 2 }]);
+  });
+
+  test('more than everything is shared by what each has done', () => {
+    const { war, take, score } = both();
+    take(ME, 'cap', 'p1', 'p2', 'p3');
+    take(PAL, 'p4', 'p5', 'p6');
+    Object.assign(war.stakes[1], { killed: 41_000, killedBy: { [PAL]: 20_500 } });
+    const [mine, theirs] = [score(ME), score(PAL)];
+    expect([mine.progress, mine.points + theirs.points]).toEqual([1, expect.closeTo(64, 5)]);
+    expect(mine.points / theirs.points).toBeCloseTo((29 + 20.5) / (15 + 20.5), 5);
+  });
+
+  test('what a vassal takes counts for its lord, and land of a third country for nobody', () => {
+    const { s, take, score } = both();
+    take(PAGE, 'p1');
+    expect([score(ME).points, score(PAL).points, principalOf(s, PAGE, ENEMY), principalOf(s, PAL, ENEMY)]).toEqual([0, 5, PAL, PAL]);
+    s.wars[0]!.helpers[0] = [];
+    expect([score(ME)]).toEqual([{ progress: 0, points: 0 }]);
+  });
+
+  test('a helper that leaves takes its points with it, one that joins the group of the other leaves them there', () => {
+    const killed = (change: (game: ReturnType<typeof both>) => void) => {
+      const game = both();
+      Object.assign(game.war.stakes[1], { killed: 5000, killedBy: { [PAL]: 2000 } });
+      change(game);
+      return [game.war.stakes[1].killed, game.war.stakes[1].killedBy];
+    };
+    expect(killed(({ w, s }) => { breakAlliance(w, s, ME, PAL); })).toEqual([3000, {}]);
+    expect(killed(({ w, s }) => { swear(w, s, ME, PAL, false); })).toEqual([5000, {}]);
+  });
+
+  test('the losses of a helper and the men it killed are written down', () => {
+    const { s, war } = both();
+    recordKilled(s, ENEMY, PAGE, 300);
+    recordKilled(s, ENEMY, ME, 500);
+    recordKilled(s, PAL, ENEMY, 700);
+    recordKilled(s, ME, ENEMY, 900);
+    expect([war.stakes[1].killed, war.stakes[1].killedBy, war.helpers[0][0]!.lost, war.stakes[0].killed]).toEqual([800, { [PAL]: 300 }, 700, 900]);
   });
 });

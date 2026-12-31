@@ -1,10 +1,10 @@
 import { dropOrder, partiesOf, shellCorps, type Turn } from './battle.ts';
 import { friendly, hostile } from './diplomacy.ts';
 import type { Graph } from './graph.ts';
-import { enemyAt, heldByFriend } from './march.ts';
+import { enemyAt, guardsOf, heldByFriend } from './march.ts';
 import type { World } from './rules.ts';
 import { wallFell } from './works.ts';
-import { corpsAt, FULL_WALL, holderOf, menOf, moveCorps, type Corps, type GameState } from './state.ts';
+import { FULL_WALL, holderOf, menOf, moveCorps, type Corps, type GameState } from './state.ts';
 
 export type BombardProblem = 'badTarget' | 'friendly' | 'needsWar' | 'noSiege' | 'noWall' | 'tooFar';
 
@@ -68,7 +68,7 @@ export function bombard(t: Turn): void {
     const by = corps.some((one) => one.faction === s.player) ? s.player : (corps[0]?.faction ?? 0);
     const holder = holderOf(s, province) - 1;
     const { men: share, militia: missing } = w.rules.combat.shelling(w, before - wall);
-    const guards = corpsAt(s, province).filter((one) => heldByFriend(s, one.faction, province));
+    const guards = guardsOf(s, province, corps.map(({ faction }) => faction));
     const own = shellCorps(t, guards.filter(({ faction }) => faction === s.player), share);
     const men = own + shellCorps(t, guards.filter(({ faction }) => faction !== s.player), share);
     // Guests on the player's side are told of; who else is behind a foreign wall stays hidden.

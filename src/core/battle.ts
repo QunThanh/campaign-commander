@@ -1,6 +1,6 @@
 import { friendly, hostile, principalOf, recordKilled } from './diplomacy.ts';
 import { creditWin } from './experience.ts';
-import { attackable, canCapture, enemyAt, heldByFriend, routeOf } from './march.ts';
+import { attackable, canCapture, enemyAt, guardsOf, heldByFriend, routeOf } from './march.ts';
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
@@ -146,11 +146,13 @@ function encounterAt({ s, arrived }: Turn, province: number): Encounter | null {
   const here = corpsAt(s, province).filter((corps) => !(arrived.has(corps.id) && corps.order?.type === 'attack' && corps.order.to === province));
   const defenders = here.filter((corps) => heldByFriend(s, corps.faction, province));
   const intruders = here.filter((corps) => defenders.some((other) => hostile(s, corps.faction, other.faction)));
-  if (intruders.length > 0) return { intruders, others: defenders, walls: true };
+  const fighting = (corps: readonly Corps[], foes: readonly Corps[]) => corps.filter(({ faction }) => foes.some((foe) => hostile(s, faction, foe.faction)));
+  // Friends who have no quarrel with the other side keep out of it.
+  if (intruders.length > 0) return { intruders, others: fighting(defenders, intruders), walls: true };
   // Two armies may also meet on the land of somebody who does not take part.
   for (const first of here) {
     const others = here.filter((corps) => hostile(s, corps.faction, first.faction));
-    if (others.length > 0) return { intruders: here.filter((corps) => friendly(s, corps.faction, first.faction)), others, walls: false };
+    if (others.length > 0) return { intruders: fighting(here.filter((corps) => friendly(s, corps.faction, first.faction)), others), others, walls: false };
   }
   return null;
 }
@@ -277,10 +279,11 @@ function planAssault(t: Turn, province: number, candidates: Corps[]): Assault | 
   const side = strongestSide(t, candidates.filter((corps) => canCapture(w, corps) && attackable(s, corps.faction, province)), province);
   if (side.length === 0) return null;
   const chance = luck(t);
+  const attackers = side.map(({ faction }) => faction);
   return {
     province, side, attacker: leaderOf(s, side), luck: chance,
-    defenders: corpsAt(s, province).filter((corps) => heldByFriend(s, corps.faction, province)),
-    attack: combat.attackPower(w, s, side, province) * chance, defence: combat.defencePower(w, s, province), joint: combat.jointBonus(w, s, side, province),
+    defenders: guardsOf(s, province, attackers),
+    attack: combat.attackPower(w, s, side, province) * chance, defence: combat.defencePower(w, s, province, attackers), joint: combat.jointBonus(w, s, side, province),
   };
 }
 

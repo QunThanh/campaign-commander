@@ -1,6 +1,6 @@
 import type { Graph } from './graph.ts';
 import type { Bundle, Difficulty, PackIssue } from './packs/types.ts';
-import type { Corps, CorpsKind, GameState, PactKind, TurnEvent, Unit, War } from './state.ts';
+import type { Corps, CorpsKind, Demand, GameState, PactKind, Share, TurnEvent, Unit, War } from './state.ts';
 
 export const RULE_FILES = ['combat', 'movement', 'supply', 'vision', 'recruit', 'economy', 'stability', 'peace', 'relations', 'setup', 'ai'] as const;
 /** "rules/<folder>/combat" -> the default export of that file */
@@ -17,6 +17,10 @@ export interface Income { tax: number; buildings: number; ports: number; trade: 
 /** In whole money, as it reaches the treasury. */
 export const totalOf = ({ tax, buildings, ports, trade, tribute }: Income): number => Math.round(tax + buildings + ports + trade + tribute);
 
+/** What makes an ally more or less willing to join a war. */
+export type JoinReason = 'ally' | 'attacked' | 'hatesThem' | 'friendOfThem' | 'unjust' | 'busy' | 'outmatched';
+/** What makes a helper more or less willing to end a war. */
+export type VoteReason = 'base' | 'goodShare' | 'nothing' | 'losing' | 'bled' | 'hatesThem';
 export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak' | 'boon';
 
 /** What speaks for or against joining another country. */
@@ -26,7 +30,8 @@ export type SupportReason = 'base' | 'opinion' | 'culture' | 'religion' | 'stabi
 export interface Rules {
   combat: {
     attackPower(w: World, s: GameState, attackers: Corps[], province: number): number;
-    defencePower(w: World, s: GameState, province: number): number;
+    /** `against`: the attackers, since only those who fight them defend it; without it everybody on the side of the holder does. */
+    defencePower(w: World, s: GameState, province: number, against?: readonly number[]): number;
     /** Men who hold a province besides the corps when none of them is missing. */
     militia(w: World, s: GameState, province: number): number;
     /** Power of corps that meet on the road, without walls or militia. */
@@ -110,7 +115,8 @@ export interface Rules {
     /** Everything each country can throw into a war, land and men, in points; all of them in one pass. */
     strengths(w: World, s: GameState): number[];
     provincePoints(w: World, s: GameState, province: number, isCapital: boolean): number;
-    score(w: World, s: GameState, war: War, attacker: number): { progress: number; points: number };
+    /** How far the side of a country has come, and the points of that country alone: a main country or a helper. */
+    score(w: World, s: GameState, war: War, country: number): { progress: number; points: number };
     landPrice(w: World, war: War, loser: number, province: number): number;
     menPerPoint(w: World): number;
     moneyPerPoint(w: World): number;
@@ -124,6 +130,10 @@ export interface Rules {
   relations: {
     /** Chance that `other` accepts an alliance with `asker`, and what it is made of. */
     allianceChance(w: World, s: GameState, asker: number, other: number): { chance: number; reasons: { reason: AllianceReason; value: number }[] };
+    /** Chance that `to` joins the war of `by`, its ally, against `on`, also before it is declared. `isAttacked`: `by` has not begun it. */
+    joinChance(w: World, s: GameState, by: number, to: number, on: number, isAttacked: boolean): { chance: number; reasons: { reason: JoinReason; value: number }[] };
+    /** Chance that a helper is for a peace that gives it `gets` points, when it has earned `points` in the war. */
+    peaceVote(w: World, s: GameState, war: War, helper: number, gets: number, points: number): { chance: number; reasons: { reason: VoteReason; value: number }[] };
     /** Chance that `other` goes on with an alliance or a peace when `by` asks. */
     renewChance(w: World, s: GameState, by: number, other: number, kind: PactKind): number;
     /** Chance that a weaker ally agrees to become the vassal of `lord`. */
@@ -147,6 +157,10 @@ export interface Rules {
     /** Allies join attacks the player has ordered next to them. Runs after every player order, so it must not use random numbers. */
     joinPlayer(w: World, s: GameState): void;
     diplomacy(w: World, s: GameState): TurnEvent[];
+    /** What each helper of the winner would choose out of what `demand` leaves, those with most points first. Whoever has a share in it already is left out. */
+    shares(w: World, s: GameState, war: War, winner: number, demand: Demand): Share[];
+    /** Everything a winner of the computer asks for, with the shares of its helpers. The player chooses first when it is one of them; `first` is what it wants, else that is worked out as well. */
+    claims(w: World, s: GameState, war: War, winner: number, first?: Share): Demand;
     /** Countries of the computer decide what to do about provinces that have just voted against joining them. The votes of the player are left alone. */
     answerVotes(w: World, s: GameState): TurnEvent[];
     /** Raises new corps for the countries of the computer. */
@@ -172,9 +186,9 @@ export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & strin
   economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion', 'safeMoney', 'inflation', 'assimilationCost'],
   stability: ['change', 'isRioting', 'foreignShare', 'rebels'],
   peace: ['strengths', 'provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'vassalPrice', 'ceasefireChance', 'termsChance'],
-  relations: ['allianceChance', 'renewChance', 'vassalChance', 'annexPrice', 'agreeChance', 'support', 'persuadePrice'],
+  relations: ['allianceChance', 'joinChance', 'peaceVote', 'renewChance', 'vassalChance', 'annexPrice', 'agreeChance', 'support', 'persuadePrice'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],
-  ai: ['orders', 'joinPlayer', 'diplomacy', 'answerVotes', 'recruit', 'build', 'govern', 'savings', 'repairBudget'],
+  ai: ['orders', 'joinPlayer', 'diplomacy', 'shares', 'claims', 'answerVotes', 'recruit', 'build', 'govern', 'savings', 'repairBudget'],
 };
 
 /** Picks each rule file from the nearest pack that has it. `dirs` is the pack itself, then the packs it extends. */

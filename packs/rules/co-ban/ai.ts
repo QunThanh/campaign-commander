@@ -1,16 +1,18 @@
 import { assimilate, isWorthAssimilating } from '../../../src/core/assimilation.ts';
-import { enemiesOf, friendly, friendsOf, hostile, lordOf, warBetween } from '../../../src/core/diplomacy.ts';
+import { enemiesOf, fightersOf, friendly, friendsOf, helpedBy, hostile, lordOf, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
 import { sendHome, taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
-import { canDeclareWar, declareWar, demandProblem, priceOf, provincesOf, signPeace, type Demand } from '../../../src/core/peace.ts';
+import { canDeclareWar, connectedOf, declareWar, demandProblem, priceOf, provincesOf, signPeace } from '../../../src/core/peace.ts';
 import { random, randomIndex } from '../../../src/core/random.ts';
 import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/core/recruit.ts';
 import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
 import type { TaxLevel } from '../../../src/core/packs/types.ts';
 import { totalOf, type Rules, type World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type Terms, type TurnEvent, type War } from '../../../src/core/state.ts';
-import { heldFrom, leadOf, proposeCeasefire, proposeTerms } from '../../../src/core/settlement.ts';
+import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Demand, type Effort, type GameState, type Order, type Share, type Terms, type TurnEvent, type War } from '../../../src/core/state.ts';
+import { needsPlayer, openParley } from '../../../src/core/council.ts';
+import { isTheirs, pointsOf } from '../../../src/core/spoils.ts';
+import { heldFrom, leadOf, partyOf, proposeCeasefire, proposeTerms, receiverOf } from '../../../src/core/settlement.ts';
 import { construct } from '../../../src/core/works.ts';
 import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, spendable, wageOfNew, type Purse } from './lib/budget.ts';
 import { answerVotes, court, courted, renewPacts } from './lib/court.ts';
@@ -69,7 +71,7 @@ const DEFEND: Order = { type: 'defend' };
 
 /** How many times stronger the attackers are than what holds the province. */
 const odds = (w: World, s: GameState, attackers: Corps[], province: number): number =>
-  w.rules.combat.attackPower(w, s, attackers, province) / Math.max(1, w.rules.combat.defencePower(w, s, province));
+  w.rules.combat.attackPower(w, s, attackers, province) / Math.max(1, w.rules.combat.defencePower(w, s, province, attackers.map(({ faction }) => faction)));
 
 /** The neighbour that is easiest to take among those that fit. */
 function easiest(w: World, s: GameState, corps: Corps, fits: (province: number) => boolean): { province: number; odds: number } | null {
@@ -286,14 +288,14 @@ function guards(s: GameState): Set<number> {
 /** Less than demandProblem() forgives, so the demand always stays possible. */
 const ROUNDING = 1e-7;
 
-/** As much land as the points buy: the capital first, then the provinces with most points. What is left buys money. With `vassal` that is paid for first. */
-export function bestDemand(w: World, s: GameState, war: War, winner: number, vassal = false): Demand {
+/** As much land as the points buy: the capital first, then the provinces with most points. What is left buys money. With `vassal` that is paid for first. `first` is what a helper gets before it. */
+export function bestDemand(w: World, s: GameState, war: War, winner: number, vassal = false, first?: Share): Demand {
   const loser = war.sides[0] === winner ? war.sides[1] : war.sides[0];
   const capital = s.factions[loser]?.capital;
   const price = (province: number) => w.rules.peace.landPrice(w, war, loser, province);
   const ranked = s.owner.flatMap((owner, province) => (owner === loser + 1 ? [province] : []))
     .sort((a, b) => Number(b === capital) - Number(a === capital) || price(b) - price(a) || a - b);
-  let demand: Demand = { provinces: [], men: 0, money: 0, ...(vassal ? { vassal } : {}) };
+  let demand: Demand = { provinces: [], men: 0, money: 0, ...(vassal ? { vassal } : {}), ...(first ? { shares: [first] } : {}) };
   for (;;) {
     const next = ranked.map((province) => ({ ...demand, provinces: [...demand.provinces, province] }))
       .find((more) => !demand.provinces.includes(more.provinces.at(-1) as number) && demandProblem(w, s, war, winner, more) === null);
@@ -301,7 +303,50 @@ export function bestDemand(w: World, s: GameState, war: War, winner: number, vas
     demand = next;
   }
   const left = w.rules.peace.score(w, s, war, winner).points - priceOf(w, s, war, winner, demand);
-  return { ...demand, money: Math.max(0, Math.min(s.factions[loser]?.money ?? 0, Math.floor(left * w.rules.peace.moneyPerPoint(w) + ROUNDING))) };
+  return { ...demand, money: Math.max(0, Math.min((s.factions[loser]?.money ?? 0) - (first?.money ?? 0), Math.floor(left * w.rules.peace.moneyPerPoint(w) + ROUNDING))) };
+}
+
+/** The same for a helper: the best provinces that are left, then money. `most`: how many provinces it may take. */
+function bestShare(w: World, s: GameState, war: War, faction: number, loser: number, taken: ReadonlySet<number>, moneyLeft: number, most: number): Share {
+  const price = (province: number) => w.rules.peace.landPrice(w, war, loser, province);
+  const open = provincesOf(s, loser).filter((province) => !taken.has(province) && isTheirs(s, war, loser, province)).sort((a, b) => price(b) - price(a) || a - b);
+  const provinces: number[] = [];
+  let left = pointsOf(w, s, war, faction);
+  while (provinces.length < most) {
+    const next = open.find((province) => !provinces.includes(province) && price(province) <= left && connectedOf(w, s, faction, [...provinces, province]).length > provinces.length);
+    if (next === undefined) break;
+    provinces.push(next);
+    left -= price(next);
+  }
+  return { faction, provinces, money: Math.max(0, Math.min(Math.floor(moneyLeft), Math.floor(left * w.rules.peace.moneyPerPoint(w) + ROUNDING))) };
+}
+
+/** Everybody chooses out of what those before it have left: the player first, then those with most points. */
+function divide(w: World, s: GameState, war: War, winner: number, demand: Demand): Share[] {
+  const side = war.sides[0] === winner ? 0 : 1;
+  const loser = war.sides[side === 0 ? 1 : 0];
+  const given = demand.shares ?? [];
+  const taken = new Set([...demand.provinces, ...given.flatMap(({ provinces }) => provinces)]);
+  const points = new Map(helpedBy(s, war, side).filter((one) => !given.some(({ faction }) => faction === one)).map((faction) => [faction, pointsOf(w, s, war, faction)]));
+  const order = [...points.keys()].sort((a, b) => Number(b === s.player) - Number(a === s.player) || (points.get(b) ?? 0) - (points.get(a) ?? 0) || a - b);
+  let moneyLeft = Math.max(0, s.factions[loser]?.money ?? 0) - given.reduce((sum, { money }) => sum + money, demand.money);
+  return order.map((faction) => {
+    // A country that has to obey keeps something to live on.
+    const most = provincesOf(s, loser).length - taken.size - Number(demand.vassal === true);
+    const share = bestShare(w, s, war, faction, loser, taken, moneyLeft, most);
+    for (const province of share.provinces) taken.add(province);
+    moneyLeft -= share.money;
+    return share;
+  });
+}
+
+function claims(w: World, s: GameState, war: War, winner: number, first?: Share): Demand {
+  const [side, loser] = war.sides[0] === winner ? [0, war.sides[1]] as const : [1, war.sides[0]] as const;
+  const money = Math.max(0, s.factions[loser]?.money ?? 0);
+  const isHelped = helpedBy(s, war, side).includes(s.player);
+  const own = bestDemand(w, s, war, winner, false, isHelped ? first ?? bestShare(w, s, war, s.player, loser, new Set(), money, Infinity) : undefined);
+  const shares = [...(own.shares ?? []), ...divide(w, s, war, winner, own)];
+  return shares.length > 0 ? { ...own, shares } : own;
 }
 
 function demandLand(w: World, s: GameState): TurnEvent[] {
@@ -310,9 +355,14 @@ function demandLand(w: World, s: GameState): TurnEvent[] {
     if (winner === s.player || !s.wars.includes(war)) continue;
     const { progress } = w.rules.peace.score(w, s, war, winner);
     if (progress < w.bundle.balance.peace.demandAt) continue;
-    const demand = bestDemand(w, s, war, winner);
+    const demand = claims(w, s, war, winner);
     // Without anything to gain it fights on until there is nothing left to win either.
-    if (demand.provinces.length > 0 || progress >= 1) events.push(...signPeace(w, s, war, winner, demand));
+    if (progress < 1 && ![demand, ...(demand.shares ?? [])].some(({ provinces }) => provinces.length > 0)) continue;
+    if (needsPlayer(s, war, winner)) {
+      openParley(s, { by: winner, on: war.sides[0] === winner ? war.sides[1] : war.sides[0], kind: 'demand', terms: null, demand, isAnswer: false });
+      continue;
+    }
+    events.push(...signPeace(w, s, war, winner, demand));
   }
   return events;
 }
@@ -326,13 +376,17 @@ export function bestTerms(w: World, s: GameState, war: War, by: number, isGiving
   const lead = leadOf(w, s, war, by);
   if (!isGivingIn && lead < WORTH_ASKING) return null;
   const [taker, loser, limit] = isGivingIn ? [other, by, -lead] : [by, other, lead];
+  // Whoever helps gets no more than it has earned.
+  const budgets = new Map(partyOf(s, war, taker).slice(1).map((faction) => [faction, pointsOf(w, s, war, faction)]));
   const price = (province: number) => w.rules.peace.landPrice(w, war, loser, province);
   const chosen: number[] = [];
   const most = provincesOf(s, loser).length - 1;
   let left = limit + ROUNDING;
-  for (const province of heldFrom(s, taker, loser).sort((a, b) => price(b) - price(a) || a - b)) {
-    if (price(province) > left || chosen.length >= most) continue;
+  for (const province of heldFrom(s, war, loser).sort((a, b) => price(b) - price(a) || a - b)) {
+    const [receiver, cost] = [receiverOf(s, province), price(province)];
+    if (cost > left || chosen.length >= most || cost > (budgets.get(receiver) ?? Infinity)) continue;
     chosen.push(province);
+    if (budgets.has(receiver)) budgets.set(receiver, (budgets.get(receiver) ?? 0) - cost);
     left -= price(province);
   }
   if (chosen.length === 0) return null;
@@ -469,7 +523,7 @@ const ai: Rules['ai'] = {
   },
 
   recruit(w, s) {
-    const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
+    const isAtWar = fightersOf(s);
     // At peace every other turn is left for building.
     const isResting = (faction: number) => s.factions[faction]?.kind === 'major' && !isAtWar.has(faction) && s.turn % 2 === 0;
     const money = purses(w, s);
@@ -522,7 +576,7 @@ const ai: Rules['ai'] = {
       lowest.set(lord, Math.min(lowest.get(lord) ?? Infinity, s.stability[province] ?? Infinity));
       if (isWorthAssimilating(w, s, lord, province)) foreign.set(lord, [...(foreign.get(lord) ?? []), province]);
     });
-    const isAtWar = new Set(s.wars.flatMap(({ sides }) => sides));
+    const isAtWar = fightersOf(s);
     const wages = wagesOf(w, s);
     for (const lord of lords) {
       const country = s.factions[lord];
@@ -543,6 +597,9 @@ const ai: Rules['ai'] = {
   repairBudget: (w, s) => purses(w, s).map(({ money, wages }) => Math.max(0, money - wages * RESERVE_TURNS)),
 
   answerVotes,
+
+  shares: divide,
+  claims,
 
   diplomacy(w, s) {
     const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s), ...renewPacts(w, s), ...court(w, s)];

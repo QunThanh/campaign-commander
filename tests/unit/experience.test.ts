@@ -57,7 +57,7 @@ describe('a win', () => {
   });
 
   test('is an attack that was beaten off, for everybody who helped to hold the province', () => {
-    const { w, s, p, corps } = board({ links: 'a-b b-c b-f', factions: { me: 'a', enemy: 'b c', friend: 'f' }, alliances: ['enemy-friend'] });
+    const { w, s, p, corps } = board({ links: 'a-b b-c b-f', factions: { me: 'a', enemy: 'b c', friend: 'f' }, alliances: ['enemy-friend'], helpers: ['enemy-me:friend'] });
     const mine = corps('me', 'a', 1000, attack(p('b')));
     const [holder, helper] = [corps('enemy', 'b', 6000), corps('friend', 'b', 3000)];
     const { state } = runTurn(w, s);

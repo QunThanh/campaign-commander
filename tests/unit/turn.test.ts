@@ -91,14 +91,17 @@ describe('taking land', () => {
     expect(ofType(second.events, 'liberated')).toEqual([{ type: 'liberated', province: p('b'), owner: 1, by: 1 }]);
   });
 
-  test('the ally\'s conquests belong to the country at war', () => {
-    const { w, s, p, corps } = noLuck(testGame({ links: 'a-b f-b', factions: { me: 'a', ally: 'f', enemy: 'b' }, wars: ['me-enemy'], alliances: ['me-ally'] }));
+  test('what a helper takes and kills belongs to the helper', () => {
+    const { w, s, p, corps } = noLuck(testGame({ links: 'a-b f-b', factions: { me: 'a', ally: 'f', enemy: 'b' }, wars: ['me-enemy'], alliances: ['me-ally'], helpers: ['me-enemy:ally'] }));
     const friend = corps('ally', 'f', 9000, attack(p('b')));
     corps('enemy', 'b', 1000);
     const { state } = runTurn(w, s);
-    expect(state.occupier[p('b')]).toBe(1);
+    expect(state.occupier[p('b')]).toBe(2);
     expect(find(state, friend)?.at).toBe(p('b'));
-    expect(state.wars[0]?.stakes[1].killed).toBeGreaterThan(0);
+    const stake = state.wars[0]!.stakes[1];
+    expect(stake.killed).toBeGreaterThan(0);
+    expect(stake.killedBy).toEqual({ 1: stake.killed });
+    expect(state.wars[0]!.helpers[0][0]!.lost).toBeGreaterThan(0);
   });
 
   test('unowned land changes owner at once', () => {
@@ -372,8 +375,8 @@ test('a turn is repeatable and leaves its input alone', () => {
 });
 
 describe('the end of a game', () => {
-  test('won when no lord is left besides the player and its allies; chieftains and wild land do not matter', () => {
-    const { w, s } = testGame({ links: 'a-b b-c c-w', factions: { me: 'a', ally: 'b', chief: 'c' }, chieftains: ['chief'], alliances: ['me-ally'] });
+  test('won when no lord is left besides the player; chieftains and wild land do not matter', () => {
+    const { w, s } = testGame({ links: 'a-b b-c c-w', factions: { me: 'a b', chief: 'c' }, chieftains: ['chief'] });
     const { state, events } = runTurn(w, s);
     expect(state.outcome).toBe('won');
     expect(ofType(events, 'gameOver')).toEqual([{ type: 'gameOver', outcome: 'won' }]);
@@ -431,8 +434,9 @@ describe('who still has to be beaten', () => {
     expect(left({ factions: { me: 'a', other: 'b c' }, vassals: ['me-other'] })).toBeNull();
     expect(left({ vassals: ['me-other'], alliances: ['me-third'] })).toBeNull();
   });
-  test('the vassal of an ally counts like the ally', () => {
-    expect(left({ vassals: ['other-third'], alliances: ['me-other'] })).toBe('won');
-    expect(left({ vassals: ['other-third'] })).toBeNull();
+  test('an ally that is left is not a victory', () => {
+    expect(left({ alliances: ['me-other', 'me-third'] })).toBeNull();
+    expect(left({ vassals: ['other-third'], alliances: ['me-other'] })).toBeNull();
+    expect(left({ factions: { me: 'a b c', other: '' }, alliances: ['me-other'] })).toBe('won');
   });
 });
