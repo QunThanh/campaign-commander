@@ -13,16 +13,17 @@ import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /**
  * Fingerprints of games over 40 turns, taken with the rules of 2026-12-27 (inflation, debt, paid repairs, sieges that wear down the defenders),
- * and with peace as it is made since 2026-12-31 (payments for occupied land, terms).
+ * with peace as it is made since 2026-12-31 (payments for occupied land, terms),
+ * and with lords that weigh each other up before they provoke or fight, and gather their corps.
  * They tell when a change that was not meant to touch the rules does. Take them anew only after a change of the rules that was wanted.
  */
 const BEFORE: [string, number, string][] = [
-  [SU_CHEP, 1, 'd0b5edddf0228b253f9340b4f5b535abe45f04f008ba0af7b8f408e310ec3073'],
-  [SU_CHEP, 2, '5d1d8c2a676a0aa4e4f7a930f8f438d0c64eaff267ceaedbb05258f00c631d9a'],
-  [SU_CHEP, 3, 'b98ba3ed29ab0bc97f7c0cfad022a248b1aa39c39fcb6795af21b7236c1da76f'],
-  [LUOC_DO, 1, '53b20ed8a3164db8a943abc76b87a6f8d8862d30090e9617f772e8d8f4e01d50'],
-  [LUOC_DO, 2, '7939e757b284b4410f300a1173a501eecf63ead6654b77353c4d13d92b5166ba'],
-  [LUOC_DO, 3, '47660a77a857c58952695daa635db547bb5709bc0bddfa965c52eab1fd31ee18'],
+  [SU_CHEP, 1, '3a37eb27625fb4142dcd735963a56c8f5c6d215f50d1a55962ce89764f214513'],
+  [SU_CHEP, 2, 'd270f37d3f1a7b48e7060ecb514e7608872bd3feb41983dfae908b618b3971a9'],
+  [SU_CHEP, 3, '7ca3b9037b664cb37a0ee7959941f6233ed753d1fbf0c97ff7e1cf0f2a49fe11'],
+  [LUOC_DO, 1, 'ad8acfa1352fd5a08792e36332a7f8920280cca97aaf02d6d07609f5881435b7'],
+  [LUOC_DO, 2, 'ceac9ea93604f2189881a3f7728a8755a408cb412ebfc988df452bb56ed907f9'],
+  [LUOC_DO, 3, '38e512e3db4248d7b1d5a9ce1e6c79d202fe782c07328895d0150bf5902e8991'],
 ];
 /** A saved game without what came after the fingerprints were taken. */
 const withoutLater = (text: string): string => {

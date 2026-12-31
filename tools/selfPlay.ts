@@ -10,7 +10,7 @@ import { assimilateEverywhere } from '../src/core/assimilation.ts';
 import { annexOffer, annexProblem } from '../src/core/annex.ts';
 import { callProblem } from '../src/core/calls.ts';
 import { allianceProblem, applyCommand, realmCommand, realmProblem, type Command } from '../src/core/commands.ts';
-import { alliesOf, enemiesOf, warBetween } from '../src/core/diplomacy.ts';
+import { alliesOf, enemiesOf, headOf, warBetween } from '../src/core/diplomacy.ts';
 import { buildGraph } from '../src/core/graph.ts';
 import { booksOf as treasuryOf, wagesOf } from '../src/core/economy.ts';
 import { rankOf } from '../src/core/experience.ts';
@@ -196,13 +196,15 @@ class Player {
     for (const enemy of enemiesOf(this.s, this.s.player)) this.send({ type: 'proposeCeasefire', to: enemy });
   }
 
-  /** Neighbours it could fight, the weakest first, without those stronger than itself. */
+  /** Neighbours it could fight, the weakest first, without those stronger than itself while there are others. */
   prey(): number[] {
     const { w, s } = this;
     const around = new Set(s.owner.flatMap((_, province) => (holderOf(s, province) === s.player + 1 ? neighboursOf(w, province).map((next) => holderOf(s, next) - 1) : [])));
     const mine = strengthOf(w, s, s.player);
-    return [...around].filter((faction) => faction >= 0 && canDeclareWar(s, s.player, faction) && strengthOf(w, s, faction) <= mine)
-      .sort((a, b) => strengthOf(w, s, a) - strengthOf(w, s, b) || a - b);
+    const strength = new Map([...around].filter((faction) => faction >= 0 && canDeclareWar(s, s.player, faction)).map((faction) => [faction, strengthOf(w, s, faction)]));
+    const all = [...strength.keys()].sort((a, b) => (strength.get(a) ?? 0) - (strength.get(b) ?? 0) || a - b);
+    const weaker = all.filter((faction) => (strength.get(faction) ?? 0) <= mine);
+    return weaker.length > 0 ? weaker : all.slice(0, 1);
   }
 
   /** Works towards a reason for the next wars while the current one goes on. */
@@ -431,7 +433,7 @@ function broken(w: World, s: GameState): string | null {
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; talks: Record<TalkCount, Sides>; largest: Largest[] }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; talks: Record<TalkCount, Sides>; largest: Largest[]; rivalries: Rivalry[]; joined: number }
 
 interface Sides { player: number; computer: number }
 /** Countries that became vassals, that were annexed, purchases that failed, and vassals that left. */
@@ -462,8 +464,10 @@ function talksOf(event: TurnEvent, player: number): [TalkCount, number, number][
     default: return [];
   }
 }
-/** The share of the map that the largest country of the computer holds. */
-interface Largest { turn: number; share: number }
+/** The share of the map that the largest country of the computer holds, alone and with its vassals. Vassals of the player do not count. */
+interface Largest { turn: number; share: number; realm: number }
+/** A war between two countries of the computer: which side owned land of the other when it was over, and how long it took. */
+interface Rivalry { turns: number; result: 'won' | 'lost' | 'even' }
 const LARGEST_TURNS = [100, 200];
 
 /** What a lord has at one of the turns that are looked at. */
@@ -479,9 +483,36 @@ function booksOf(w: World, s: GameState): Books[] {
       : []));
 }
 
-function largestShare(s: GameState): number {
-  const sizes = s.factions.map((_, i) => (i === s.player ? 0 : s.owner.filter((owner) => owner === i + 1).length));
-  return Math.max(...sizes) / s.owner.length;
+function largestOf(s: GameState): Largest {
+  const sizes = s.factions.map(() => 0);
+  const realms = s.factions.map(() => 0);
+  const add = (list: number[], faction: number) => { if (faction !== s.player) list[faction] = (list[faction] ?? 0) + 1; };
+  for (const owner of s.owner) {
+    if (owner === 0) continue;
+    if (headOf(s, owner - 1) !== s.player) add(sizes, owner - 1);
+    add(realms, headOf(s, owner - 1));
+  }
+  return { turn: s.turn, share: Math.max(...sizes) / s.owner.length, realm: Math.max(...realms) / s.owner.length };
+}
+
+/** Follows the wars between countries of the computer from one turn to the next. */
+class Rivalries {
+  private readonly open: { by: number; on: number; since: number; land: number[] }[] = [];
+  readonly over: Rivalry[] = [];
+
+  begin(s: GameState, by: number, on: number, land: readonly number[]): void {
+    this.open.push({ by, on, since: s.turn, land: [...land] });
+  }
+
+  /** Looks for wars that are over. Land counts for whoever owns more of what was the other's; what went to vassals and allies does not count, so there were at least so many. */
+  update(s: GameState): void {
+    for (const war of this.open.filter(({ by, on }) => !warBetween(s, by, on))) {
+      this.open.splice(this.open.indexOf(war), 1);
+      const taken = (by: number, from: number) => s.owner.filter((owner, province) => owner === by + 1 && war.land[province] === from + 1).length;
+      const lead = taken(war.by, war.on) - taken(war.on, war.by);
+      this.over.push({ turns: s.turn - war.since, result: lead > 0 ? 'won' : lead < 0 ? 'lost' : 'even' });
+    }
+  }
 }
 
 /** One line about a position, to see why a game got stuck. */
@@ -523,15 +554,18 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   const realm: Result['realm'] = { sworn: { player: 0, computer: 0 }, annexed: { player: 0, computer: 0 }, annexStopped: { player: 0, computer: 0 }, vassalLeft: { player: 0, computer: 0 } };
   const talks = Object.fromEntries(TALK_COUNTS.map((count) => [count, { player: 0, computer: 0 }])) as Result['talks'];
   const largest: Largest[] = [];
+  const rivalries = new Rivalries();
+  /** How often an ally came to a war between two countries of the computer. */
+  let joined = 0;
   while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
     const { turn } = game.s;
     const sizes = game.s.factions.map((_, i) => game.s.owner.filter((owner) => owner === i + 1).length);
     game.events.length = 0;
-    const owners = game.s.owner.join();
+    const owners = game.s.owner;
     game.play();
-    if (game.s.owner.join() !== owners) lastChange = turn;
+    if (game.s.owner.join() !== owners.join()) lastChange = turn;
     if (BOOK_TURNS.includes(game.s.turn)) books.push(...booksOf(w, game.s));
-    if (LARGEST_TURNS.includes(game.s.turn)) largest.push({ turn: game.s.turn, share: largestShare(game.s) });
+    if (LARGEST_TURNS.includes(game.s.turn)) largest.push(largestOf(game.s));
     for (const { kind, alive, lord, tickets, id } of game.s.factions) {
       if (kind !== 'major' || !alive || lord !== null) continue;
       const side = id === player ? 'player' : 'computer';
@@ -547,12 +581,18 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
       if (event.type === 'seceded') seceded[event.from.includes(game.s.player) ? 'player' : 'computer']++;
       if (event.type === 'assault' && event.landed && event.attacker !== game.s.player) landings++;
       if (event.type === 'clash' && isSea(game.s, event.province)) seaFights++;
-      if (event.type === 'warDeclared') wars.set(event.by === game.s.player ? event.on : event.by, { size: sizes[event.by === game.s.player ? event.on : event.by] ?? 0, turn });
+      if (event.type === 'warDeclared') {
+        const enemy = [event.by, event.on].find((one) => one !== game.s.player) ?? -1;
+        if ([event.by, event.on].includes(game.s.player)) wars.set(enemy, { size: sizes[enemy] ?? 0, turn });
+        if (![event.by, event.on].includes(game.s.player)) rivalries.begin(game.s, event.by, event.on, owners);
+      }
+      if (event.type === 'joinedWar' && ![event.faction, event.by, event.on].includes(game.s.player)) joined++;
       if (event.type === 'warDeclared' && event.on === game.s.player) attacked++;
       if (event.type !== 'peace' || event.winner !== game.s.player) continue;
       const war = wars.get(event.loser);
       if (war) conquests.push({ size: war.size, turns: turn - war.turn, taken: event.provinces.length });
     }
+    rivalries.update(game.s);
     for (const { id, at, faction, engaged, resting } of game.s.corps) {
       if (!isSea(game.s, at) || engaged || resting || faction === game.s.player) {
         afloat.delete(id);
@@ -570,7 +610,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, talks, largest, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, talks, largest, rivalries: rivalries.over, joined, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -652,10 +692,10 @@ function printBooks(difficulty: Difficulty, results: Result[]): void {
 function printRealm(difficulty: Difficulty, results: Result[]): void {
   const counts = REALM_COUNTS.map((count) => (['computer', 'player'] as const).map((side) => mean(results.map(({ realm }) => realm[count][side]))).join(' / '));
   const sizes = LARGEST_TURNS.map((turn) => {
-    const shares = results.flatMap(({ largest }) => largest).filter((one) => one.turn === turn).map(({ share }) => share);
-    if (shares.length === 0) return '-';
-    const huge = shares.filter((share) => share > 0.5).length;
-    return `${Math.round(median(shares) * 100)}% bản đồ, trên nửa ở ${huge}/${results.length} ván`;
+    const found = results.flatMap(({ largest }) => largest).filter((one) => one.turn === turn);
+    if (found.length === 0) return '-';
+    const huge = found.filter(({ share }) => share > 0.5).length;
+    return `${Math.round(median(found.map(({ share }) => share)) * 100)}% bản đồ (cả chư hầu ${Math.round(median(found.map(({ realm }) => realm)) * 100)}%), trên nửa ở ${huge}/${found.length} ván`;
   });
   console.log(`| ${[NAMES[difficulty], ...counts, ...sizes].join(' | ')} |`);
 }
@@ -684,6 +724,15 @@ function printCalls(difficulty: Difficulty, results: Result[]): void {
     perGame('joinedWar', 'callRefused'), share('joinedWar', (side) => sum('joinedWar', side) + sum('callRefused', side)),
     perGame('councils'), share('councilsFailed', (side) => sum('councils', side)), perGame('splitOff'),
   ];
+  console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
+}
+
+/** Wars between countries of the computer, those that were over before the game was. */
+function printRivalries(difficulty: Difficulty, results: Result[]): void {
+  const all = results.flatMap(({ rivalries }) => rivalries);
+  const share = (result: Rivalry['result']) => (all.length > 0 ? `${Math.round((all.filter((one) => one.result === result).length / all.length) * 100)}%` : '-');
+  const turns = results.reduce((sum, result) => sum + result.turns, 0);
+  const cells = [mean(results.map(({ rivalries }) => rivalries.length)), ((all.length / turns) * 200).toFixed(1), share('won'), share('lost'), all.length > 0 ? String(median(all.map((one) => one.turns))) : '-', mean(results.map((result) => result.joined))];
   console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
 }
 
@@ -716,6 +765,8 @@ async function printTable(): Promise<void> {
   for (const { difficulty, results } of all) printTalks(difficulty, results);
   console.log('\n| Mỗi ván (cuộc chiến của máy / của người chơi) | Lời gọi | Nhận lời | Biểu quyết | Không qua | Tách ra |\n|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printCalls(difficulty, results);
+  console.log('\n| Chiến tranh giữa các nước máy | Mỗi ván | Mỗi 200 lượt | Bên đánh lấy được đất | Bên đánh mất đất | Số lượt (trung vị) | Đồng minh tham chiến mỗi ván |\n|---|---|---|---|---|---|---|');
+  for (const { difficulty, results } of all) printRivalries(difficulty, results);
   for (const { difficulty, results } of all) {
     for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
   }

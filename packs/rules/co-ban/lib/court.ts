@@ -20,7 +20,7 @@ export const ALLY_CHANCE = 0.04;
 export const VASSAL_CHANCE = 0.1;
 
 /** Whether a lord is the computer's and obeys nobody: vassals leave all this to their lord. */
-const isFreeLord = (s: GameState, faction: number): boolean => {
+export const isFreeLord = (s: GameState, faction: number): boolean => {
   const country = s.factions[faction];
   return country !== undefined && country.alive && country.kind === 'major' && country.lord === null && faction !== s.player;
 };

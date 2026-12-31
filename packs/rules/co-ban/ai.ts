@@ -1,23 +1,24 @@
 import { assimilate, isWorthAssimilating } from '../../../src/core/assimilation.ts';
-import { enemiesOf, fightersOf, friendly, friendsOf, helpedBy, hostile, lordOf, warBetween } from '../../../src/core/diplomacy.ts';
+import { enemiesOf, fightersOf, friendly, friendsOf, helpedBy, hostile, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
 import { sendHome, taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
-import { canDeclareWar, connectedOf, declareWar, demandProblem, priceOf, provincesOf, signPeace } from '../../../src/core/peace.ts';
-import { random, randomIndex } from '../../../src/core/random.ts';
+import { connectedOf, demandProblem, priceOf, provincesOf, signPeace } from '../../../src/core/peace.ts';
+import { random } from '../../../src/core/random.ts';
 import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/core/recruit.ts';
-import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
 import type { TaxLevel } from '../../../src/core/packs/types.ts';
 import { totalOf, type Rules, type World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Demand, type Effort, type GameState, type Order, type Share, type Terms, type TurnEvent, type War } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Demand, type GameState, type Order, type Share, type Terms, type TurnEvent, type War } from '../../../src/core/state.ts';
 import { needsPlayer, openParley } from '../../../src/core/council.ts';
 import { isTheirs, pointsOf } from '../../../src/core/spoils.ts';
 import { heldFrom, leadOf, partyOf, proposeCeasefire, proposeTerms, receiverOf } from '../../../src/core/settlement.ts';
 import { construct } from '../../../src/core/works.ts';
+import { guards, planAssaults } from './lib/assault.ts';
 import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, spendable, wageOfNew, type Purse } from './lib/budget.ts';
-import { answerVotes, court, courted, renewPacts } from './lib/court.ts';
+import { answerVotes, court, renewPacts } from './lib/court.ts';
 import { embarks, fleetRoom, landingFor, portsOf, seaOrder } from './lib/fleet.ts';
-import { meansOf, strengthOf } from './peace.ts';
+import { pickWars, relate, seekProtectors } from './lib/rivals.ts';
+import { meansOf } from './peace.ts';
 
 // How much stronger than the defence an attacker wants to be.
 const AGAINST_ENEMY = 1.1;
@@ -29,9 +30,6 @@ const MOST_SENT_HOME = 0.5;
 /** Chance that a lord uses an opening on a given turn. */
 const ATTACK_CHANCE = 0.4;
 
-const FIRST_WAR_AFTER = 4;
-const MAX_WARS_OF_PLAYER = 2;
-const WAR_CHANCE = 0.18;
 /** A country this many times weaker than the player thinks about giving up. */
 const HOPELESS = 2;
 const CEASEFIRE_CHANCE = 0.25;
@@ -62,10 +60,6 @@ const RESTLESS = 55;
 
 /** Turns of income after which it stops saving. */
 const SAVED_TURNS = 10;
-
-/** Chance that a lord starts to provoke, or to court, a neighbour on a given turn. */
-const PROVOKE_CHANCE = 0.12;
-const IMPROVE_CHANCE = 0.04;
 
 const DEFEND: Order = { type: 'defend' };
 
@@ -241,6 +235,10 @@ function roomMakers(w: World, s: GameState, guarding: ReadonlySet<number>, facti
   return orders;
 }
 
+/** Whether a corps can join the others of its country: strong enough, on land, and without an enemy to stop next to it. */
+const isFit = (w: World, s: GameState, corps: Corps): boolean =>
+  corps.engines === 0 && !corps.engaged && !isSea(s, corps.at) && canCapture(w, corps) && menOf(corps) >= TOO_WEAK && menOf(corps) >= corps.full * WORN_OUT && !intruder(w, s, corps);
+
 function lordOrder(w: World, s: GameState, corps: Corps, isGuard: boolean, fleet: Fleet): Order {
   if (isSea(s, corps.at)) return seaOrder(w, s, corps);
   if (s.factions[corps.faction]?.kind === 'chieftain') return { ...DEFEND };
@@ -274,13 +272,6 @@ function allyOrder(w: World, s: GameState, corps: Corps, isGuard: boolean, fleet
   const alone = fronts.find((province) => odds(w, s, [corps], province) > ALLY_ALONE);
   if (alone !== undefined) return { type: 'attack', to: alone };
   return batter(w, s, corps) ?? goAshore(w, s, corps, fleet) ?? (fronts.length === 0 ? takeUnowned(w, s, corps) : null) ?? { ...DEFEND };
-}
-
-/** Ids of the corps with the lowest number of every faction, without those that have engines. */
-function guards(s: GameState): Set<number> {
-  const lowest = new Map<number, Corps>();
-  for (const corps of s.corps) if (corps.engines === 0 && corps.number < (lowest.get(corps.faction)?.number ?? Infinity)) lowest.set(corps.faction, corps);
-  return new Set([...lowest.values()].map((corps) => corps.id));
 }
 
 // ---------- Peace and war ----------
@@ -425,48 +416,6 @@ function giveUp(w: World, s: GameState): TurnEvent[] {
   })];
 }
 
-function pickWar(w: World, s: GameState): TurnEvent[] {
-  // Chieftains never attack, so a war with them is no burden.
-  const fronts = enemiesOf(s, s.player).filter((enemy) => s.factions[enemy]?.kind === 'major').length;
-  if (s.turn <= FIRST_WAR_AFTER || fronts >= MAX_WARS_OF_PLAYER || random(s) >= WAR_CHANCE) return [];
-  const neighbours = new Set(s.owner.flatMap((_, province) =>
-    (holderOf(s, province) === s.player + 1 ? (w.graph.neighbours[province] ?? []).map((next) => holderOf(s, next) - 1) : [])));
-  const willing = [...neighbours].sort((a, b) => a - b).filter((faction) =>
-    s.factions[faction]?.kind === 'major' && lordOf(s, faction) === null && canDeclareWar(s, faction, s.player) && isHated(w, s, faction, s.player));
-  const by = willing[randomIndex(s, willing.length)];
-  if (by === undefined) return [];
-  return declareWar(w, s, by, s.player);
-}
-
-/** Tickets a lord keeps for more important things than feelings. */
-const KEPT_TICKETS = 1;
-
-/** Lords make friends of those who can help or harm them, and enemies of those whose land they want. */
-function relate(w: World, s: GameState): void {
-  s.factions.forEach((faction, i) => {
-    // Vassals leave that to their lord.
-    if (faction.kind !== 'major' || !faction.alive || i === s.player || faction.lord !== null) return;
-    if (faction.tickets <= KEPT_TICKETS) return;
-    const running = s.efforts.filter(({ from }) => from === i);
-    const wants = (kind: Effort['kind'], chance: number) => !running.some((effort) => effort.kind === kind) && random(s) < chance;
-    const [provokes, improves] = [wants('provoke', PROVOKE_CHANCE), wants('improve', IMPROVE_CHANCE)];
-    if (!provokes && !improves) return;
-    const around = borderingFactions(w, s, i);
-    const neighbours = around.filter((other) => s.factions[other]?.kind === 'major' && !warBetween(s, i, other));
-    if (provokes) {
-      const prey = neighbours.filter((other) => !friendly(s, i, other) && !isHated(w, s, i, other) && !isFriend(w, s, i, other));
-      const target = prey[randomIndex(s, prey.length)];
-      if (target !== undefined) startEffort(w, s, i, target, 'provoke');
-    }
-    if (improves && faction.tickets > KEPT_TICKETS) {
-      const useful = neighbours.filter((other) => !isHated(w, s, i, other) && (strengthOf(w, s, other) > strengthOf(w, s, i) || enemiesOf(s, other).some((enemy) => isHated(w, s, i, enemy))));
-      const wanted = [...new Set([...useful, ...courted(w, s, i, around)])].sort((a, b) => a - b);
-      const target = wanted[randomIndex(s, wanted.length)];
-      if (target !== undefined) startEffort(w, s, i, target, 'improve');
-    }
-  });
-}
-
 /** How hard the computer taxes, by the stability of its worst province. */
 export function taxFor(isAtWar: boolean, lowest: number): TaxLevel {
   if (lowest <= RESTLESS) return 'low';
@@ -499,9 +448,10 @@ const ai: Rules['ai'] = {
       const others = s.factions.flatMap((faction, i) => (faction.alive && !friendly(s, i, s.player) ? [i] : []));
       const room = roomMakers(w, s, guarding, others);
       const fleet = fleetOf(w, s);
+      const plan = planAssaults(w, s, (corps) => !room.has(corps.id) && !guarding.has(corps.id) && isFit(w, s, corps));
       for (const corps of s.corps) {
         if (corps.engaged || friendly(s, corps.faction, s.player)) continue;
-        corps.order = fleet.keep(corps, room.get(corps.id) ?? lordOrder(w, s, corps, guarding.has(corps.id), fleet));
+        corps.order = fleet.keep(corps, room.get(corps.id) ?? plan.get(corps.id) ?? lordOrder(w, s, corps, guarding.has(corps.id), fleet));
       }
       ai.joinPlayer(w, s);
     });
@@ -602,7 +552,9 @@ const ai: Rules['ai'] = {
   claims,
 
   diplomacy(w, s) {
-    const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s), ...renewPacts(w, s), ...court(w, s)];
+    const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWars(w, s)];
+    seekProtectors(w, s);
+    events.push(...renewPacts(w, s), ...court(w, s));
     relate(w, s);
     return events;
   },

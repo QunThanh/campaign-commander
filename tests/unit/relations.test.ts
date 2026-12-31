@@ -270,6 +270,7 @@ describe('the computer', () => {
   test('a lord declares war on the player only when it hates it', () => {
     const wars = (value: number) => {
       const game = testGame({ links: 'me-near', factions: { me: 'me', near: 'near' }, thinking: true });
+      for (const men of [1000, 10_000]) game.corps('near', 'near', men);
       game.s.turn = 9;
       set(game, 0, 1, value);
       return overSeeds(game.s, (copy) => { game.w.rules.ai.diplomacy(game.w, copy); return warBetween(copy, 0, 1) !== undefined; });
@@ -302,8 +303,9 @@ describe('the computer', () => {
     let attacked = 0;
     for (let seed = 0; seed < 10; seed++) {
       let s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
-      for (let turn = 0; turn < 70 && !s.outcome && s.wars.length === 0; turn++) s = runTurn(w, s).state;
-      attacked += Number(s.wars.length > 0);
+      const isAttacked = () => s.wars.some(({ sides }) => sides.includes(s.player));
+      for (let turn = 0; turn < 200 && !s.outcome && !isAttacked(); turn++) s = runTurn(w, s).state;
+      attacked += Number(isAttacked());
     }
     expect(attacked).toBeGreaterThan(3);
   });
