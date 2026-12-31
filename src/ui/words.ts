@@ -27,6 +27,7 @@ import { compensation, signProblem } from '../core/settlement.ts';
 import { leavingReason, turnsToAsk } from '../core/vassals.ts';
 import { persuadeOffer, persuadeProblem, pledgeProblem } from '../core/vote.ts';
 import { buildPrice, refundOf, repairStep } from '../core/works.ts';
+import type { SectionId, Sign, SignKind } from './pacts.ts';
 import type { SavedNote, SavedProblem } from './savedGames.ts';
 import { KEY_SIGNS, type ShortcutId } from './shortcuts.ts';
 import { bestMuster, borderWith, joinedFrom, menAt, provincesOf, retakerOf, type OptionalScene, type SceneId, type Stop, type StopAct } from './stops.ts';
@@ -568,6 +569,14 @@ export function opinionWords(world: World, state: GameState, faction: number): {
   return { value, label: labels.find(([applies]) => applies)?.[1] ?? 'Bình thường' };
 }
 
+const SIGN_WORDS: Record<SignKind, (count: number) => string> = {
+  war: (turn) => `Đánh nhau từ lượt ${turn}`, lord: () => 'Nước chủ', vassal: () => 'Chư hầu', ally: (left) => `Liên minh, ${turnsWords(left)}`,
+  improve: (left) => `Đang cải thiện, ${turnsWords(left)}`, provoke: (left) => `Đang khiêu khích, ${turnsWords(left)}`, annex: (left) => `Đang nhập đất, ${turnsWords(left)}`,
+  truce: (left) => `Đình chiến, ${turnsWords(left)}`, friend: (points) => `Thân thiện ${numberWords(points)}`, hostile: (points) => `Thù địch ${numberWords(points)}`,
+};
+/** What the sign on a flag stands for. */
+export const signWords = ({ kind, count }: Sign): string => SIGN_WORDS[kind](count ?? 0);
+
 export const ALLIANCE_REASON_WORDS: Record<AllianceReason, string> = {
   friendly: 'Mức thân thiện',
   culture: 'Nền văn hóa',
@@ -859,9 +868,21 @@ const shareWords = (who: string, places: readonly string[], money: number): stri
 
 // ---------- Pop-ups of what stops the time ----------
 
+/** What the player has asked for and was refused, or null for everything else. Where the rules say how long to wait, that is told as well. */
+export function refusalOf(game: Game, event: TurnEvent): string | null {
+  const { player } = game.state;
+  const { relations, vassals } = game.bundle.balance;
+  const again = (turns: number) => `${eventWords(game, event) ?? ''} ${turns} lượt nữa mới hỏi lại được.`;
+  if (event.type === 'allied') return event.by === player && !event.accepted ? again(relations.allianceRetry) : null;
+  if (event.type === 'vassalRefused') return event.lord === player ? again(vassals.retry) : null;
+  const isRefused = (event.type === 'ceasefireOffered' && event.refused) || event.type === 'annexRefused' || (event.type === 'renewed' && !event.accepted);
+  return isRefused && event.by === player ? eventWords(game, event) : null;
+}
+
 export interface StopFigure { name: string; value: string; isBad?: boolean }
 /** At most three figures. */
-export interface StopText { title: string; text: string; figures: StopFigure[] }
+/** `votes` are the provinces that have joined, each with what is known of its vote. */
+export interface StopText { title: string; text: string; figures: StopFigure[]; votes?: { name: string; note: string }[] }
 
 /** "A", "A và B", "A, B và C" */
 const listWords = (names: readonly string[]): string => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} và ${names.at(-1)}`);
@@ -890,6 +911,7 @@ export function stopWords(game: Game, stop: Stop): StopText {
   const friendliness: StopFigure = { name: 'Thân thiện', value: `${opinion < 0 ? '−' : ''}${Math.abs(Math.round(opinion))}`, isBad: opinion < 0 };
   const truce = state.truces.find(({ sides }) => sides.includes(player) && other !== null && sides.includes(other));
   const truceLeft: StopFigure[] = truce ? [{ name: 'Hòa ước giữ', value: `${truce.until - state.turn} lượt` }] : [];
+  const tributeOf = (vassal: number): StopFigure => ({ name: 'Cống mỗi lượt', value: `${numberWords(Math.max(0, -(world.rules.economy.incomes(world, state)[vassal]?.tribute ?? 0)))} tiền` });
   const moneyFigures = (): StopFigure[] => {
     const books = booksOf(world, state, player);
     return [
@@ -1065,11 +1087,17 @@ export function stopWords(game: Game, stop: Stop): StopText {
     vote: () => {
       const [voted] = eventsOf('voted');
       const treasury: StopFigure = { name: 'Kho đang có', value: `${numberWords(money)} tiền`, isBad: money < 0 };
-      if (voted) return { title: `Bầu cử ở ${them}`, text: `Mọi tỉnh được hỏi đều thuận: ${listWords(voted.joined.map(at))} đã về với bạn.`, figures: [landLeft] };
-      const joined = joinedFrom(state, other ?? -1);
+      // The state does not remember how many were for it, so after loading a game nobody knows. Whoever was won over later had voted against it.
+      const known = new Map(game.events.concat(events).flatMap((event) => (event.type === 'voted' && event.by === player ? event.joined.map((province, i) => [province, event.percents[i]] as const) : [])));
+      const votesOf = (joined: readonly number[]) => joined.map((province) => {
+        const percent = known.get(province);
+        return { name: at(province), note: percent === undefined ? 'đã về' : `${percentWords(percent / 100)} thuận` };
+      });
+      if (voted) return { title: `${provincesWords(voted.joined.length)} về với bạn`, text: `Dân các tỉnh của ${them} đã bỏ phiếu.`, figures: [landLeft], votes: votesOf(voted.joined) };
+      const votes = votesOf(joinedFrom(state, other ?? -1));
       const against = state.ballots.filter(({ by, of }) => by === player && of === other).flatMap(({ open }) => open.map(({ province }) => at(province)));
       const text = `${fewWords(against, 4)} chưa thuận. Trong lượt này bạn có thể thêm tiền hoặc hứa xây công trình cho dân ở đó.`;
-      return { title: `Bầu cử ở ${them}`, text: joined.length > 0 ? `${listWords(joined.map(at))} đã về với bạn. ${text}` : text, figures: [friendliness, treasury] };
+      return { title: `Bầu cử ở ${them}`, text, figures: [friendliness, treasury], ...(votes.length > 0 ? { votes } : {}) };
     },
     pledge: () => {
       const due = eventsOf('pledgeDue');
@@ -1080,15 +1108,29 @@ export function stopWords(game: Game, stop: Stop): StopText {
       if (broken.length === 0) return { title: `Sắp hết hạn lời hứa với dân ${places}`, text: dueText, figures: [{ name: 'Còn', value: `${due[0]?.left ?? 0} lượt`, isBad: true }, treasury] };
       return { title: `Thất hứa với dân ${listWords(broken.map(({ province }) => at(province)))}`, text: ['Quá hạn mà chưa xây đủ những gì đã hứa, nên dân ở đó nổi loạn.', dueText].filter(Boolean).join(' '), figures: [landLeft] };
     },
+    allied: () => {
+      const until = state.alliances.find(({ sides }) => sides.includes(player) && other !== null && sides.includes(other))?.until ?? state.turn;
+      return {
+        title: `${them} nhận lời liên minh`, text: 'Quân hai bên đi qua đất của nhau được, và không đánh nhau trong thời gian liên minh.',
+        figures: [{ name: 'Liên minh giữ', value: `${until - state.turn} lượt` }, friendliness, { name: 'Đồng minh của bạn', value: `${alliesOf(state, player).length} nước` }],
+      };
+    },
+    sworn: () => {
+      const wait = turnsToServe(world, state, other ?? -1);
+      return {
+        title: eventsOf('sworn').some(({ isForced }) => isForced) ? `${them} phải làm chư hầu của bạn` : `${them} nhận làm chư hầu`,
+        text: 'Họ cống tiền mỗi lượt. Chư hầu chưa tính là đã thắng, phải nhập đất xong mới tính.',
+        figures: [tributeOf(other ?? -1), friendliness, { name: 'Hỏi nhập đất được', value: wait > 0 ? `sau ${wait} lượt` : 'ngay' }],
+      };
+    },
     vassal: () => {
       const [restless] = eventsOf('vassalRestless');
       const [left] = eventsOf('vassalLeft');
       if (!restless) return { title: `${them} không còn là chư hầu của bạn`, text: left ? (eventWords(game, left) ?? '') : '', figures: [friendliness] };
-      const tribute = -(world.rules.economy.incomes(world, state)[restless.vassal]?.tribute ?? 0);
       return {
         title: `${them} muốn bỏ bạn`,
         text: `${restless.why === 'cold' ? 'Họ bất mãn vì thân thiện dưới 0' : 'Họ đã mạnh hơn bạn'}. Cứ như vậy thì ${restless.left} lượt nữa họ bỏ đi.`,
-        figures: [friendliness, { name: 'Cống mỗi lượt', value: `${numberWords(Math.max(0, tribute))} tiền` }, { name: 'Còn', value: `${restless.left} lượt`, isBad: true }],
+        figures: [friendliness, tributeOf(restless.vassal), { name: 'Còn', value: `${restless.left} lượt`, isBad: true }],
       };
     },
     debt: () => ({
@@ -1202,7 +1244,7 @@ export const SHORTCUT_WORDS: Record<ShortcutId, string> = {
   pause: 'Chạy, dừng thời gian', faster: 'Nhanh hơn', slower: 'Chậm hơn', endTurn: 'Hết lượt',
   attack: 'Tiến công', move: 'Di chuyển', defend: 'Phòng thủ', bombard: 'Bắn phá tường', merge: 'Gộp', split: 'Tách đôi', clear: 'Hủy lệnh',
   men: 'Tuyển quân, tuyển thêm', build: 'Dựng công trình', nextIdle: 'Quân đoàn kế tiếp chưa có lệnh',
-  army: 'Quân của bạn', countries: 'Ngoại giao', wars: 'Chiến sự', log: 'Nhật ký', country: 'Trang quốc gia',
+  army: 'Quân của bạn', countries: 'Ngoại giao', wars: 'Lần lượt các cuộc chiến', log: 'Nhật ký', country: 'Trang quốc gia',
   zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', home: 'Về vùng chính',
 };
 
@@ -1212,7 +1254,7 @@ export const BATTLE_WORDS: BattleWords = { lost: (men) => `−${numberWords(men)
 /** Kinds of pop-ups, as they are chosen in the settings. */
 export const STOP_NAMES: Record<OptionalScene, string> = {
   war: 'Bị tuyên chiến, có kẻ thù mới', lost: 'Mất tỉnh', held: 'Giữ được đất', riot: 'Sắp hoặc đang bạo loạn', seceded: 'Tỉnh ly khai', gone: 'Mất quân đoàn', back: 'Quân phải bỏ lệnh',
-  debt: 'Kho bị âm', deserted: 'Phá sản', truce: 'Hòa bình', surrender: 'Ký hòa ước thua', apart: 'Bị hủy liên minh, nhập đất hỏng', renew: 'Liên minh, hòa bình sắp hết hạn', vassal: 'Chư hầu muốn bỏ hoặc đã bỏ', pledge: 'Lời hứa xây công trình sắp hết hạn, hoặc đã vỡ',
+  debt: 'Kho bị âm', deserted: 'Phá sản', truce: 'Hòa bình', surrender: 'Ký hòa ước thua', apart: 'Bị hủy liên minh, nhập đất hỏng', renew: 'Liên minh, hòa bình sắp hết hạn', vassal: 'Chư hầu muốn bỏ hoặc đã bỏ', sworn: 'Có chư hầu mới', allied: 'Có đồng minh mới', pledge: 'Lời hứa xây công trình sắp hết hạn, hoặc đã vỡ',
 };
 
 /** Fixed labels, by the part of the interface they stand in. */
@@ -1254,7 +1296,7 @@ export const TEXT = {
       ['Con lăn', 'phóng to, thu nhỏ'], ['Mũi tên', 'di chuyển bản đồ'], ['Esc', 'quay lại một bước'],
     ] as [string, string][],
     provinces: 'Số tỉnh', people: 'Dân', men: 'Tổng quân', corps: 'Số quân đoàn', money: 'Tiền', tickets: 'Phiếu ngoại giao',
-    listNames: { army: 'Quân của bạn', countries: 'Ngoại giao', wars: 'Chiến sự', log: 'Nhật ký' }, lists: 'Danh sách',
+    listNames: { army: 'Quân của bạn', countries: 'Ngoại giao', log: 'Nhật ký' }, lists: 'Danh sách',
     idle: (count: number) => (count > 0 ? `Quân của bạn, ${count} quân đoàn chưa có lệnh` : 'Quân của bạn'),
     leaving: 'Rời ván chưa lưu', leavingQuestion: 'Vẫn chưa lưu được ván này. Rời đi thì mất những gì đã chơi từ lần lưu cuối.', leave: 'Vẫn rời đi', stay: 'Ở lại',
     over: 'Kết thúc ván', won: 'Thống nhất', lost: 'Thất bại',
@@ -1310,19 +1352,19 @@ export const TEXT = {
   country: {
     standing: 'Thứ hạng', standingNote: 'Xếp theo số tỉnh và công trình, trong các sứ quân còn lại', taxes: 'Thuế', taxNote: (turns: number) => `Một mức cho cả nước, mỗi mức giữ ít nhất ${turns} lượt`, taxWait: (turns: number) => `Đổi được sau ${turns} lượt nữa`,
     autoRepair: 'Tự sửa khi tường sập', autoRepairNote: 'Tốn tiền theo số máu sửa được',
-    name: 'Nước', seat: (province: string) => `Căn cứ ở ${province}`, provinces: 'Số tỉnh', culture: 'Văn hóa', fights: 'Đang đánh', allies: 'Đồng minh', nobody: 'Không ai', you: 'Bạn',
+    name: 'Nước', seat: (province: string) => `Căn cứ ở ${province}`, provinces: 'Số tỉnh', culture: 'Văn hóa',
     opinion: 'Thân thiện với bạn', opinionOf: (value: number, label: string) => `${value}, ${label}`, hatred: 'Thù ghét', friend: 'Bạn bè', ally: 'Có thể liên minh',
-    truce: (left: string) => `Hai bên hưu chiến, ${left}.`, alliance: (left: string) => `Hai bên liên minh, ${left}.`,
     acting: (kind: Effort['kind'], left: string) => `Đang ${EFFORT_WORDS[kind]}, ${left}.`, stop: 'Dừng',
     improve: 'Cải thiện', provoke: 'Gây thù', effortNote: (perTurn: number, turns: number) => `${perTurn > 0 ? '+' : ''}${perTurn} mỗi lượt, trong ${turns} lượt`,
     war: 'Tuyên chiến', justWar: 'Cuộc chiến hợp lý', unjustWar: 'Cuộc chiến vô lý', offer: 'Liên minh', offerNote: (chance: string) => `Nhận lời ${chance}`,
-    lord: 'Nước chủ', vassals: 'Chư hầu', tribute: (perTurn: number) => `Chư hầu của bạn, cống ${numberWords(perTurn)} tiền mỗi lượt.`,
+    tribute: (perTurn: number) => `Chư hầu của bạn, cống ${numberWords(perTurn)} tiền mỗi lượt.`,
     askVassal: 'Mời làm chư hầu', releaseVassal: 'Thả chư hầu', releaseNote: 'Mất lòng cả họ lẫn các nước khác',
     annex: 'Nhập đất', annexNote: (total: number, turns: number, perTurn: number) => `Tổng ${numberWords(total)} tiền, ${turns} lượt, mỗi lượt ${numberWords(perTurn)}`, stopAnnex: 'Dừng nhập đất', stopNote: 'Tiền đã trả sẽ mất',
     leave: 'Hủy liên minh', leaveNote: 'Mất lòng cả đồng minh lẫn các nước khác',
     ceasefire: 'Hòa trắng', ceasefireNote: (chance: string, payment: string) => `Nhận lời ${chance} · ${payment}`,
     demand: 'Ra điều kiện', demandNote: 'Đòi đất, quân và tiền', terms: 'Hòa đàm phán', termsNote: (share: string) => `Đổi đất và tiền. Từ ${share} thì ra điều kiện`, reasons: 'Họ nghĩ gì về liên minh', note: 'Mức thân thiện với bạn', summary: (provinces: number, label: string) => `${provinces} tỉnh, ${label.toLocaleLowerCase('vi')}`,
   },
+  pacts: { war: 'Chiến tranh', bound: 'Đồng minh', doing: 'Đang hành động', standing: 'Trạng thái' } satisfies Record<SectionId, string>,
   annex: {
     name: 'Chọn tỉnh để nhập', title: (country: string) => `Nhập đất của ${country}`, how: 'Chọn các tỉnh muốn nhập. Trả đủ tiền thì từng tỉnh bỏ phiếu, trên 50% mới về với bạn. Bấm tỷ lệ để xem vì sao.',
     capital: 'Kinh đô', price: (money: string) => `${money} tiền`, reasonsOf: (province: string, percent: string) => `${province} thuận ${percent}`, none: 'Chưa chọn tỉnh nào.', noRefund: (least: number) => `Tiền không hoàn, kể cả khi tỉnh không thuận. Giữa chừng thiếu tiền, hoặc thân thiện tụt dưới ${least}, thì việc nhập dừng và tiền đã trả mất.`, ask: 'Hỏi nhập đất',
@@ -1331,8 +1373,8 @@ export const TEXT = {
     name: 'Các tỉnh chưa thuận', against: (percent: string) => `mới ${percent} thuận`, otherwise: (turns: number) => `Không chọn thì tỉnh ở lại với chư hầu, ${turns} lượt sau mới bầu lại được, giá giữ như cũ.`,
   },
   wars: {
-    name: 'Chiến sự', none: 'Bạn không có chiến tranh với ai.', since: (turn: number) => `Từ lượt ${turn}`, ours: 'Tiến độ của bạn', theirs: 'Tiến độ của họ',
-    enough: 'Đủ để đòi bồi thường', note: (share: string) => `Đạt ${share} thì đòi được đất, quân và tiền`,
+    name: 'Chiến tranh của bạn', with: (country: string) => `Chiến tranh với ${country}`, front: (country: string, ours: string, theirs: string) => `${country}: bạn ${ours}, họ ${theirs}`,
+    ours: 'Tiến độ của bạn', theirs: 'Tiến độ của họ', enough: 'Đủ để ra điều kiện', see: 'Xem nước này', tickets: (left: number) => `Mỗi lần xin hòa tốn 1 phiếu. Bạn còn ${left} phiếu.`,
   },
   time: { name: 'Thời gian', run: 'Chạy', stop: 'Dừng', speed: (speed: number) => `x${speed}` },
   stops: {

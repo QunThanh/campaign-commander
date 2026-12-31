@@ -11,7 +11,7 @@ import { holderOf, menOf, type Corps, type GameState, type Order, type TurnEvent
 // What stops the time, sorted into pop-ups: what each one shows and what can be done about it at once. The words are in words.ts.
 
 /** In the order they are shown in. */
-export const SCENES = ['offer', 'vote', 'renew', 'surrender', 'lost', 'pledge', 'seceded', 'war', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce'] as const;
+export const SCENES = ['offer', 'vote', 'renew', 'surrender', 'lost', 'pledge', 'seceded', 'war', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce', 'sworn', 'allied'] as const;
 export type SceneId = (typeof SCENES)[number];
 /** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. */
 export interface Stop { scene: SceneId; other: number | null; events: readonly TurnEvent[] }
@@ -60,6 +60,8 @@ function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): 
     case 'seceded': return ['seceded', event.faction];
     case 'vassalRestless': case 'vassalLeft': return ['vassal', event.vassal];
     case 'voted': return ['vote', event.of];
+    case 'allied': return ['allied', otherOf([event.by, event.with], s.player)];
+    case 'sworn': return ['sworn', event.vassal];
     case 'pledgeDue': case 'pledgeBroken': return ['pledge', null];
     case 'indebted': return ['debt', null];
     case 'bankrupt': case 'deserted': return ['deserted', null];
@@ -88,6 +90,16 @@ export function gatherStops(s: GameState, reasons: readonly TurnEvent[], events:
   // Whoever has just said no is not asked again.
   const endings = endingWith(s, s.player).flatMap(({ kind, with: other }): Stop[] => (renewalRefused(s, s.player, other) && !hasOffered(s, other, kind) ? [] : [{ scene: 'renew', other, events: [] }]));
   return [...offers, ...votes, ...endings, ...stops.values()].sort((a, b) => SCENES.indexOf(a.scene) - SCENES.indexOf(b.scene));
+}
+
+/** What others say to commands of the player and what has a pop-up: a peace that was asked for, a new ally, a new vassal. A peace they offered is no news to whoever accepts it. */
+export function answersTo(me: number, commands: readonly Command[], news: readonly TurnEvent[]): TurnEvent[] {
+  const hasAsked = commands.some(({ type }) => type === 'proposeCeasefire' || type === 'negotiate');
+  return news.filter((event) => {
+    if (event.type === 'ceasefire' || event.type === 'settled') return hasAsked;
+    if (event.type === 'allied') return event.accepted && event.by === me;
+    return event.type === 'sworn' && event.lord === me;
+  });
 }
 
 // ---------- What can be done ----------
@@ -194,9 +206,11 @@ export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
     truce: () => [...improve(), ...seeCountry()],
     surrender: () => [...lead('seeOwn', { type: 'country', faction: s.player }), ...raise()],
     apart: () => [...improve(), ...seeCountry()],
+    sworn: seeCountry,
+    allied: seeCountry,
     riot: () => [...(s.factions[s.player]?.taxLevel === TAX_LEVELS[0] ? [] : order('lowerTax', [{ type: 'setTax', level: TAX_LEVELS[0] }])), ...centre('goTo', worstOf(s, provincesOf(stop)))],
-    // Each province has its own two offers, and the flag leads to the country.
-    vote: () => [],
+    // While some can still be won over, each of them has its own two offers, and the flag leads to the country.
+    vote: () => (isFromState(stop) ? [] : seeCountry()),
     renew: () => [...(other === null ? [] : order('renew', [{ type: 'renew', with: other }])), ...seeCountry()],
     pledge: () => {
       const provinces = provincesOf(stop);

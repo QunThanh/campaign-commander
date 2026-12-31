@@ -14,7 +14,7 @@ import { Icon } from './art.tsx';
 import { exposeForTests, packSource } from './bridge.ts';
 import type { IconName } from './icons.ts';
 import { isFreeSpace, isTaken, tapSpace, useButtonKey } from './keys.ts';
-import { COVERED } from './layout.ts';
+import { COVERED, miniSizeOf, wholeMapOf } from './layout.ts';
 import type { ShortcutId } from './shortcuts.ts';
 import type { RunningClock } from './runningClock.ts';
 import { BATTLE_WORDS, TEXT } from './words.ts';
@@ -23,8 +23,6 @@ const DRAG_START = 6; // CSS pixels before a press becomes a drag
 const PICK_REACH = 14; // CSS pixels around a centre that still pick the province
 const KEY_PAN = 80;
 const BUTTON_ZOOM = 1.5;
-/** The most room the small map takes, in CSS pixels. */
-const MINI = { w: 181, h: 232 };
 const LEFT = 0;
 const RIGHT = 2;
 /** Adds a corps to the others: Cmd on a Mac, where Ctrl and a click are the right button, Ctrl elsewhere. */
@@ -64,13 +62,8 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   const [missing, setMissing] = useState<string[]>([]);
 
   const limits = useMemo<Limits>(() => ({ bounds: bundle.map.bounds, maxZoom: bundle.map.zoom.max }), [bundle]);
-  const wholeMap = useMemo(() => grow(boxOf(Object.values(bundle.outlines).flat(2)) ?? bundle.map.bounds, 0.03), [bundle]);
-
-  const miniSize = useMemo(() => {
-    const [x0, y0, x1, y1] = wholeMap;
-    const scale = Math.min(MINI.w / (x1 - x0), MINI.h / (y1 - y0));
-    return { width: Math.round((x1 - x0) * scale), height: Math.round((y1 - y0) * scale) };
-  }, [wholeMap]);
+  const wholeMap = useMemo(() => wholeMapOf(bundle), [bundle]);
+  const miniSize = useMemo(() => miniSizeOf(bundle), [bundle]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);

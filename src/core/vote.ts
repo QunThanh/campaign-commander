@@ -30,12 +30,14 @@ export function holdVotes(w: World, s: GameState): TurnEvent[] {
     const asked = Object.keys(one.prices).map(Number).filter((province) => s.owner[province] === of + 1);
     if (asked.length === 0) return [{ type: 'annexStopped', by, of, why: 'lost' }];
     // All of them at once, before the first one joins.
-    const isFor = new Set(asked.filter((province) => w.rules.relations.support(w, s, by, of, province).percent > w.bundle.balance.vote.passAt));
-    const [joined, against] = [asked.filter((province) => isFor.has(province)), asked.filter((province) => !isFor.has(province))];
-    const open = against.map((province) => ({ province, percent: w.rules.relations.support(w, s, by, of, province).percent, price: one.prices[province] ?? 0, wishes: drawWishes(w, s, province) }));
+    const votes = asked.map((province) => ({ province, percent: w.rules.relations.support(w, s, by, of, province).percent }));
+    const isFor = ({ percent }: { percent: number }) => percent > w.bundle.balance.vote.passAt;
+    const [yes, no] = [votes.filter(isFor), votes.filter((vote) => !isFor(vote))];
+    const [joined, against] = [yes, no].map((side) => side.map(({ province }) => province)) as [number[], number[]];
+    const open = no.map(({ province, percent }) => ({ province, percent, price: one.prices[province] ?? 0, wishes: drawWishes(w, s, province) }));
     const events = joinProvinces(w, s, by, of, joined);
     if (open.length > 0) s.ballots.push({ by, of, bought: 0, open });
-    return [{ type: 'voted', by, of, joined, against }, ...events];
+    return [{ type: 'voted', by, of, joined, against, percents: yes.map(({ percent }) => percent) }, ...events];
   });
 }
 

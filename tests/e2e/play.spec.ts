@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { editJson, tinyPacks } from '../helpers/tinyPacks.ts';
 import { lodOf } from '../../src/core/view.ts';
-import { cardsOf, changeState, clickMap, closeStops, colorsAt, isClose, leaveGame, mapReady, openList, screenOf, setOverlayVisible, stateOf, viewOf, type E2EHook } from './helpers.ts';
+import { cardsOf, changeState, clickMap, closeStops, colorsAt, isClose, leaveGame, mapReady, openList, openWar, screenOf, setOverlayVisible, stateOf, viewOf, type E2EHook } from './helpers.ts';
 import { launchApp, openCampaign, startCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -446,7 +446,7 @@ test('a panel starts at the top again when it is about something else', async ()
   // A spacer makes it scroll whatever the panel holds.
   await country.locator('.scroll').evaluate((element) => { element.append(Object.assign(document.createElement('div'), { style: 'height:900px' })); element.scrollTo(0, 60); });
   expect(await country.locator('.scroll').evaluate((element) => element.scrollTop)).toBe(60);
-  await country.getByRole('button', { name: names[2]!, exact: true }).click();
+  await country.getByRole('button', { name: `${names[2]}: ` }).click();
   await expect(country.getByRole('heading', { name: names[2]! })).toBeInViewport();
   expect(await country.locator('.scroll').evaluate((element) => element.scrollTop)).toBe(0);
   await app.close();
@@ -458,7 +458,7 @@ test('a bar without progress is empty', async () => {
     const none = { land: { 3: 20 }, capital: 3, landPoints: 20, men: 1000, killed: 0 };
     s.wars = [{ sides: [0, 1], since: 1, stakes: [none, none] }];
   });
-  await openList(page, 'Chiến sự');
+  await openWar(page, 'Phe Xanh');
   const fill = panel(page).getByRole('meter', { name: 'Tiến độ của bạn' }).locator('.fill');
   expect(await fill.evaluate((element) => element.getBoundingClientRect().width)).toBe(0);
   await app.close();

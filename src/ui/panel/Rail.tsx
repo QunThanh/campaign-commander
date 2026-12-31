@@ -6,13 +6,13 @@ import type { ListName } from '../selection.ts';
 import type { TurnLog } from '../turnLog.ts';
 import { TEXT } from '../words.ts';
 
-interface ItemProps { id: ListName; icon: IconName; tip: string; count: number; isAlert?: boolean; isPressed: boolean; onClick: () => void }
-function Item({ id, icon, tip, count, isAlert, isPressed, onClick }: ItemProps) {
+interface ItemProps { id: ListName; icon: IconName; tip: string; count: number; isPressed: boolean; onClick: () => void }
+function Item({ id, icon, tip, count, isPressed, onClick }: ItemProps) {
   const key = useButtonKey(id, false, onClick);
   return (
     <button type="button" {...key} aria-label={TEXT.game.listNames[id]} aria-pressed={isPressed} data-tip={tip} onClick={onClick}>
       <Icon name={icon} />
-      {count > 0 && <span className={isAlert ? 'count alert' : 'count'} aria-hidden="true">{count}</span>}
+      {count > 0 && <span className="count" aria-hidden="true">{count}</span>}
     </button>
   );
 }
@@ -27,7 +27,6 @@ export function Rail({ game, log, open, onList }: Props) {
   const items: Omit<ItemProps, 'isPressed' | 'onClick'>[] = [
     { id: 'army', icon: 'rally-the-troops', tip: TEXT.game.idle(idle), count: idle },
     { id: 'countries', icon: 'shaking-hands', tip: names.countries, count: 0 },
-    { id: 'wars', icon: 'sword-clash', tip: names.wars, count: state.wars.filter(({ sides }) => sides.includes(state.player)).length, isAlert: true },
     { id: 'log', icon: 'scroll-quill', tip: names.log, count: log.groups[0]?.lines.length ?? 0 },
   ];
   return (

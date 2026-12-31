@@ -262,7 +262,6 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .rail button:hover { background: var(--lifted); }
 .rail button[aria-pressed="true"] { background: linear-gradient(#5a4a2c, #2b2416); box-shadow: inset 0 0 0 2px var(--gold), 0 0 12px #ffc45c73; }
 .rail .count { position: absolute; right: -4px; top: -4px; min-width: 19px; padding: 0 5px; border: 1px solid #000; border-radius: 10px; background: linear-gradient(#ffe2a0, #c08a3c); color: #1a1409; font: 700 14px/18px var(--title); text-align: center; }
-.rail .count.alert { background: linear-gradient(#ee4a3a, #a01510); color: #fff; }
 
 [data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; z-index: 9; left: 50%; top: calc(100% + 14px); padding: 6px 11px; border: 1px solid var(--gold); background: var(--night); box-shadow: 0 4px 12px #000b; color: var(--ink); font: 400 13px/1.3 "Be Vietnam Pro", sans-serif; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
 .rail [data-tip]:hover::after, .rail [data-tip]:focus-visible::after { left: calc(100% + 14px); top: 50%; transform: translateY(-50%); }
@@ -297,10 +296,23 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .tiles { display: flex; flex-wrap: wrap; gap: 6px; }
 .tiles > div { flex: 1 1 auto; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 7px 6px 6px; border: 1px solid #000; border-radius: 3px; background: var(--slot); box-shadow: inset 0 2px 5px #000, 0 1px 0 #ffffff1f; text-align: center; }
 .tiles dt { color: var(--mute); font-size: 13px; line-height: 1.35; }
-.tiles .names { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; white-space: normal; }
-.link { padding: 0; border: 0; background: none; color: var(--gold-light); text-decoration: underline; text-decoration-color: var(--gold-dark); text-underline-offset: 3px; }
-.link:hover { text-decoration-color: currentColor; }
 .tiles dd { font: 600 20px/1.15 var(--title); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* What a country has to do with others: flags with a sign. The button around a flag is large enough to be hit. */
+.pacts { display: grid; gap: 11px; }
+.pacts section { display: grid; align-content: start; gap: 7px; }
+.pacts .flags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-left: -4px; }
+.pacts button { flex: none; padding: 4px 9px 7px 4px; border: 0; border-radius: 4px; background: none; }
+.pacts button:hover .flag { filter: brightness(1.15) drop-shadow(0 0 6px #ffd27a99); }
+.pact { position: relative; display: block; flex: none; }
+.pact .flag { width: 35px; height: 24px; }
+.sign { position: absolute; right: -8px; bottom: -6px; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #0b0e12; border-radius: 50%; background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--of), #fff 28%), var(--of) 60%); box-shadow: 0 0 0 1px #ffe2a08c, 0 2px 4px #000c; }
+.sign svg.icon { width: 12px; height: 12px; fill: #fff; filter: drop-shadow(0 1px 0 #0006); }
+.sign.war { --of: #b3241b; } .sign.ally { --of: #2c7d46; } .sign.vassal { --of: #6b4fa3; } .sign.lord, .sign.annex { --of: #a8742a; } .sign.truce { --of: #2f6f9f; }
+.sign.friend { --of: #3b8d86; } .sign.hostile { --of: #c4621c; } .sign.improve { --of: #2f9e3f; } .sign.provoke { --of: #cc2a1f; }
+.sign.improve svg.icon, .sign.provoke svg.icon { width: 11px; height: 11px; }
+.tip { position: fixed; z-index: 30; max-width: 300px; padding: 6px 11px; border: 1px solid var(--gold); background: var(--night); box-shadow: 0 4px 12px #000b; font-size: 13px; line-height: 1.4; pointer-events: none; }
+.tip b { display: block; font-weight: 600; }
 
 .row { display: grid; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -315,6 +327,28 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .icons .medal:hover, .icons .medal:focus-visible { background: var(--lifted); box-shadow: inset 0 0 0 1px var(--gold), 0 0 9px #ffc45c4d; }
 .icons .add { border: 1px dashed var(--gold); background: #0006; box-shadow: none; }
 .icons .add svg.icon { width: 18px; height: 18px; }
+
+/* The wars of the player beside the small map. The frame leaves the map free; the newest war stands next to the small map, the oldest go up into the next row. */
+.wars { position: absolute; z-index: 1; left: calc(var(--rail) + 10px); right: var(--mini); top: calc(var(--top) + 46px); bottom: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 9px; }
+.hud:has(> .panel) .wars { left: calc(var(--rail) + var(--details) + 6px); }
+.hud > .wars { pointer-events: none; }
+.wars > * { pointer-events: auto; }
+.fronts { display: flex; flex: none; flex-flow: row-reverse wrap-reverse; gap: 6px; padding: 8px 10px 9px; border: solid; border-width: 3px 0 0 3px; border-image: var(--leaf) 1; background: var(--grain), linear-gradient(#212833, #131820); box-shadow: 0 10px 34px #000b; }
+.front { display: grid; gap: 7px; justify-items: center; width: 82px; padding: 8px 6px 7px; border: 1px solid #000; border-radius: 4px; background: var(--raised); box-shadow: inset 0 1px 0 #fff3, inset 0 0 0 1px #ffffff14, 0 2px 4px #0009; }
+.front:hover { background: var(--lifted); }
+.front.ready { box-shadow: inset 0 0 0 2px var(--gold), 0 0 14px #ffc45c80; }
+.front[aria-pressed="true"] { background: linear-gradient(#5a4a2c, #2b2416); box-shadow: inset 0 0 0 2px var(--gold), 0 0 12px #ffc45c73; }
+.front .flag { width: 52px; height: 36px; }
+.front .sign { right: -7px; width: 23px; height: 23px; border-width: 1.5px; }
+.front .sign svg.icon { width: 15px; height: 15px; }
+.front .share { display: flex; gap: 8px; font: 700 18px/1 var(--title); font-variant-numeric: tabular-nums; }
+.share .ours { color: #a5dc95; }
+.share .theirs { color: #ff9a83; }
+.front .two { display: grid; gap: 2px; width: 100%; }
+.two i { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--fill) var(--at), #07090c var(--at)); }
+.two .ours { --fill: #7cc46c; }
+.two .theirs { --fill: #e0523c; }
+.panel.talk { position: relative; flex: 0 1 auto; width: min(396px, 100% - 10px); min-height: 0; margin-right: 10px; }
 
 /* Orders: medals with a name below. */
 .orders { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
@@ -425,6 +459,11 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .vote .percent:hover { background: var(--lifted); }
 .vote .percent.against { color: var(--bad); }
 .demands .facts { margin: 4px 12px 8px; }
+/* Provinces that have joined after a vote. */
+.votes { display: grid; gap: 5px; }
+.votes li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border: 1px solid #000; border-radius: 3px; background: var(--slot); box-shadow: inset 0 2px 5px #000, 0 1px 0 #ffffff1f; }
+.votes li svg.icon { width: 17px; height: 17px; fill: #8fd383; }
+.votes b { margin-left: auto; font: 600 19px/1 var(--title); }
 .ballot, .ballot ul, .ballot li { display: grid; gap: 6px; }
 .ballot ul { gap: 12px; }
 .ballot h3 span { color: var(--bad); font-size: 13.5px; font-weight: 400; }
@@ -569,5 +608,15 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 @container (max-height: 960px) {
   .details { left: var(--rail); max-height: calc(100% - var(--top) - 8px); border-left-width: 3px; }
 }
-@media (max-height: 700px) { .veil { padding-top: 72px; } .event .picture { flex-basis: 165px; } .event h2 { font-size: 25px; } .event .tell { padding-top: 22px; gap: 6px; } .event .acts { padding-top: 11px; } .event footer { min-height: 42px; } }
+@media (max-height: 700px) { .veil { padding-top: 72px; } .event .picture { flex-basis: 165px; } .event .picture img[data-scene="sworn"] { object-position: 50% 62%; } .event h2 { font-size: 25px; } .event .tell { padding-top: 22px; gap: 6px; } .event .acts { padding-top: 11px; } .event footer { min-height: 42px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+/* The small panel of a war shares a low window with the wars below it: what can be done comes into sight first. */
+@container (max-height: 700px) {
+  .talk .head { min-height: 48px; padding: 6px 42px 8px 12px; }
+  .talk .head .flag { width: 48px; height: 34px; }
+  .talk h2 { font-size: 20px; }
+  .talk .head p { font-size: 13px; line-height: 1.3; }
+  .talk .body { gap: 7px; padding-top: 9px; }
+  .talk .track { margin-top: 4px; }
+}
+@container (max-width: 1100px) { .hud:has(> .panel) .talk .buttons { grid-template-columns: 1fr; } }

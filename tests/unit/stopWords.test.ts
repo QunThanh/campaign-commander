@@ -276,9 +276,38 @@ test('a vote: who has joined, and what can still be done about the others', () =
   s.history.first = [1, 1, 1, 2, 3, 3];
   s.owner[4] = 1;
   s.history.changes = [{ turn: 8, province: 4, owner: 1, how: 'joined' }];
-  expect(told([])[0]?.text).toBe('FAR đã về với bạn. ISLE chưa thuận. Trong lượt này bạn có thể thêm tiền hoặc hứa xây công trình cho dân ở đó.');
+  expect(told([])[0]).toMatchObject({ title: 'Bầu cử ở third', text: 'ISLE chưa thuận. Trong lượt này bạn có thể thêm tiền hoặc hứa xây công trình cho dân ở đó.' });
+});
+
+test('a vote that every province said yes to', () => {
+  const { s, told } = board();
+  const voted: TurnEvent = { type: 'voted', by: 0, of: 2, joined: [4, 5], against: [], percents: [55, 71] };
+  const all = { title: '2 tỉnh về với bạn', text: 'Dân các tỉnh của third đã bỏ phiếu.', figures: ['Đất còn lại: 3 tỉnh'], acts: ['Xem nước này'] };
+  expect(told([voted])).toEqual([all]);
+  s.factions[2]!.alive = false;
+  expect(told([voted])).toEqual([{ ...all, acts: [] }]);
+});
+
+test('a line for every province that has joined, with how many were for it as far as that is known', async () => {
+  const { w, s } = board();
+  s.turn = 9;
+  s.history.first = [1, 1, 1, 3, 3, 3];
+  s.owner[3] = s.owner[4] = 1;
+  s.ballots = [{ by: 0, of: 2, bought: 0, open: [{ province: 5, percent: 43, price: 1800, wishes: [] }] }];
+  const votesAfter = async (events: TurnEvent[]) => {
+    const game = new Game(w, s, async (state) => ({ state, events }));
+    if (events.length > 0) await game.endTurn();
+    return gatherStops(game.state, events.filter((event) => event.type === 'voted' && event.by === 0 && event.against.length === 0), events).map((stop) => stopWords(game, stop).votes);
+  };
+  expect(await votesAfter([])).toEqual([undefined]);
+  s.history.changes = [3, 4].map((province) => ({ turn: 8, province, owner: 1, how: 'joined' as const }));
+  // NEAR has been won over since, and somebody else's vote says nothing about FAR.
+  expect(await votesAfter([{ type: 'voted', by: 1, of: 2, joined: [3], against: [], percents: [99] }, { type: 'voted', by: 0, of: 2, joined: [4], against: [3, 5], percents: [55] }]))
+    .toEqual([[{ name: 'NEAR', note: 'đã về' }, { name: 'FAR', note: '55% thuận' }]]);
+  // Just loaded: nobody remembers the figures.
+  expect(await votesAfter([])).toEqual([[{ name: 'NEAR', note: 'đã về' }, { name: 'FAR', note: 'đã về' }]]);
   s.ballots = [];
-  expect(told([{ type: 'voted', by: 0, of: 2, joined: [4, 5], against: [] }])[0]).toMatchObject({ title: 'Bầu cử ở third', text: 'Mọi tỉnh được hỏi đều thuận: FAR và ISLE đã về với bạn.' });
+  expect(await votesAfter([{ type: 'voted', by: 0, of: 2, joined: [4, 5], against: [], percents: [55, 71] }])).toEqual([[{ name: 'FAR', note: '55% thuận' }, { name: 'ISLE', note: '71% thuận' }]]);
 });
 
 test('a promise that runs out, and one that was broken', () => {
@@ -290,4 +319,33 @@ test('a promise that runs out, and one that was broken', () => {
     figures: ['Còn: 3 lượt !', 'Kho đang có: 5.000 tiền'], acts: ['Tới FIELD'],
   }]);
   expect(told([{ type: 'pledgeBroken', province: 1, by: 0 }])[0]).toMatchObject({ title: 'Thất hứa với dân FIELD', text: 'Quá hạn mà chưa xây đủ những gì đã hứa, nên dân ở đó nổi loạn.' });
+});
+
+test('a new ally: what it brings and for how long', () => {
+  const { s, told } = board();
+  s.turn = 9;
+  s.opinions = { '0-2': 64 };
+  s.alliances = [{ sides: [0, 2], since: 9, until: 44 }, { sides: [0, 1], since: 1, until: 36 }];
+  expect(told([{ type: 'allied', by: 0, with: 2, accepted: true }])).toEqual([{
+    title: 'third nhận lời liên minh', text: 'Quân hai bên đi qua đất của nhau được, và không đánh nhau trong thời gian liên minh.',
+    figures: ['Liên minh giữ: 35 lượt', 'Thân thiện: 64', 'Đồng minh của bạn: 2 nước'], acts: ['Xem nước này'],
+  }]);
+});
+
+test('a new vassal: what it pays, and when its land can be asked for', () => {
+  const { w, s, told } = board();
+  s.turn = 9;
+  s.opinions = { '0-2': 72 };
+  Object.assign(s.factions[2]!, { lord: 0, sworn: 9 });
+  const tribute = -w.rules.economy.incomes(w, s)[2]!.tribute;
+  expect(tribute).toBeGreaterThan(0);
+  const sworn = (isForced: boolean): TurnEvent => ({ type: 'sworn', lord: 0, vassal: 2, isForced, left: [] });
+  const all = {
+    title: 'third nhận làm chư hầu', text: 'Họ cống tiền mỗi lượt. Chư hầu chưa tính là đã thắng, phải nhập đất xong mới tính.',
+    figures: [`Cống mỗi lượt: ${Math.round(tribute).toLocaleString('vi-VN')} tiền`, 'Thân thiện: 72', 'Hỏi nhập đất được: sau 5 lượt'], acts: ['Xem nước này'],
+  };
+  expect(told([sworn(false)])).toEqual([all]);
+  expect(told([sworn(true)])).toEqual([{ ...all, title: 'third phải làm chư hầu của bạn' }]);
+  s.turn = 14;
+  expect(told([sworn(false)])[0]!.figures.at(-1)).toBe('Hỏi nhập đất được: ngay');
 });

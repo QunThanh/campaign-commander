@@ -353,7 +353,7 @@ test('an alliance that ends after this turn is asked about, and goes on', async 
   expect((await stateOf(page)).alliances).toEqual([{ sides: [0, 1], until: 67, since: 1 }]);
   await openList(page, 'Ngoại giao');
   await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).click();
-  await expect(panel(page, 'Nước')).toContainText('Hai bên liên minh, còn 36 lượt.');
+  await expect(panel(page, 'Nước').getByRole('button', { name: 'Phe Đỏ: Liên minh, còn 36 lượt', exact: true })).toBeVisible();
   await close();
 });
 
@@ -369,5 +369,48 @@ test('what ends can be left to end, and is not asked about again in that turn', 
   await expect(popup(page)).toHaveCount(0);
   await endTurn(page);
   await expect.poll(async () => (await stateOf(page)).truces).toEqual([]);
+  await close();
+});
+
+/** At peace and liked, with a roll of the dice that is meant. */
+const befriended = async (page: Page, isMeant: (roll: number) => boolean) => {
+  let seed = 0;
+  while (!isMeant(random({ random: seed } as Parameters<typeof random>[0]))) seed++;
+  await changeState(page, (s, roll) => {
+    s.wars = [];
+    s.truces = [];
+    s.opinions = { '0-1': 80 };
+    s.factions[0]!.tickets = 2;
+    // Somebody who is no friend, or the game would be won at once.
+    s.factions.push({ ...s.factions[1]!, id: 'rebels-1', name: 'Phe Ba', isRebel: true, capital: 2 });
+    s.owner[2] = 3;
+    s.random = roll;
+  }, seed);
+  await openList(page, 'Ngoại giao');
+  await panel(page, 'Ngoại giao').getByRole('button', { name: /Phe Xanh/ }).first().click();
+};
+
+test('a new ally is told with a picture, and leads to its page', async () => {
+  const { page, close } = await open((files) => { files['symbols/kieu-mot/events/allied.svg'] = PICTURE; });
+  await befriended(page, (roll) => roll < 0.05);
+  await button(page, 'Liên minh').click();
+  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh nhận lời liên minh', exact: true })).toBeVisible();
+  await expect(popup(page).locator('.picture img')).toBeVisible();
+  await expect(popup(page)).toContainText('Đồng minh của bạn1 nước');
+  await stopReady(page);
+  await button(page, /^Xem nước này/).click();
+  await expect(popup(page)).toHaveCount(0);
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(panel(page, 'Nước').getByRole('region', { name: 'Đồng minh' }).getByRole('button', { name: /^Phe Đỏ: Liên minh, còn \d+ lượt$/ })).toBeVisible();
+  await close();
+});
+
+test('whoever does not want an alliance says so at once, and when to ask again', async () => {
+  const { page, close } = await open();
+  await befriended(page, (roll) => roll > 0.99);
+  await button(page, 'Liên minh').click();
+  await expect(page.getByRole('alert')).toHaveText('Phe Xanh từ chối liên minh với bạn. 5 lượt nữa mới hỏi lại được.');
+  await expect(popup(page)).toHaveCount(0);
+  await expect(button(page, /^Liên minh/).first()).toBeDisabled();
   await close();
 });

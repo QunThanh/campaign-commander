@@ -44,7 +44,7 @@ describe('what stops the time', () => {
     { type: 'vassalRestless', lord: me, vassal: foe, why: 'cold', left: 4, isWarning: true },
     { type: 'vassalLeft', lord: me, vassal: foe, why: 'cold' },
     { type: 'annexStopped', by: me, of: foe, why: 'money' },
-    { type: 'voted', by: me, of: foe, joined: [b], against: [] },
+    { type: 'voted', by: me, of: foe, joined: [b], against: [], percents: [60] },
     { type: 'settled', by: foe, with: me, take: [], give: [], money: 0 },
     { type: 'pledgeDue', province: a, left: 3 },
     { type: 'pledgeBroken', province: b, by: me },
@@ -72,7 +72,7 @@ describe('what stops the time', () => {
     { type: 'vassalRestless', lord: foe, vassal: other, why: 'cold', left: 4, isWarning: true },
     { type: 'vassalLeft', lord: foe, vassal: other, why: 'cold' },
     { type: 'annexStopped', by: foe, of: other, why: 'money' },
-    { type: 'voted', by: foe, of: other, joined: [b], against: [] },
+    { type: 'voted', by: foe, of: other, joined: [b], against: [], percents: [60] },
     { type: 'settled', by: foe, with: other, take: [], give: [], money: 0 },
     { type: 'pledgeDue', province: p('c'), left: 3 },
     { type: 'pledgeBroken', province: b, by: foe },
@@ -92,7 +92,7 @@ describe('what stops the time', () => {
     { type: 'vassalLeft', lord: me, vassal: foe, why: 'released' },
     { type: 'annexStopped', by: me, of: foe, why: 'cancelled' },
     // Told by the ballot in the state.
-    { type: 'voted', by: me, of: foe, joined: [], against: [b] },
+    { type: 'voted', by: me, of: foe, joined: [], against: [b], percents: [] },
   ])('$type that the player brought about does not', (event) => expect(stops(event)).toEqual([]));
 
   test('unrest stops it again only when another province is restless', () => {

@@ -10,6 +10,7 @@ import type { RunningClock } from '../runningClock.ts';
 import type { Selection } from '../selection.ts';
 import { changeWords, numberWords, placeName, standingWords, TAX_NAMES, TEXT } from '../words.ts';
 import { CulturePage } from './CulturePage.tsx';
+import { Pacts } from './Pacts.tsx';
 import { FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { TaxPage } from './TaxPage.tsx';
 import { WorksPage } from './WorksPage.tsx';
@@ -27,13 +28,14 @@ interface Props {
   onShow: (province: number) => void;
   onBuilding: (building: string | null) => void;
   onCancelling: (province: number | null) => void;
+  onFaction: (faction: number) => void;
   onClose: () => void;
 }
 
 const { country: LABEL } = TEXT;
 
 /** The country of the player: how it stands, and the way to its taxes and buildings. */
-export function CountryPage({ game, clock, page, building, cancelling, isLocked, onRun, onPage, onShow, onBuilding, onCancelling, onClose }: Props) {
+export function CountryPage({ game, clock, page, building, cancelling, isLocked, onRun, onPage, onShow, onBuilding, onCancelling, onFaction, onClose }: Props) {
   const { world, state, bundle } = game;
   const { player } = state;
   const country = state.factions[player];
@@ -65,6 +67,7 @@ export function CountryPage({ game, clock, page, building, cancelling, isLocked,
             { name: LABEL.provinces, value: land.length }, { name: TEXT.province.people, value: numberWords(people) },
           ]}
         />
+        <Pacts game={game} faction={player} onFaction={onFaction} />
         <div className="orders pages">
           {pages.map(({ id, icon, name, note }) => (
             <button key={id} type="button" aria-label={name} aria-description={note} onClick={() => onPage(id)}>

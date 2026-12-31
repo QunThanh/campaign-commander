@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { RealmAct } from '../../src/core/commands.ts';
 import { changeOpinion } from '../../src/core/relations.ts';
-import { NOTHING_SELECTED, select, shownList, type Selection } from '../../src/ui/selection.ts';
+import { NOTHING_SELECTED, select, shownList, type Selection, type SelectionEvent } from '../../src/ui/selection.ts';
 import { testGame } from '../helpers/world.ts';
 
 const game = () => testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b', third: 'c' } });
@@ -159,10 +159,10 @@ test('demands for peace are dropped before anything else, and with the war itsel
 test('terms of a peace are dropped like demands, and hide the list', () => {
   const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, wars: ['me-other'] });
   const terms = { to: 1, take: [], give: [], asked: 0, offered: 0 };
-  const talking = select(some({ faction: 1, list: 'wars' }), { type: 'terms', terms });
-  expect(talking).toEqual(some({ faction: 1, list: 'wars', terms }));
+  const talking = select(some({ faction: 1, list: 'log' }), { type: 'terms', terms });
+  expect(talking).toEqual(some({ faction: 1, list: 'log', terms }));
   expect(shownList({ ...talking, faction: null })).toBeNull();
-  for (const type of ['escape', 'done'] as const) expect(select(talking, { type })).toEqual(some({ faction: 1, list: 'wars' }));
+  for (const type of ['escape', 'done'] as const) expect(select(talking, { type })).toEqual(some({ faction: 1, list: 'log' }));
   expect(select(talking, { type: 'openFaction', faction: 1 }).terms).toBeNull();
   expect(select(talking, { type: 'stateChanged', world, state: g.s })).toBe(talking);
   g.s.wars = [];
@@ -338,5 +338,49 @@ describe('the question about a vassal or a purchase', () => {
     expect(after()).toBe(open);
     changeOpinion(g.w, g.s, 0, 1, -1);
     expect(after()).toEqual(some({ faction: 1 }));
+  });
+});
+
+describe('the small panel of a war', () => {
+  const atWar = () => testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b', third: 'c' }, wars: ['me-other', 'third-me'] });
+
+  test('opens beside whatever is there, closes with the same button and changes to another war', () => {
+    const before = some({ province: 0, corps: [1], list: 'army', action: 'attack' });
+    const open = select(before, { type: 'front', on: 1 });
+    expect(open).toEqual({ ...before, front: 1 });
+    expect(select(open, { type: 'front', on: 1 })).toEqual(before);
+    expect(select(open, { type: 'front', on: 2 })).toEqual({ ...before, front: 2 });
+    expect(select(open, { type: 'front', on: null })).toEqual(before);
+  });
+
+  test('makes room for a table, a country, a list and whatever is picked', () => {
+    const open = some({ province: 0, front: 1 });
+    const closing: SelectionEvent[] = [
+      { type: 'draft', draft: { from: 1, provinces: [], men: 0, money: 0, vassal: false } }, { type: 'terms', terms: { to: 1, take: [], give: [], asked: 0, offered: 0 } },
+      { type: 'openFaction', faction: 1 }, { type: 'list', list: 'log' }, { type: 'picked', province: 1, corps: null },
+    ];
+    expect(closing.map((event) => select(open, event).front)).toEqual(closing.map(() => null));
+    // Whoever was turned down still sees why.
+    expect(select(open, { type: 'done' })).toEqual(open);
+  });
+
+  test('Escape closes questions and tables first, then this, then the rest', () => {
+    const steps = [select(select(some({ faction: 1, corps: [1], action: 'attack' }), { type: 'front', on: 1 }), { type: 'askWar', on: 2, attack: null })];
+    for (let i = 0; i < 4; i++) steps.push(select(steps.at(-1)!, { type: 'escape' }));
+    expect(steps.map(({ confirmWar, front, action, faction }) => [confirmWar !== null, front, action, faction])).toEqual([
+      [true, 1, 'attack', 1], [false, 1, 'attack', 1], [false, null, 'attack', 1], [false, null, null, 1], [false, null, null, null],
+    ]);
+    const drafting = some({ front: 1, draft: { from: 1, provinces: [], men: 0, money: 0, vassal: false } });
+    expect(select(drafting, { type: 'escape' })).toEqual(some({ front: 1 }));
+    expect(select(some({ front: 1, terms: { to: 1, take: [], give: [], asked: 0, offered: 0 } }), { type: 'escape' })).toEqual(some({ front: 1 }));
+  });
+
+  test('is gone with the war', () => {
+    const { s } = atWar();
+    const open = some({ front: 1 });
+    expect(select(open, { type: 'stateChanged', world, state: s })).toBe(open);
+    expect(select(some({ front: 2 }), { type: 'stateChanged', world, state: s }).front).toBe(2);
+    s.wars = s.wars.slice(1);
+    expect(select(open, { type: 'stateChanged', world, state: s })).toEqual(NOTHING_SELECTED);
   });
 });

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { random } from '../../src/core/random.ts';
 import type { GameState } from '../../src/core/state.ts';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, clickMap, colorsAt, isClose, openList, screenOf, setOverlayVisible, stateOf, stopReady } from './helpers.ts';
+import { changeState, clickMap, colorsAt, isClose, openList, openWar, screenOf, setOverlayVisible, stateOf, stopReady } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -33,8 +33,7 @@ const winning = (page: Page) => changeState(page, (s) => {
 test('peace is signed for land picked on the map', async () => {
   const { page, close } = await open();
   await winning(page);
-  await openList(page, 'Chiến sự');
-  await side(page).getByRole('region', { name: 'Chiến sự' }).getByRole('button', { name: 'Phe Xanh' }).click();
+  await openWar(page, 'Phe Xanh');
   await button(page, 'Ra điều kiện').click();
   const table = side(page).getByRole('region', { name: 'Ra điều kiện' });
   await expect(table.getByText('Đất đang chiếm mà không đòi sẽ phải trả lại.')).toBeVisible();
@@ -47,6 +46,7 @@ test('peace is signed for land picked on the map', async () => {
   await table.getByRole('checkbox', { name: 'Tỉnh D' }).click();
   await page.keyboard.press('Escape');
   await expect(table).toHaveCount(0);
+  await openWar(page, 'Phe Xanh');
   await button(page, 'Ra điều kiện').click();
   await table.getByRole('checkbox', { name: 'Tỉnh C' }).click();
   await table.getByRole('spinbutton', { name: /quân/ }).fill('100');
@@ -104,8 +104,7 @@ test('a peace is negotiated before the war is won', async () => {
   let seed = 0;
   while (random({ random: seed } as GameState) >= 0.05) seed++;
   await undecided(page, { random: seed });
-  await openList(page, 'Chiến sự');
-  await side(page).getByRole('region', { name: 'Chiến sự' }).getByRole('button', { name: 'Phe Xanh' }).click();
+  await openWar(page, 'Phe Xanh');
   await expect(button(page, 'Ra điều kiện')).toHaveCount(0);
   await button(page, 'Hòa đàm phán').click();
   const table = side(page).getByRole('region', { name: 'Hòa đàm phán' });
@@ -165,8 +164,7 @@ test('relations are worked on, and a war starts from the panel of a country', as
   // Too early to demand anything, so terms are talked about.
   await expect(button(page, 'Ra điều kiện')).toHaveCount(0);
   await expect(button(page, 'Hòa đàm phán')).toBeEnabled();
-  await openList(page, 'Chiến sự');
-  await expect(side(page).getByRole('region', { name: 'Chiến sự' })).toContainText('Phe Xanh');
+  await expect(side(page).getByRole('region', { name: 'Chiến tranh của bạn' }).getByRole('button', { name: /^Phe Xanh: / })).toBeVisible();
   await close();
 });
 

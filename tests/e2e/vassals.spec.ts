@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, clickMap, colorsAt, isClose, mapReady, openList, screenOf, setOverlayVisible, stateOf, stopReady } from './helpers.ts';
+import { changeState, clickMap, closeStops, colorsAt, isClose, mapReady, openList, openWar, screenOf, setOverlayVisible, stateOf, stopReady } from './helpers.ts';
 import { launchApp, newUserData, openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -30,8 +30,11 @@ const shot = async (page: Page, name: string) => {
   await page.screenshot({ path: path.join(folder, `${name}.png`) });
 };
 
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 68"><rect width="80" height="68" fill="#CLOTH"/></svg>';
 const open = async (userData = newUserData()) => {
-  const packs = { PACKS_DIR: await writePacks(tinyPacks()) };
+  const files = tinyPacks();
+  for (const scene of ['vote', 'sworn']) files[`symbols/kieu-mot/events/${scene}.svg`] = PICTURE;
+  const packs = { PACKS_DIR: await writePacks(files) };
   const started = await openCampaign(packs, userData);
   await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(960, 600));
   const errors: string[] = [];
@@ -82,6 +85,20 @@ test('an ally becomes a vassal, its provinces are asked for, and a purchase is p
   await button(page, 'Mời làm chư hầu').click();
   await question(page, 'Mời làm chư hầu').getByRole('button', { name: 'Mời làm chư hầu' }).click();
   await expect.poll(async () => (await stateOf(page)).factions[1]!.lord).toBe(0);
+  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh nhận làm chư hầu', exact: true })).toBeVisible();
+  await expect(popup(page).locator('.picture img')).toBeVisible();
+  await expect(popup(page)).toContainText('Hỏi nhập đất đượcsau 5 lượt');
+  // A low window cuts the picture off at the top, but not the head of the lord, 170 of 680 from there.
+  const cutOff = await popup(page).locator('.picture img').evaluate((img) => {
+    const { offsetWidth: w, offsetHeight: h } = img as HTMLElement;
+    const drawn = Math.max(h, (w * 680) / 1600);
+    return ((drawn - h) * parseFloat(getComputedStyle(img).objectPosition.split(' ')[1]!)) / 100 / drawn * 680;
+  });
+  expect(cutOff).toBeLessThan(175);
+  await stopReady(page);
+  await shot(page, 'co-chu-hau');
+  await popup(page).getByRole('button', { name: 'Xem nước này' }).click();
+  await expect(popup(page)).toHaveCount(0);
   await expect(country(page).getByText(/^Chư hầu của bạn, cống /)).toBeVisible();
   await expect(button(page, 'Tuyên chiến')).toHaveCount(0);
   await expect(button(page, 'Nhập đất')).toBeDisabled();
@@ -131,6 +148,8 @@ test('provinces that said no are won over with money and with a promise, also af
   });
   await endTurn(page);
   await expect(popup(page)).toContainText('Bầu cử ở Phe Xanh');
+  await expect(popup(page).locator('.picture img')).toBeVisible();
+  await expect(popup(page).locator('.votes')).toHaveCount(0);
   const { ballots } = await stateOf(page);
   expect(ballots[0]!.open.map(({ province }) => province)).toEqual([2, 3]);
   const list = () => page.getByRole('group', { name: 'Các tỉnh chưa thuận' });
@@ -155,7 +174,7 @@ test('provinces that said no are won over with money and with a promise, also af
   await expect(row('Tỉnh C')).toHaveCount(0);
   // The next one moves up into its place, where the second click of a double click would fall.
   await expect(row('Tỉnh D').getByRole('button', { name: /^Hứa xây: / })).toBeDisabled();
-  await expect(popup(next)).toContainText('Tỉnh C đã về với bạn');
+  await expect(popup(next).locator('.votes li')).toHaveText(['Tỉnh Cđã về']);
   await row('Tỉnh D').getByRole('button', { name: /^Hứa xây: / }).click();
   await expect(popup(next)).toHaveCount(0);
   const state = await stateOf(next);
@@ -172,6 +191,54 @@ test('provinces that said no are won over with money and with a promise, also af
   await again.app.close();
 });
 
+test('a vote that everybody said yes to lists the provinces, also beside one that said no', async () => {
+  const userData = newUserData();
+  const { page, packs, close } = await open(userData);
+  await befriended(page);
+  await readyToAnnex(page);
+  await changeState(page, (s) => {
+    s.annexations = [{ by: 0, of: 1, left: 1, perTurn: 10, prices: { 2: 25, 3: 25 } }];
+    s.stability = [100, 100, 100, 45];
+    s.opinions = { '0-1': 70 };
+  });
+  await endTurn(page);
+  await expect(popup(page)).toContainText('Bầu cử ở Phe Xanh');
+  await expect(popup(page).locator('.votes li')).toHaveText([/^Tỉnh C\d+% thuận$/]);
+  await expect(page.getByRole('group', { name: 'Các tỉnh chưa thuận' }).getByRole('listitem')).toHaveCount(1);
+  await close();
+
+  // How many were for it is not in the save.
+  const again = await launchApp(packs, userData);
+  const { page: next } = again;
+  await next.getByRole('button', { name: /^Chơi tiếp/ }).click();
+  await mapReady(next);
+  await expect(popup(next).locator('.votes li')).toHaveText(['Tỉnh Cđã về']);
+  await again.app.close();
+});
+
+test('two provinces that both said yes', async () => {
+  const { page, close } = await open();
+  await befriended(page);
+  await readyToAnnex(page);
+  await changeState(page, (s) => {
+    // One more that stays with them, so that there is still somebody to look at.
+    s.owner[1] = 2;
+    for (const corps of s.corps) if (corps.faction === 0) corps.at = 0;
+    s.annexations = [{ by: 0, of: 1, left: 1, perTurn: 10, prices: { 1: 25, 2: 25 } }];
+    s.stability = [100, 100, 100, 100];
+    s.opinions = { '0-1': 90 };
+  });
+  await endTurn(page);
+  await expect(popup(page)).toContainText('2 tỉnh về với bạn');
+  await expect(popup(page)).toContainText('Dân các tỉnh của Phe Xanh đã bỏ phiếu.');
+  await expect(popup(page).locator('.votes li')).toHaveText([/^Tỉnh B\d+% thuận$/, /^Tỉnh C\d+% thuận$/]);
+  await stopReady(page);
+  await shot(page, 'bau-xong');
+  await popup(page).getByRole('button', { name: 'Xem nước này' }).click();
+  await expect(country(page)).toContainText('Phe Xanh');
+  await close();
+});
+
 test('a beaten country is made a vassal and gives land as well', async () => {
   const { page, close } = await open();
   await changeState(page, (s) => {
@@ -185,8 +252,7 @@ test('a beaten country is made a vassal and gives land as well', async () => {
     // So few men that the land each side holds decides who is stronger.
     for (const corps of s.corps) for (const unit of corps.units) unit.men = 10;
   });
-  await openList(page, 'Chiến sự');
-  await side(page).getByRole('region', { name: 'Chiến sự' }).getByRole('button', { name: 'Phe Xanh' }).click();
+  await openWar(page, 'Phe Xanh');
   await button(page, 'Ra điều kiện').click();
   const table = side(page).getByRole('region', { name: 'Ra điều kiện' });
   await table.getByRole('checkbox', { name: 'Bắt làm chư hầu' }).click();
@@ -200,6 +266,9 @@ test('a beaten country is made a vassal and gives land as well', async () => {
   await shot(page, 'ban-hoa-binh');
   await button(page, 'Ký hòa bình').click();
   await expect(table).toHaveCount(0);
+  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh phải làm chư hầu của bạn', exact: true })).toBeVisible();
+  await closeStops(page);
+  await expect(popup(page)).toHaveCount(0);
   const state = await stateOf(page);
   expect([state.factions[1]!.lord, state.owner, state.occupier, state.wars]).toEqual([0, [1, 1, 1, 2], [0, 0, 0, 0], []]);
   await openList(page, 'Nhật ký');

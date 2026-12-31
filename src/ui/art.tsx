@@ -78,7 +78,7 @@ export function EventPicture({ scene, ours, theirs }: { scene: SceneId; ours: st
     const picture = tint(svg, ours, theirs);
     return `data:image/svg+xml,${encodeURIComponent(isStill ? picture.replace(/<\/svg>\s*$/, STILL) : picture)}`;
   }, [ours, svg, theirs]);
-  return source ? <img alt="" draggable={false} src={source} /> : null;
+  return source ? <img alt="" draggable={false} data-scene={scene} src={source} /> : null;
 }
 
 /** The engines that the era of the campaign breaks walls with. */

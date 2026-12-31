@@ -1,0 +1,52 @@
+import { expect, test } from 'vitest';
+import { declareWar, mayDemand } from '../../src/core/peace.ts';
+import { frontsOf, nextFront, type Front } from '../../src/ui/fronts.ts';
+import { testGame } from '../helpers/world.ts';
+
+const [ME, FOE, THIRD, ALLY, VASSAL, FAR] = [0, 1, 2, 3, 4, 5];
+const board = () => {
+  const { w, s, p } = testGame({
+    links: 'home-a a-b b-c c-d d-e e-f', factions: { me: 'home', foe: 'a b', third: 'c', ally: 'd', vassal: 'e', far: 'f' }, alliances: ['me-ally'], vassals: ['me-vassal'],
+  });
+  declareWar(w, s, FOE, ME);
+  declareWar(w, s, ME, THIRD);
+  declareWar(w, s, ALLY, FAR);
+  declareWar(w, s, VASSAL, FAR);
+  return { w, s, p };
+};
+
+test('only the own wars, the oldest first', () => {
+  const { w, s } = board();
+  s.wars[0]!.since = 8;
+  s.wars[1]!.since = 3;
+  expect(s.wars).toHaveLength(4);
+  expect(frontsOf(w, s).map(({ on, since }) => [on, since])).toEqual([[THIRD, 3], [FOE, 8]]);
+  s.wars = s.wars.slice(2);
+  expect(frontsOf(w, s)).toEqual([]);
+});
+
+test('what each side has reached, whoever began', () => {
+  const { w, s, p } = board();
+  s.occupier[p('a')] = ME + 1;
+  const [foe, third] = frontsOf(w, s);
+  const war = s.wars[0]!;
+  expect(war.sides).toEqual([FOE, ME]);
+  expect(foe).toEqual({ on: FOE, since: 1, ours: w.rules.peace.score(w, s, war, ME).progress, theirs: w.rules.peace.score(w, s, war, FOE).progress, canDemand: false });
+  expect(foe!.ours).toBeGreaterThan(foe!.theirs);
+  expect(third).toMatchObject({ on: THIRD, ours: 0, theirs: 0 });
+});
+
+test('demands can be made as soon as the rules say so', () => {
+  const { w, s, p } = board();
+  for (const id of ['a', 'b']) s.occupier[p(id)] = ME + 1;
+  expect(mayDemand(w, s, s.wars[0]!, ME)).toBe(true);
+  expect(frontsOf(w, s).map(({ canDemand }) => canDemand)).toEqual([true, false]);
+});
+
+test('one war after the other, and then none', () => {
+  const fronts = [4, 2, 7].map((on): Front => ({ on, since: 1, ours: 0, theirs: 0, canDemand: false }));
+  expect([null, 4, 2, 7].map((open) => nextFront(fronts, open))).toEqual([4, 2, 7, null]);
+  // The one that was open is over.
+  expect(nextFront(fronts, 9)).toBe(4);
+  expect([nextFront([], null), nextFront([], 4)]).toEqual([null, null]);
+});

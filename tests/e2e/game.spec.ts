@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickMap, closeStops, mapReady, openList, screenOf, stateOf } from './helpers.ts';
+import { clickMap, closeStops, mapReady, openList, openWar, screenOf, stateOf } from './helpers.ts';
 import { launchApp, newUserData, openCampaign } from './launch.ts';
 
 const side = (page: Page) => page.getByRole('main');
@@ -42,8 +42,9 @@ test('a whole war with mouse and buttons, saved in the middle', async () => {
   await endTurn(page);
   await button(page, 'Tuyên chiến').click();
   await side(page).getByRole('alertdialog').getByRole('button', { name: 'Tuyên chiến' }).click();
-  await openList(page, 'Chiến sự');
-  await expect(side(page).getByRole('region', { name: 'Chiến sự' }).getByRole('meter')).toHaveCount(2);
+  // There is only this one war.
+  await openWar(page, '');
+  await expect(side(page).getByRole('region', { name: /^Chiến tranh với / }).getByRole('meter')).toHaveCount(2);
 
   const own = side(page).getByRole('region', { name: 'Quân của bạn' });
   for (const number of [1, 2, 3]) {

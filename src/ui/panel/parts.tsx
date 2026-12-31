@@ -12,7 +12,7 @@ import { TEXT } from '../words.ts';
 
 interface PanelProps {
   /** Where it stands on the screen. */
-  place: 'details' | 'list';
+  place: 'details' | 'list' | 'talk';
   name: string;
   /** What the panel is about: something else starts at the top again. */
   about?: unknown;

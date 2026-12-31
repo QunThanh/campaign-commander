@@ -224,7 +224,8 @@ export type TurnEvent =
   | { type: 'annexStarted' | 'annexRefused'; by: number; of: number }
   | { type: 'annexStopped'; by: number; of: number; why: AnnexStop }
   /** Provinces of `of` have voted on joining `by`. */
-  | { type: 'voted'; by: number; of: number; joined: number[]; against: number[] }
+  /** `percents` says how many were for it in each of the provinces that `joined`, in the same order. */
+  | { type: 'voted'; by: number; of: number; joined: number[]; against: number[]; percents: number[] }
   /** A province that was against it has joined after all, for money or for a promise. */
   | { type: 'persuaded'; by: number; of: number; province: number; how: 'paid' | 'pledged' }
   | { type: 'pledgeKept'; province: number }

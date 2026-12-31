@@ -1,7 +1,7 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { applyCommand } from '../../src/core/commands.ts';
 import { menOf, type GameState, type TurnEvent } from '../../src/core/state.ts';
-import { gatherStops, isFromState, needsAnswer, OPTIONAL_SCENES, SCENES, stopActs, wantedStops, type SceneId, type Stop } from '../../src/ui/stops.ts';
+import { answersTo, gatherStops, isFromState, needsAnswer, OPTIONAL_SCENES, SCENES, stopActs, wantedStops, type SceneId, type Stop } from '../../src/ui/stops.ts';
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /** 0 me, 1 foe, 2 third. Provinces: home 0, field 1, edge 2, near 3, far 4, isle 5. */
@@ -42,9 +42,11 @@ const EVENTS: [string, SceneId, number | null, TurnEvent][] = [
   ['indebted', 'debt', null, { type: 'indebted', faction: 0, turns: 1, limit: 5 }],
   ['bankrupt', 'deserted', null, { type: 'bankrupt', faction: 0 }],
   ['deserted', 'deserted', null, { type: 'deserted', faction: 0, men: 300 }],
-  ['voted', 'vote', 2, { type: 'voted', by: 0, of: 2, joined: [5], against: [] }],
+  ['voted', 'vote', 2, { type: 'voted', by: 0, of: 2, joined: [5], against: [], percents: [60] }],
   ['pledgeDue', 'pledge', null, { type: 'pledgeDue', province: 1, left: 3 }],
   ['pledgeBroken', 'pledge', null, { type: 'pledgeBroken', province: 1, by: 0 }],
+  ['allied', 'allied', 2, { type: 'allied', by: 0, with: 2, accepted: true }],
+  ['sworn', 'sworn', 2, { type: 'sworn', lord: 0, vassal: 2, isForced: false, left: [] }],
 ];
 test.each(EVENTS)('%s gives the scene %s', (_, scene, other, event) => {
   const { s, corps } = board();
@@ -243,7 +245,7 @@ test('a vote of the player that is still open is read from the state, that of so
   const stops = gatherStops(s, []);
   expect(stops).toEqual([{ scene: 'vote', other: 2, events: [] }]);
   expect([wantedStops(stops, OPTIONAL_SCENES), stops.map(needsAnswer), stops.map(isFromState)]).toEqual([stops, [false], [true]]);
-  expect(isFromState({ scene: 'vote', other: 2, events: [{ type: 'voted', by: 0, of: 2, joined: [5], against: [] }] })).toBe(false);
+  expect(isFromState({ scene: 'vote', other: 2, events: [{ type: 'voted', by: 0, of: 2, joined: [5], against: [], percents: [60] }] })).toBe(false);
   s.ballots = s.ballots.slice(1);
   expect(gatherStops(s, [])).toEqual([]);
 });
@@ -263,7 +265,7 @@ test('what was promised can be begun at once', () => {
 
 test('all kinds can be switched off but an offer and a vote', () => {
   expect(OPTIONAL_SCENES).toEqual(SCENES.filter((scene) => scene !== 'offer' && scene !== 'vote'));
-  expect(OPTIONAL_SCENES).toHaveLength(15);
+  expect(OPTIONAL_SCENES).toHaveLength(17);
 });
 
 test('a kind that is switched off has no pop-up, the others keep their order', () => {
@@ -294,4 +296,33 @@ test('what ends after this turn is read from the state, until it goes on or the 
   expect(scenesOf(s, [])).toHaveLength(2);
   s.turn = 38;
   expect(scenesOf(s, [])).toEqual([]);
+});
+
+describe('answers that have a pop-up', () => {
+  const [truce, settled]: TurnEvent[] = [{ type: 'ceasefire', sides: [0, 1], payer: null, money: 0 }, { type: 'settled', by: 0, with: 1, take: [], give: [], money: 0 }];
+  const terms = { take: [], give: [], money: 0 };
+  const allied = (more: object = {}): TurnEvent => ({ type: 'allied', by: 0, with: 2, accepted: true, ...more });
+  const sworn = (more: object = {}): TurnEvent => ({ type: 'sworn', lord: 0, vassal: 2, isForced: false, left: [], ...more });
+
+  test('a peace the player has asked for', () => {
+    expect(answersTo(0, [{ type: 'proposeCeasefire', to: 1 }], [truce!])).toEqual([truce]);
+    expect(answersTo(0, [{ type: 'negotiate', to: 1, terms }], [settled!])).toEqual([settled]);
+    // Whoever says yes to them knows already.
+    expect(answersTo(0, [{ type: 'answerCeasefire', from: 1, accept: true }], [truce!, settled!])).toEqual([]);
+  });
+
+  test('an ally and a vassal, also one that is made to obey', () => {
+    expect(answersTo(0, [{ type: 'offerAlliance', to: 2 }], [allied()])).toEqual([allied()]);
+    expect(answersTo(0, [{ type: 'offerAlliance', to: 2 }], [allied({ accepted: false })])).toEqual([]);
+    expect(answersTo(0, [{ type: 'askVassal', to: 2 }], [sworn(), truce!])).toEqual([sworn()]);
+    const peace: TurnEvent = { type: 'peace', winner: 0, loser: 2, provinces: [], men: 0, money: 0 };
+    expect(answersTo(0, [{ type: 'demandPeace', from: 2, demand: { provinces: [], men: 0, money: 0, vassal: true } }], [peace, sworn({ isForced: true })])).toEqual([sworn({ isForced: true })]);
+  });
+
+  test('not what others do among themselves, and nothing once the game is over', () => {
+    expect(answersTo(0, [{ type: 'offerAlliance', to: 2 }], [allied({ by: 1 }), allied({ by: 1, with: 0 }), sworn({ lord: 1 }), { type: 'vassalRefused', lord: 0, by: 2 }])).toEqual([]);
+    const { s } = board();
+    s.outcome = 'won';
+    expect(gatherStops(s, [allied(), sworn()])).toEqual([]);
+  });
 });

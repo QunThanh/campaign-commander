@@ -94,6 +94,9 @@ export const clickMap = async (page: Page, spot: Spot): Promise<void> => {
 /** Opens a list from the buttons at the left. */
 export const openList = (page: Page, name: string): Promise<void> => page.getByRole('navigation', { name: 'Danh sách' }).getByRole('button', { name, exact: true }).click();
 
+/** Opens or closes the small panel of the war with a country. */
+export const openWar = (page: Page, name: string): Promise<void> => page.getByRole('region', { name: 'Chiến tranh của bạn', exact: true }).getByRole('button', { name: `${name}: bạn` }).click();
+
 /** From a game back to the menu of campaigns. */
 export const leaveGame = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();

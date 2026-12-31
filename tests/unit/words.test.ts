@@ -4,7 +4,8 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import { refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords } from '../../src/ui/words.ts';
+import type { SignKind } from '../../src/ui/pacts.ts';
 import { hasCoast } from '../../src/core/works.ts';
 import { annexOffer } from '../../src/core/annex.ts';
 import { changeOpinion } from '../../src/core/relations.ts';
@@ -14,6 +15,13 @@ test('difficulties are described by the strength in the rules', () => {
   expect(DIFFICULTIES.map((id) => DIFFICULTY_NAMES[id])).toEqual(['Dễ', 'Vừa', 'Khó', 'Cực khó']);
   expect([0.9, 1, 1.15, 1.25, 1.31].map(difficultyNote)).toEqual([
     'Nước máy yếu hơn 10%', 'Nước máy đánh ngang sức', 'Nước máy mạnh hơn 15%', 'Nước máy mạnh hơn 25%', 'Nước máy mạnh hơn 31%',
+  ]);
+});
+
+test('the signs on flags are told in one line', () => {
+  const signs: [SignKind, number | null][] = [['war', 3], ['lord', null], ['vassal', null], ['ally', 13], ['improve', 8], ['provoke', 8], ['annex', 3], ['truce', 7], ['friend', 35], ['hostile', -71]];
+  expect(signs.map(([kind, count]) => signWords({ kind, on: 1, count }))).toEqual([
+    'Đánh nhau từ lượt 3', 'Nước chủ', 'Chư hầu', 'Liên minh, còn 13 lượt', 'Đang cải thiện, còn 8 lượt', 'Đang khiêu khích, còn 8 lượt', 'Đang nhập đất, còn 3 lượt', 'Đình chiến, còn 7 lượt', 'Thân thiện 35', 'Thù địch −71',
   ]);
 });
 
@@ -297,9 +305,9 @@ const MINE: [TurnEvent, string][] = [
   [{ type: 'annexStarted', by: 0, of: 2 }, 'Bạn bắt đầu nhập đất của third.'],
   [{ type: 'annexStarted', by: 1, of: 2 }, 'enemy bắt đầu nhập đất của third.'],
   [{ type: 'annexRefused', by: 0, of: 2 }, 'third từ chối để bạn nhập đất.'],
-  [{ type: 'voted', by: 0, of: 2, joined: [1, 2], against: [3] }, 'Bầu cử ở third: NEXT và FAR về với bạn, OTHER chưa thuận.'],
-  [{ type: 'voted', by: 0, of: 2, joined: [], against: [3] }, 'Bầu cử ở third: OTHER chưa thuận.'],
-  [{ type: 'voted', by: 1, of: 2, joined: [2], against: [3] }, 'enemy nhập FAR của third.'],
+  [{ type: 'voted', by: 0, of: 2, joined: [1, 2], against: [3], percents: [60, 70] }, 'Bầu cử ở third: NEXT và FAR về với bạn, OTHER chưa thuận.'],
+  [{ type: 'voted', by: 0, of: 2, joined: [], against: [3], percents: [] }, 'Bầu cử ở third: OTHER chưa thuận.'],
+  [{ type: 'voted', by: 1, of: 2, joined: [2], against: [3], percents: [60] }, 'enemy nhập FAR của third.'],
   [{ type: 'persuaded', by: 0, of: 2, province: 0, how: 'paid' }, 'HOME về với bạn vì bạn trả thêm tiền.'],
   [{ type: 'persuaded', by: 0, of: 2, province: 0, how: 'pledged' }, 'HOME về với bạn vì bạn hứa xây công trình.'],
   [{ type: 'persuaded', by: 1, of: 2, province: 2, how: 'pledged' }, 'enemy nhập FAR của third.'],
@@ -351,7 +359,7 @@ test('what others do among themselves stays unknown, news about countries travel
   const { game } = board();
   const hidden: TurnEvent[] = [
     { type: 'pledgeKept', province: 1 }, { type: 'pledgeDue', province: 1, left: 3 }, { type: 'pledgeBroken', province: 1, by: 1 },
-    { type: 'annexRefused', by: 1, of: 2 }, { type: 'voted', by: 1, of: 2, joined: [], against: [3] },
+    { type: 'annexRefused', by: 1, of: 2 }, { type: 'voted', by: 1, of: 2, joined: [], against: [3], percents: [] },
     { type: 'marched', corps: 1, faction: 0, from: 0, to: 1 },
     { type: 'clash', province: 2, winner: 1, loser: 2, factions: [1, 2], winnerLost: 1, loserLost: 1 },
     { type: 'assault', province: 3, attacker: 1, defender: 2, factions: [1, 2], won: true, attackersLost: 1, defendersLost: 1, wall: 0, joint: 0, landed: true },
@@ -571,4 +579,25 @@ test('what is left of a building goes down with the days of the turn', () => {
   expect(workWords(w.bundle, work, 4)).toBe('Đang xây market, còn 2 lượt (16 ngày)');
   // What has not begun takes as long as ever.
   expect(priceWords(calendar, 1200, 2)).toBe('1.200 tiền, 2 lượt (20 ngày)');
+});
+
+test.each<[TurnEvent, string | null]>([
+  [{ type: 'allied', by: 0, with: 2, accepted: false }, 'third từ chối liên minh với bạn. 5 lượt nữa mới hỏi lại được.'],
+  [{ type: 'vassalRefused', lord: 0, by: 2 }, 'third từ chối làm chư hầu của bạn. 5 lượt nữa mới hỏi lại được.'],
+  [{ type: 'ceasefireOffered', by: 0, to: 1, refused: true, terms: null }, 'enemy từ chối hòa trắng với bạn.'],
+  [{ type: 'ceasefireOffered', by: 0, to: 1, refused: true, terms: { take: [1], give: [], money: 0 } }, 'enemy từ chối hòa đàm phán với bạn.'],
+  [{ type: 'annexRefused', by: 0, of: 2 }, 'third từ chối để bạn nhập đất.'],
+  [{ type: 'renewed', by: 0, with: 2, kind: 'truce', accepted: false }, 'third từ chối gia hạn hòa bình với bạn.'],
+  [{ type: 'allied', by: 0, with: 2, accepted: true }, null],
+  [{ type: 'renewed', by: 0, with: 2, kind: 'truce', accepted: true }, null],
+  [{ type: 'sworn', lord: 0, vassal: 2, isForced: false, left: [] }, null],
+  [{ type: 'allied', by: 1, with: 2, accepted: false }, null],
+  // It was the player who said no.
+  [{ type: 'allied', by: 2, with: 0, accepted: false }, null],
+  [{ type: 'ceasefireOffered', by: 1, to: 0, refused: true, terms: null }, null],
+  [{ type: 'vassalRefused', lord: 1, by: 2 }, null],
+  [{ type: 'annexRefused', by: 1, of: 2 }, null],
+  [{ type: 'riot', province: 0 }, null],
+])('a refusal is told to whoever has asked: %j', (event, expected) => {
+  expect(refusalOf(board().game, event)).toBe(expected);
 });

@@ -155,7 +155,7 @@ describe('5 turns of paying', () => {
     const { s: after, events } = play(game, before, 1);
     expect([after.turn, after.annexations, after.factions[VASSAL]!.alive]).toEqual([15, [], false]);
     const both = ['c', 'd'].map(game.p);
-    expect(events).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: both, against: [] }, { type: 'annexed', by: ME, of: VASSAL, provinces: both, men: 0 }]);
+    expect(events).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: both, against: [], percents: [expect.any(Number), expect.any(Number)] }, { type: 'annexed', by: ME, of: VASSAL, provinces: both, men: 0 }]);
     expect(['c', 'd'].map((id) => after.owner[game.p(id)])).toEqual([ME + 1, ME + 1]);
     expect(after.outcome).toBeNull();
   });
@@ -360,7 +360,7 @@ describe('what goes wrong', () => {
     const game = board();
     const troops = game.corps('chief', 'h', 1000);
     const { s, events } = play(game, started(game, CHIEF), 8);
-    expect(events).toEqual([{ type: 'voted', by: ME, of: CHIEF, joined: [game.p('h')], against: [] }, { type: 'annexed', by: ME, of: CHIEF, provinces: [game.p('h')], men: 1000 }]);
+    expect(events).toEqual([{ type: 'voted', by: ME, of: CHIEF, joined: [game.p('h')], against: [], percents: [expect.any(Number)] }, { type: 'annexed', by: ME, of: CHIEF, provinces: [game.p('h')], men: 1000 }]);
     expect(s.corps.find(({ id }) => id === troops.id)?.faction).toBe(ME);
   });
 

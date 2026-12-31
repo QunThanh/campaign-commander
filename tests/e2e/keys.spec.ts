@@ -174,7 +174,7 @@ test('V goes from one idle corps to the next, and stays where it is when all hav
 
 test('the digits open and close the lists and the own country', async () => {
   const { app, page } = await open();
-  for (const [key, name] of [['1', 'Quân của bạn'], ['2', 'Ngoại giao'], ['3', 'Chiến sự'], ['4', 'Nhật ký'], ['5', 'Nước']] as const) {
+  for (const [key, name] of [['1', 'Quân của bạn'], ['2', 'Ngoại giao'], ['4', 'Nhật ký'], ['5', 'Nước']] as const) {
     const panel = page.getByRole('main').getByRole('region', { name, exact: true });
     await page.keyboard.press(key);
     await expect(panel).toBeVisible();

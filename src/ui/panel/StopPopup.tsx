@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
 import { lordOf } from '../../core/diplomacy.ts';
-import { EventPicture } from '../art.tsx';
+import { EventPicture, Icon } from '../art.tsx';
 import { hasModifier, ShortcutContext } from '../keys.ts';
 import { useSettled } from '../settled.ts';
 import { needsAnswer, stopActs, type Deed, type Stop } from '../stops.ts';
@@ -57,7 +57,7 @@ function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const isReady = useSettled(null, STOP_GRACE);
   const pauseKey = useContext(ShortcutContext).pause;
-  const { title, text, figures } = useMemo(() => stopWords(game, stop), [game, state, stop]);
+  const { title, text, figures, votes = [] } = useMemo(() => stopWords(game, stop), [game, state, stop]);
   const acts = useMemo(() => stopActs(world, state, stop), [state, stop, world]);
 
   // As a modal dialog it takes the focus from everything behind it, and closing gives it back.
@@ -109,6 +109,7 @@ function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, 
         <div className="tell">
           <h2 id="stop-title" ref={titleRef} tabIndex={-1}>{title}</h2>
           <p>{text}</p>
+          {votes.length > 0 && <ul className="votes">{votes.map(({ name, note }) => <li key={name}><Icon name="check" /><span>{name}</span><b>{note}</b></li>)}</ul>}
           {problem && <p className="problem" role="alert">{problem}</p>}
           {figures.length > 0 && <dl className="figures">{figures.map(({ name, value, isBad }) => <div key={name}><dt>{name}</dt><dd className={isBad ? 'bad' : undefined}>{value}</dd></div>)}</dl>}
           {stop.scene === 'vote' && other !== null && <BallotRows game={game} of={other} isLocked={isLocked} onCommand={onOffer} />}

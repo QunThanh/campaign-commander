@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { random } from '../../src/core/random.ts';
 import type { TurnEvent } from '../../src/core/state.ts';
 import { changeState, mapReady, nextStop, openList, stopReady, nextTurnBrings, soundsOf, stateOf } from './helpers.ts';
 import { launchApp, newUserData, startCampaign } from './launch.ts';
@@ -142,4 +143,49 @@ test('the end of a game has its music once, and again when it is seen again', as
   await button(again.page, 'Xem lại').click();
   await expect.poll(() => soundsOf(again.page)).toEqual(['victory']);
   await again.close();
+});
+
+/** A country that likes me takes my offer, whatever the chance is. */
+const winAlly = async (page: Page) => {
+  let seed = 0;
+  while (random({ random: seed } as Parameters<typeof random>[0]) >= 0.05) seed++;
+  await changeState(page, (s, roll) => {
+    const ally = s.factions.findIndex(({ kind }, i) => i !== s.player && kind === 'major');
+    s.wars = [];
+    s.opinions = { [[s.player, ally].sort((a, b) => a - b).join('-')]: 80 };
+    s.factions[s.player]!.tickets = 2;
+    s.random = roll;
+  }, seed);
+  const { player, factions } = await stateOf(page);
+  const { name } = factions.find(({ kind }, i) => i !== player && kind === 'major')!;
+  await openList(page, 'Ngoại giao');
+  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name }).first().click();
+  await button(page, 'Liên minh').click();
+  await expect.poll(async () => (await stateOf(page)).alliances.some(({ sides }) => sides.includes(player))).toBe(true);
+  return name;
+};
+
+test('a new ally is heard once, with its pop-up or without it', async () => {
+  const first = await open();
+  const name = await winAlly(first.page);
+  await expect(popup(first.page)).toContainText(`${name} nhận lời liên minh`);
+  await expect(popup(first.page).locator('.picture img')).toBeVisible();
+  await expect.poll(() => heard(first.page)).toEqual(['ally']);
+  await stopReady(first.page);
+  await nextStop(first.page);
+  await expect(popup(first.page)).toHaveCount(0);
+  expect(await heard(first.page)).toEqual(['ally']);
+  await first.close();
+
+  const { page, close } = await launch();
+  await button(page, 'Cài đặt').click();
+  await page.getByRole('main', { name: 'Cài đặt' }).getByRole('checkbox', { name: 'Có đồng minh mới' }).uncheck();
+  await button(page, 'Quay lại').click();
+  await startCampaign(page);
+  await winAlly(page);
+  await expect.poll(() => heard(page)).toEqual(['ally']);
+  await expect(popup(page)).toHaveCount(0);
+  await openList(page, 'Nhật ký');
+  await expect(page.getByRole('region', { name: 'Nhật ký' })).toContainText(`Bạn và ${name} đã liên minh.`);
+  await close();
 });

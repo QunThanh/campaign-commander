@@ -273,3 +273,103 @@ test('pictures of every page', async () => {
   }
   await app.close();
 });
+
+/** Turn 10. The country beside the player has something of everything to do with others. Returns the names, the player first. */
+const entangled = async (page: Page) => {
+  await changeState(page, (s) => {
+    const me = s.player;
+    const [one, two, three, four, five, six, seven] = s.factions.flatMap((faction, i) => (i !== me && faction.kind === 'major' ? [i] : [])) as [number, number, number, number, number, number, number];
+    const stake = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
+    s.turn = 10;
+    s.wars = [{ sides: [one, two], since: 4, stakes: [stake, stake] }];
+    s.alliances = [{ sides: [one, three], until: 23, since: 1 }];
+    s.truces = [{ sides: [me, one], until: 17 }];
+    s.efforts = [{ from: one, to: me, kind: 'improve', until: 18 }, { from: one, to: four, kind: 'provoke', until: 20 }];
+    const key = (other: number) => `${Math.min(one, other)}-${Math.max(one, other)}`;
+    s.opinions = { [key(five)]: 35, [key(six)]: -71 };
+    s.factions[seven]!.lord = one;
+  });
+  const { factions, player } = await stateOf(page);
+  const others = factions.filter((faction, i) => i !== player && faction.kind === 'major');
+  return [factions[player]!, ...others].map(({ name }) => name);
+};
+const country = (page: Page) => hud(page).getByRole('region', { name: 'Nước', exact: true });
+const openOther = async (page: Page, name: string) => {
+  await openList(page, 'Ngoại giao');
+  await hud(page).getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name }).click();
+};
+const flagsIn = (page: Page, section: string) => country(page).getByRole('region', { name: section, exact: true }).getByRole('button').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
+
+test('flags with signs tell what a country has to do with others', async () => {
+  const { app, page } = await openCampaign();
+  const [me, one, two, three, four, five, six, seven] = await entangled(page);
+  await openOther(page, one!);
+  expect(await flagsIn(page, 'Chiến tranh')).toEqual([`${two}: Đánh nhau từ lượt 4`]);
+  expect(await flagsIn(page, 'Đồng minh')).toEqual([`${seven}: Chư hầu`, `${three}: Liên minh, còn 13 lượt`]);
+  expect(await flagsIn(page, 'Đang hành động')).toEqual([`${me}: Đang cải thiện, còn 8 lượt`, `${four}: Đang khiêu khích, còn 10 lượt`]);
+  expect(await flagsIn(page, 'Trạng thái')).toEqual([`${me}: Đình chiến, còn 7 lượt`, `${five}: Thân thiện 35`, `${six}: Thù địch −71`]);
+  // What the flags say is not said a second time in words.
+  for (const gone of ['Đang đánh', 'Hai bên hưu chiến', 'Hai bên liên minh', 'Nước chủ']) await expect(country(page)).not.toContainText(gone);
+
+  // Each flag leads to its country, and that one looks back.
+  await country(page).getByRole('button', { name: `${two}: ` }).click();
+  await expect(country(page).getByRole('heading', { name: two!, exact: true })).toBeVisible();
+  expect(await flagsIn(page, 'Chiến tranh')).toEqual([`${one}: Đánh nhau từ lượt 4`]);
+  await expect(country(page).getByRole('region', { name: 'Đồng minh', exact: true })).toHaveCount(0);
+  await expect(country(page).getByRole('region', { name: 'Đang hành động' })).toHaveCount(0);
+
+  // The own flag leads to the page of the own country, which has the same sections.
+  await country(page).getByRole('button', { name: `${one}: ` }).click();
+  await country(page).getByRole('button', { name: `${me}: Đình chiến` }).click();
+  await expect(button(page, 'Xây dựng')).toBeVisible();
+  expect(await flagsIn(page, 'Trạng thái')).toEqual([`${one}: Đình chiến, còn 7 lượt`]);
+  await expect(country(page).getByRole('region', { name: 'Chiến tranh' })).toHaveCount(0);
+  await app.close();
+});
+
+test('a flag says what its sign means to the mouse and to the keyboard, in the smallest window too', async () => {
+  const { app, page } = await openCampaign();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
+  const [me, one, two] = await entangled(page);
+  await openOther(page, one!);
+  const tip = page.getByRole('tooltip');
+  const flag = (name: string) => country(page).getByRole('button', { name, exact: true });
+  const isInside = async () => {
+    const { x, y, width, height } = (await tip.boundingBox())!;
+    expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+    expect([x + width <= 960, y + height <= 600]).toEqual([true, true]);
+  };
+  await expect(tip).toHaveCount(0);
+  const all = await country(page).locator('.pacts button').all();
+  expect(all).toHaveLength(8);
+  for (const one of all) {
+    await one.hover();
+    const [name, words] = (await one.getAttribute('aria-label'))!.split(': ');
+    await expect(tip).toContainText(name!);
+    await expect(tip).toContainText(words!);
+    await isInside();
+  }
+  await page.mouse.move(700, 300);
+  await expect(tip).toHaveCount(0);
+
+  // Scrolled out of sight, the keyboard brings a flag back and still tells about it.
+  await country(page).locator('.scroll').evaluate((element) => element.scrollTo(0, 0));
+  await country(page).getByRole('button', { name: 'Đóng' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(flag(`${two}: Đánh nhau từ lượt 4`)).toBeFocused();
+  await expect(tip).toContainText('Đánh nhau từ lượt 4');
+  for (let i = 1; i < all.length; i++) {
+    await page.keyboard.press('Tab');
+    await expect(tip).toContainText((await all[i]!.getAttribute('aria-label'))!.split(': ')[1]!);
+    await isInside();
+  }
+  await country(page).locator('.scroll').evaluate((element) => element.scrollBy(0, element.scrollTop > 0 ? -20 : 20));
+  await expect(tip).toHaveCount(0);
+
+  await country(page).locator('.scroll').evaluate((element) => element.scrollTo(0, 0));
+  await flag(`${me}: Đang cải thiện, còn 8 lượt`).click();
+  await page.mouse.move(700, 300);
+  await expect(button(page, 'Xây dựng')).toBeVisible();
+  await expect(tip).toHaveCount(0);
+  await app.close();
+});

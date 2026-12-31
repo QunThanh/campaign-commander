@@ -86,7 +86,7 @@ describe('the vote', () => {
     const troops = corps('vassal', 'plain', 3000);
     s.stability[p('plain')] = 90;
     const money = s.factions.map((one) => one.money);
-    expect(vote(game)).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: [p('plain')], against: [p('high')] }]);
+    expect(vote(game)).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: [p('plain')], against: [p('high')], percents: [73] }]);
     expect([holders(game), s.stability[p('plain')], s.annexations]).toEqual([[ME, VASSAL, ME, VASSAL], 100, []]);
     expect(s.history.changes).toEqual([{ turn: 10, province: p('plain'), owner: ME + 1, how: 'joined' }]);
     expect(s.factions.map((one) => one.money)).toEqual(money);
@@ -99,6 +99,13 @@ describe('the vote', () => {
     const at = (stability: number) => { const game = board(); game.s.stability[game.p('plain')] = stability; return support(game).percent; };
     expect([at(34), at(36)]).toEqual([50, 51]);
     expect([holder(34), holder(36)]).toEqual([VASSAL, ME]);
+  });
+
+  test('it tells how many were for it, in the order of those that joined', () => {
+    const game = due(['cap', 'plain', 'high']);
+    game.s.stability[game.p('cap')] = 90;
+    expect(['cap', 'plain', 'high'].map((id) => support(game, id).percent)).toEqual([51, 77, 48]);
+    expect(vote(game)[0]).toEqual({ type: 'voted', by: ME, of: VASSAL, joined: [game.p('cap'), game.p('plain')], against: [game.p('high')], percents: [51, 77] });
   });
 
   test('a country that loses its capital gets the best province that is left', () => {
@@ -115,14 +122,17 @@ describe('the vote', () => {
     const { s, p } = game;
     game.corps('vassal', 'plain', 3000);
     const all = ['cap', 'plain', 'high'].map(p);
-    expect(vote(game)).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: all, against: [] }, { type: 'annexed', by: ME, of: VASSAL, provinces: all, men: 3000 }]);
+    // As they stood before the first of them joined.
+    const percents = all.map((province) => game.w.rules.relations.support(game.w, s, ME, VASSAL, province).percent);
+    expect(vote(game)).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: all, against: [], percents }, { type: 'annexed', by: ME, of: VASSAL, provinces: all, men: 3000 }]);
     expect([s.factions[VASSAL]!.alive, s.corps.map(({ faction }) => faction), s.consents]).toEqual([false, [ME, ME], []]);
   });
 
   test('land that belongs to somebody else by now is left alone', () => {
     const game = due(['cap', 'plain'], 80, { factions: { me: 'home', vassal: 'cap plain high', rebels: '' } });
     game.s.owner[game.p('plain')] = 3;
-    expect(vote(game)).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: [game.p('cap')], against: [] }]);
+    const { percent } = support(game, 'cap');
+    expect(vote(game)).toEqual([{ type: 'voted', by: ME, of: VASSAL, joined: [game.p('cap')], against: [], percents: [percent] }]);
     expect(holders(game)).toEqual([ME, ME, 2, VASSAL]);
     const none = due(['plain'], 80, { factions: { me: 'home', vassal: 'cap plain high', rebels: '' } });
     none.s.owner[none.p('plain')] = 3;
@@ -167,7 +177,7 @@ describe('the vote', () => {
     game.corps('me', 'home', 60_000);
     game.s.annexations = [{ by: ME, of: 1, left: 0, perTurn: 5, prices: { [p('seat')]: 20, [p('hut')]: 5 } }];
     const { state, events } = runTurn(game.w, game.s);
-    expect(events).toContainEqual({ type: 'voted', by: ME, of: 1, joined: [p('hut')], against: [p('seat')] });
+    expect(events).toContainEqual({ type: 'voted', by: ME, of: 1, joined: [p('hut')], against: [p('seat')], percents: [expect.any(Number)] });
     expect(state.corps.find(({ id }) => id === troops.id)).toMatchObject({ faction: 1, at: p('seat') });
   });
 });
