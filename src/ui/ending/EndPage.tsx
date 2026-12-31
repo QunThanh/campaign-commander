@@ -1,9 +1,12 @@
 import { useEffect, useRef } from 'react';
 import type { Game } from '../../core/game.ts';
 import { EVE } from '../../core/packs/stories.ts';
+import { FOUNDED } from '../../core/founding.ts';
+import { FlagOf } from '../panel/parts.tsx';
 import { hasLife, Life } from '../Life.tsx';
 import { Scene } from '../Scene.tsx';
-import { endWords, TEXT } from '../words.ts';
+import { endWords, kingWords, TEXT } from '../words.ts';
+import { Versus } from './Versus.tsx';
 
 const { ending: LABEL } = TEXT;
 
@@ -27,15 +30,23 @@ export function EndPage({ game, isReady, onAgain, onMap, onExit }: Props) {
     if (isReady) exitRef.current?.focus();
   }, [isReady]);
   if (!outcome) return null;
-  const history = [...(stories?.heroes[state.factions[player]?.id ?? '']?.history ?? []), ...(stories?.history ?? [])];
+  const country = state.factions[player];
+  // The sources know nothing of a country the player has made up.
+  const history = country?.id === FOUNDED ? [] : [...(stories?.heroes[country?.id ?? '']?.history ?? []), ...(stories?.history ?? [])];
+  const self = country?.king ? kingWords(country.king, country.name) : country?.name;
   return (
     <div className="end-page">
       {stories && <Scene id={EVE} parts={stories.eve.scene} />}
       <div className="sheet">
         <header>
-          <h1>{TEXT.game[outcome]}</h1>
-          {endWords(game).map((line) => <p key={line}>{line}</p>)}
+          <FlagOf game={game} faction={player} />
+          <div>
+            <h1>{TEXT.game[outcome]}</h1>
+            <p>{self}</p>
+            {endWords(game).map((line) => <p key={line}>{line}</p>)}
+          </div>
         </header>
+        <Versus game={game} />
         {hasLife(bundle, story) && <section><h2>{TEXT.story.life}</h2><Life bundle={bundle} story={story} boons={boons} /></section>}
         {history.length > 0 && <section className="history"><h2>{LABEL.history}</h2>{history.map((line) => <p key={line}>{line}</p>)}</section>}
         <div className="buttons">

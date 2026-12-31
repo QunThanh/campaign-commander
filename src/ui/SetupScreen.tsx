@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
-import { DIFFICULTIES, type Difficulty } from '../core/packs/types.ts';
+import type { Difficulty } from '../core/packs/types.ts';
 import type { World } from '../core/rules.ts';
 import { playableLords } from '../core/setup.ts';
+import { winsOf } from '../core/starts.ts';
 import { BundleContext, Flag, LordLand } from './art.tsx';
+import { Difficulties } from './Difficulties.tsx';
 import type { SavedNote } from './savedGames.ts';
 import { useSettled } from './settled.ts';
-import { DIFFICULTY_NAMES, difficultyNote, replaceQuestion, TEXT } from './words.ts';
+import { StartMark } from './StartMark.tsx';
+import { replaceQuestion, TEXT } from './words.ts';
 
 export interface Picked { player: string; difficulty: Difficulty }
 /** How the player wants to begin: by telling the stories, by letting chance tell them, or at once in a campaign without any. */
@@ -39,6 +42,7 @@ export function SetupScreen({ world, saved, picked, onStart, onCancel }: Props) 
 
   const isSettled = useSettled();
   const lord = lords.find(({ id }) => id === player);
+  const winsAs = (id: string) => winsOf(campaign.starts, { replaces: id, land: [] });
   const indexOf = (id: string) => campaign.factions.findIndex((faction) => faction.id === id);
   const seatOf = (capital: number, provinces: number) => TEXT.setup.seat(map.provinces[capital]?.name ?? '?', provinces);
 
@@ -46,7 +50,7 @@ export function SetupScreen({ world, saved, picked, onStart, onCancel }: Props) 
     <BundleContext value={bundle}>
       <main className="setup pick" inert={!isSettled}>
         <h1>{manifest.name}</h1>
-        <div className="setup-choices">
+        <div className={`setup-choices ${campaign.starts ? 'rated' : ''}`}>
           <fieldset className="lords">
             <legend>{TEXT.setup.who}</legend>
             {lords.map(({ id, name, color, capital, provinces }) => (
@@ -54,6 +58,7 @@ export function SetupScreen({ world, saved, picked, onStart, onCancel }: Props) 
                 <input type="radio" name="lord" value={id} checked={player === id} onChange={() => setPlayer(id)} />
                 <Flag id={id} color={color} index={indexOf(id)} />
                 <span><strong>{name}</strong><small>{seatOf(capital, provinces)}</small></span>
+                <StartMark wins={winsAs(id)} isShort />
               </label>
             ))}
           </fieldset>
@@ -62,22 +67,14 @@ export function SetupScreen({ world, saved, picked, onStart, onCancel }: Props) 
               <header>
                 <LordLand lord={lord.id} capital={lord.capital} />
                 <Flag id={lord.id} color={lord.color} index={indexOf(lord.id)} />
-                <div><h2>{lord.name}</h2><p>{seatOf(lord.capital, lord.provinces)}</p></div>
+                <div><h2>{lord.name}</h2><p>{seatOf(lord.capital, lord.provinces)}</p><StartMark wins={winsAs(lord.id)} /></div>
               </header>
               <div className="about">{stories?.heroes[lord.id]?.about.map((text) => <p key={text}>{text}</p>)}</div>
             </section>
           )}
         </div>
         <div className="setup-foot">
-          <fieldset className="difficulties">
-            <legend>{TEXT.setup.difficulty}</legend>
-            {DIFFICULTIES.map((id) => (
-              <label key={id} className="choice">
-                <input type="radio" name="difficulty" value={id} checked={difficulty === id} onChange={() => setDifficulty(id)} />
-                <span><strong>{DIFFICULTY_NAMES[id]}</strong><small>{difficultyNote(balance.difficulty[id]?.power ?? 1)}</small></span>
-              </label>
-            ))}
-          </fieldset>
+          <Difficulties balance={balance} picked={difficulty} onPick={setDifficulty} />
           {asked && (
             <div className="question" role="alertdialog" aria-label={TEXT.setup.startAnew}>
               <p>{question}</p>

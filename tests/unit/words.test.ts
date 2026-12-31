@@ -4,7 +4,7 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords, campWords, callRowWords } from '../../src/ui/words.ts';
+import { versusWords, refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords, campWords, callRowWords } from '../../src/ui/words.ts';
 import { oddsOf } from '../../src/ui/odds.ts';
 import type { SignKind } from '../../src/ui/pacts.ts';
 import { hasCoast } from '../../src/core/works.ts';
@@ -428,11 +428,12 @@ test('fire at a wall is told although the province is lost in the same turn', as
 
 test('a saved game that may still open one day is not replaced without a question', () => {
   expect(replaceQuestion(null)).toBeNull();
-  expect(replaceQuestion({ turn: null, problem: 'broken' })).toBeNull();
-  expect(replaceQuestion({ turn: 7, problem: null })).toBe('Ván đang chơi ở lượt 7 sẽ mất. Bắt đầu ván mới?');
-  expect(replaceQuestion({ turn: null, problem: 'unreadable' })).toBe('Ván đã lưu sẽ mất, dù có thể vẫn còn tốt và chỉ đang bị giữ. Bắt đầu ván mới?');
-  expect(replaceQuestion({ turn: null, problem: 'packs' })).toBe('Ván đã lưu sẽ mất, dù có thể mở lại được nếu trả gói về như cũ. Bắt đầu ván mới?');
-  expect(replaceQuestion({ turn: null, problem: 'version' })).toBe('Ván đã lưu sẽ mất, dù có thể mở lại được bằng đúng phiên bản game đã lưu nó. Bắt đầu ván mới?');
+  expect(replaceQuestion({ name: null, turn: null, problem: 'broken' })).toBeNull();
+  expect(replaceQuestion({ name: 'X', turn: 17, problem: null }, 'founded')).toBe('Ván Lập quốc ở lượt 17 sẽ mất, ván theo chiến dịch vẫn còn. Bắt đầu ván mới?');
+  expect(replaceQuestion({ name: null, turn: 7, problem: null })).toBe('Ván đang chơi ở lượt 7 sẽ mất. Bắt đầu ván mới?');
+  expect(replaceQuestion({ name: null, turn: null, problem: 'unreadable' })).toBe('Ván đã lưu sẽ mất, dù có thể vẫn còn tốt và chỉ đang bị giữ. Bắt đầu ván mới?');
+  expect(replaceQuestion({ name: null, turn: null, problem: 'packs' })).toBe('Ván đã lưu sẽ mất, dù có thể mở lại được nếu trả gói về như cũ. Bắt đầu ván mới?');
+  expect(replaceQuestion({ name: null, turn: null, problem: 'version' })).toBe('Ván đã lưu sẽ mất, dù có thể mở lại được bằng đúng phiên bản game đã lưu nó. Bắt đầu ván mới?');
 });
 
 test('how many men a chieftain brings is told only to the lord who gets them', () => {
@@ -666,4 +667,9 @@ describe('news of a side of several countries', () => {
     expect(eventWords(mine, { type: 'leftWar', faction: PAL, by: 3, on: FOE })).toBeNull();
     expect(eventWords(mine, { type: 'peace', winner: ME, loser: FOE, provinces: [1], men: 0, money: 0, shares: [{ faction: PAL, provinces: [2], money: 300 }], resting: [PAL] })).toBe('Bạn thắng foe và ký hòa bình, nhận B; pal nhận C và 300 tiền.');
   });
+});
+
+test('sooner or later than history', () => {
+  expect([versusWords(-1, 'won'), versusWords(0, 'won'), versusWords(4, 'won')]).toEqual(['Sớm hơn chính sử 1 năm', 'Cùng năm với chính sử', 'Chậm hơn chính sử 4 năm']);
+  expect([versusWords(-1, 'lost'), versusWords(3, 'lost')]).toEqual(Array(2).fill('Đất nước thống nhất mà không có bạn'));
 });

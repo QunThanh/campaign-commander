@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { framesOf, paceOf, tally, type Frame } from '../../src/core/chronicle.ts';
+import { againstHistory, framesOf, paceOf, tally, type Frame } from '../../src/core/chronicle.ts';
 import { changeHands, handOver } from '../../src/core/state.ts';
 import { testGame } from '../helpers/world.ts';
 
@@ -75,4 +75,18 @@ test('a long game is still told in 12 seconds, busy months as much longer than q
   expect(sum(pace)).toBeCloseTo(12_000);
   expect(pace[1]! / pace[100]!).toBeCloseTo(15);
   expect(sum(paceOf(months(134, 60), 5000))).toBeCloseTo(5000);
+});
+
+test('the end is set beside history, by the year', () => {
+  const { w, s } = board();
+  const { campaign } = w.bundle;
+  campaign.unification = { year: 968, text: 'So it was.' };
+  s.turn = 72;
+  expect(againstHistory(campaign, s)).toBeNull();
+  s.outcome = 'won';
+  const gapAt = (turn: number) => againstHistory(campaign, { ...s, turn })?.gap;
+  expect([72, 73, 108, 109].map(gapAt)).toEqual([-1, 0, 0, 1]);
+  expect(againstHistory(campaign, s)).toEqual({ first: 966, history: 968, own: 967, gap: -1 });
+  expect(againstHistory({ ...campaign, calendar: null }, s)).toBeNull();
+  expect(againstHistory({ ...campaign, unification: null }, s)).toBeNull();
 });

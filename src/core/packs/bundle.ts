@@ -1,4 +1,5 @@
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from '../calendar.ts';
+import { FOUNDED } from '../founding.ts';
 import { Checker, type Json, type Place } from './checker.ts';
 import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
@@ -7,7 +8,7 @@ import {
   ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, CALL_NUMBERS, COUNCIL_NUMBERS, VOTE_NUMBERS, BATTLE_KINDS, TERRAINS, WHOLE_KINDS, withNeeds,
 } from './types.ts';
 import type {
-  Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Culture, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+  Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Culture, Faction, FlagKit, FlagPart, Founding, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, Starts, SymbolStyle, Tile, Unification, UnitsPack,
 } from './types.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -314,6 +315,15 @@ function readTickets(value: unknown, check: Checker): Balance['tickets'] {
   return { start, most, every: check.integer(json.every, 'tickets.every', 1, 999) };
 }
 
+const MOST_FOUNDED = 99;
+function readFounding(value: unknown, check: Checker): Founding {
+  const json = check.record(value, 'founding');
+  return {
+    extra: check.integer(json.extra, 'founding.extra', 0, MOST_FOUNDED), people: check.integer(json.people, 'founding.people', 0, MAX_PEOPLE),
+    buildings: check.list(json.buildings, 'founding.buildings', (v, path) => check.text(v, path)),
+  };
+}
+
 function readBalance({ json, check }: Document): Balance {
   const power = (field: 'attack' | 'defence') => check.dictionary(json[field], field, (v, path) => check.amount(v, path));
   const roles = check.record(json.buildings, 'buildings');
@@ -362,6 +372,7 @@ function readBalance({ json, check }: Document): Balance {
     calls: readNumbers(check, json.calls, 'calls', CALL_NUMBERS, true),
     council: readNumbers(check, json.council, 'council', COUNCIL_NUMBERS, true),
     boons: json.boons === undefined ? {} : check.dictionary(json.boons, 'boons', (v, path) => readBoon(v, path, check)),
+    founding: json.founding === undefined ? null : readFounding(json.founding, check),
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
   if (!Number.isInteger(balance.economy.startMoney)) check.error('economy.startMoney', 'Cần số nguyên.');
@@ -409,6 +420,12 @@ function checkBalanceCodes({ value: balance, check }: Checked<Balance>, units: U
   for (const field of ['buildable', 'buildableOccupied'] as const) balance[field].forEach((id, i) => check.known(id, buildings, `${field}[${i}]`, 'công trình'));
   for (const id of Object.keys(balance.construction)) check.known(id, buildings, `construction.${id}`, 'công trình');
   for (const [id, boon] of Object.entries(balance.boons)) boon.buildings.forEach((building, i) => check.known(building, buildings, `boons.${id}.buildings[${i}]`, 'công trình'));
+  balance.founding?.buildings.forEach((id, i, all) => {
+    const path = `founding.buildings[${i}]`;
+    check.known(id, buildings, path, 'công trình');
+    const needs = balance.construction[id]?.needs;
+    if (needs && !all.includes(needs)) check.error(path, `Công trình "${id}" cần có "${needs}" trong cùng danh sách.`);
+  });
   const unpriced = [...new Set([...balance.buildable, ...balance.buildableOccupied])].filter((id) => !Object.hasOwn(balance.construction, id));
   if (unpriced.length > 0) check.error('construction', `Thiếu giá của công trình: ${unpriced.join(', ')}.`);
 }
@@ -468,6 +485,21 @@ const readStyle = ({ json, check }: Document): SymbolStyle => ({
   battleEras: json.battleEras === undefined ? {} : Object.fromEntries(Object.entries(check.record(json.battleEras, 'battleEras')).map(([era, kind]) => [era, check.oneOf(kind, `battleEras.${era}`, BATTLE_KINDS)])),
 });
 
+const PATH_DATA = /^[MLHVCSQTAZe\d\s,.+-]*$/i;
+function readFlagKit({ json, check }: Document): FlagKit {
+  const colors = (field: 'paints' | 'inks') => check.list(json[field], field, (v, path) => check.color(v, path));
+  const parts = (field: 'designs' | 'emblems') => check.list(json[field], field, (item, path): FlagPart => {
+    const part = check.record(item, path);
+    const d = typeof part.d === 'string' && PATH_DATA.test(part.d) ? part.d : null;
+    if (d === null) check.error(`${path}.d`, 'Cần đường vẽ SVG, chỉ gồm lệnh đường và số.');
+    return { id: check.id(part.id, `${path}.id`), name: check.text(part.name, `${path}.name`), d: d ?? '' };
+  });
+  const kit: FlagKit = { paints: colors('paints'), inks: colors('inks'), designs: parts('designs'), emblems: parts('emblems') };
+  for (const field of ['paints', 'inks', 'designs'] as const) if (Array.isArray(json[field]) && kit[field].length === 0) check.error(field, 'Danh sách này không được rỗng.');
+  for (const field of ['designs', 'emblems'] as const) check.unique(kit[field], ({ id }) => id, (i) => `${field}[${i}].id`);
+  return kit;
+}
+
 function readNewcomers(value: unknown, field: 'chieftains' | 'rebels', check: Checker): Chieftains | null {
   if (value === undefined) return null;
   const json = check.record(value, field);
@@ -487,7 +519,30 @@ function readCalendar(value: unknown, check: Checker): Calendar {
   };
 }
 
+function readUnification(value: unknown, calendar: Calendar | null, check: Checker): Unification {
+  const json = check.record(value, 'unification');
+  const unification: Unification = { year: check.integer(json.year, 'unification.year', 0, MAX_YEAR), text: check.text(json.text, 'unification.text') };
+  if (!calendar) check.error('unification', 'Muốn so với chính sử thì chiến dịch phải có calendar.');
+  if (calendar && Number.isInteger(json.year) && unification.year < calendar.year) check.error('unification.year', 'Năm của chính sử không được trước năm bắt đầu.');
+  return unification;
+}
+
 const MAX_PEOPLE = 1e9;
+function readStarts(value: unknown, check: Checker): Starts {
+  const json = check.record(value, 'starts');
+  const percent = (v: unknown, path: string): number => {
+    const number = check.amount(v, path);
+    if (number > 100) check.error(path, 'Cần số từ 0 tới 100.');
+    return number;
+  };
+  const empty = check.dictionary(json.empty, 'starts.empty', (v, path) => {
+    const list = check.list(v, path, percent);
+    if (Array.isArray(v) && (list.length < 1 || list.length > 2)) check.error(path, 'Cần một hoặc hai số: khi có 1 tỉnh, và khi có 3 tỉnh.');
+    return list;
+  });
+  return { lords: check.dictionary(json.lords, 'starts.lords', percent), empty };
+}
+
 /** What the people of provinces and the lords can belong to: a campaign may name some of each, and then says it of every one. */
 const BELONGINGS = { culture: { list: 'cultures', provinces: 'provinceCultures', name: 'văn hóa' }, religion: { list: 'religions', provinces: 'provinceReligions', name: 'tôn giáo' } } as const;
 type Belonging = keyof typeof BELONGINGS;
@@ -527,6 +582,7 @@ function checkBelonging(campaign: Campaign, key: Belonging, check: Checker): voi
 
 function readCampaign({ json, check }: Document): Campaign {
   const [cultures, religions] = [readBelonging({ json, check }, 'culture'), readBelonging({ json, check }, 'religion')];
+  const calendar = json.calendar === undefined ? null : readCalendar(json.calendar, check);
   const campaign: Campaign = {
     map: check.text(json.map, 'map'), rules: check.text(json.rules, 'rules'), units: check.text(json.units, 'units'), symbols: check.text(json.symbols, 'symbols'),
     era: check.text(json.era, 'era'), defaultFaction: check.text(json.defaultFaction, 'defaultFaction'),
@@ -541,14 +597,19 @@ function readCampaign({ json, check }: Document): Campaign {
     regionColors: check.dictionary(json.regionColors, 'regionColors', (v, path) => check.color(v, path)),
     unownedName: json.unownedName === undefined ? 'Vô chủ' : check.text(json.unownedName, 'unownedName'),
     chieftains: readNewcomers(json.chieftains, 'chieftains', check), rebels: readNewcomers(json.rebels, 'rebels', check),
-    calendar: json.calendar === undefined ? null : readCalendar(json.calendar, check),
+    calendar, unification: json.unification === undefined ? null : readUnification(json.unification, calendar, check),
+    starts: json.starts === undefined ? null : readStarts(json.starts, check),
     stories: json.stories === undefined ? null : check.text(json.stories, 'stories'),
   };
   check.unique(campaign.factions, (f) => f.id, (i) => `factions[${i}].id`);
+  campaign.factions.forEach(({ id }, i) => {
+    if (id === FOUNDED) check.error(`factions[${i}].id`, `Mã "${FOUNDED}" dành cho nước do người chơi lập.`);
+  });
   const factions = new Set(campaign.factions.map((f) => f.id));
   check.known(campaign.defaultFaction, factions, 'defaultFaction', 'phe');
   for (const key of BELONGING_KEYS) if (json[BELONGINGS[key].list] !== undefined) checkBelonging(campaign, key, check);
   for (const [province, owner] of Object.entries(campaign.owners)) check.known(owner, factions, `owners.${province}`, 'phe');
+  for (const id of Object.keys(campaign.starts?.lords ?? {})) check.known(id, factions, `starts.lords.${id}`, 'phe');
   return campaign;
 }
 
@@ -560,6 +621,7 @@ function checkReferences(campaign: Campaign, map: MapPack | null, units: UnitsPa
     for (const id of Object.keys(campaign.owners)) check.known(id, provinces, `owners.${id}`, 'tỉnh');
     for (const id of Object.keys(campaign.buildings)) check.known(id, provinces, `buildings.${id}`, 'tỉnh');
     for (const id of Object.keys(campaign.population)) check.known(id, provinces, `population.${id}`, 'tỉnh');
+    for (const id of Object.keys(campaign.starts?.empty ?? {})) check.known(id, provinces, `starts.empty.${id}`, 'tỉnh');
     for (const key of BELONGING_KEYS) {
       const { list, provinces: field, name } = BELONGINGS[key];
       for (const id of Object.keys(campaign[field])) check.known(id, provinces, `${field}.${id}`, 'tỉnh');
@@ -648,9 +710,12 @@ async function readUnitsFiles(loader: Loader, chain: PackEntry[]): Promise<Units
   return units && buildings ? readUnits(units, buildings) : null;
 }
 
-async function readStyleFile(loader: Loader, chain: PackEntry[]): Promise<SymbolStyle | null> {
-  const document = await loader.document(chain, 'style.json');
-  return document ? readStyle(document) : null;
+async function readSymbolsFiles(loader: Loader, chain: PackEntry[]): Promise<{ style: SymbolStyle | null; flagKit: FlagKit | null }> {
+  const style = await loader.document(chain, 'style.json');
+  const flags = await Promise.all(chain.map(({ dir }) => loader.source.readText(`${dir}/flags.json`)));
+  // A kit for flags may be left out, so only one that is there is asked for.
+  const kit = flags.some((text) => text !== null) ? await loader.document(chain, 'flags.json') : null;
+  return { style: style && readStyle(style), flagKit: kit && readFlagKit(kit) };
 }
 
 const PICTURE_FOLDERS = ['backs', 'figures', 'scenes'] as const;
@@ -679,7 +744,7 @@ async function readStoryFiles(loader: Loader, chain: PackEntry[]): Promise<{ val
   return { value, checks: { stories: stories.check, heroes: heroes.check } };
 }
 
-const READERS = { maps: readMapFiles, rules: readBalanceFile, units: readUnitsFiles, symbols: readStyleFile, stories: readStoryFiles };
+const READERS = { maps: readMapFiles, rules: readBalanceFile, units: readUnitsFiles, symbols: readSymbolsFiles, stories: readStoryFiles };
 
 /** Checks one pack on its own, for packs that no campaign uses yet. */
 export async function checkPack(source: PackSource, catalog: Catalog, type: keyof typeof READERS, id: string): Promise<PackIssue[]> {
@@ -717,7 +782,7 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
   const { map, rasters, outlines } = await readMapFiles(loader, mapChain);
   const balance = await readBalanceFile(loader, rulesChain);
   const units = await readUnitsFiles(loader, unitsChain);
-  const style = await readStyleFile(loader, symbolsChain);
+  const { style, flagKit } = await readSymbolsFiles(loader, symbolsChain);
   const storiesChain = campaign.stories === null ? [] : chainOf('stories', 'stories');
   const stories = storiesChain.length > 0 ? await readStoryFiles(loader, storiesChain) : null;
   if (units) await checkImages(loader, symbolsChain, units, campaign.era);
@@ -729,5 +794,5 @@ export async function loadBundle(source: PackSource, catalog: Catalog, campaignI
   if (issues.some((issue) => issue.level === 'error')) return fail();
   const dirs = (chain: PackEntry[]) => chain.map((pack) => pack.dir);
   if (!map || !outlines || !balance || !units || !style) return fail();
-  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, stories: stories?.value ?? null, flags, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
+  return { bundle: { manifest: entry.manifest, campaign, map, outlines, rasters, balance: balance.value, units, style, stories: stories?.value ?? null, flags, flagKit, symbolsDirs: dirs(symbolsChain), rulesDirs: dirs(rulesChain) }, issues };
 }

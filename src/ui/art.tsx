@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useEffect, useId, useMemo, useState, type ReactNode, type SVGProps } from 'react';
 import type { Box, Bundle, Point } from '../core/packs/types.ts';
+import type { OwnFlag } from '../core/state.ts';
 import { boxOf, grow, shaped } from '../core/view.ts';
 import { mix } from '../render/colors.ts';
 import { readSymbol, tint } from '../render/symbols.ts';
@@ -123,8 +124,25 @@ export function StoryPicture({ name, ...place }: { name: string } & SVGProps<SVG
   return image ? <image href={image} {...place} /> : null;
 }
 
-/** The flag of a country: the picture the campaign brings along, or a plain one in the colour of the country. */
-export function Flag({ id, color, index }: { id: string; color: string; index: number }) {
+/** Emblems are drawn on 512 by 512 and stand in the middle of the cloth. */
+const EMBLEM_PLACE = `translate(27 12) scale(${36 / 512})`;
+
+/** What the player has put on the cloth. Whatever the kit no longer has is left out. */
+function OwnCloth({ color, flag }: { color: string; flag: OwnFlag }) {
+  const kit = useContext(BundleContext)?.flagKit;
+  const design = kit?.designs.find(({ id }) => id === flag.design);
+  const emblem = kit?.emblems.find(({ id }) => id === flag.emblem);
+  return (
+    <>
+      <rect width="90" height="60" fill={color} />
+      {design?.d && <path fill={flag.second} fillRule="evenodd" d={design.d} />}
+      {emblem && <path fill={flag.ink} fillRule="evenodd" transform={EMBLEM_PLACE} d={emblem.d} />}
+    </>
+  );
+}
+
+/** The flag of a country: its `own`, the picture the campaign brings along, or a plain one in the colour of the country. */
+export function Flag({ id, color, index, own }: { id: string; color: string; index: number; own?: OwnFlag | undefined }) {
   const image = usePicture(`flags/${id}`, ({ flags }) => readImage(flags[id]));
   const design = DESIGNS[Math.max(0, index) % DESIGNS.length];
   return (
@@ -132,8 +150,9 @@ export function Flag({ id, color, index }: { id: string; color: string; index: n
       <rect x="-5" y="-5" width="100" height="70" rx="3" fill="#0b0e12" />
       <rect x="-3.5" y="-3.5" width="97" height="67" rx="2" fill="url(#gold)" />
       <rect x="-1" y="-1" width="92" height="62" fill="#0b0e12" />
-      {image && <image href={image} width="90" height="60" preserveAspectRatio="xMidYMid slice" />}
-      {image === null && <><rect width="90" height="60" fill={color} />{design?.(mix(color, '#10151b', 0.62), mix(color, '#ffffff', 0.62))}</>}
+      {own && <OwnCloth color={color} flag={own} />}
+      {!own && image && <image href={image} width="90" height="60" preserveAspectRatio="xMidYMid slice" />}
+      {!own && image === null && <><rect width="90" height="60" fill={color} />{design?.(mix(color, '#10151b', 0.62), mix(color, '#ffffff', 0.62))}</>}
       <rect width="90" height="60" fill="url(#folds)" />
     </svg>
   );

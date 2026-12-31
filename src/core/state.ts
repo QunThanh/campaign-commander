@@ -38,6 +38,8 @@ export interface Corps {
 /** The map keeps the owner of a province in one byte, and 0 stands for nobody. */
 export const MAX_FACTIONS = 255;
 
+/** A flag the player has put together: ids of the flag kit in the symbols pack, and colours. The cloth has the colour of the country. */
+export interface OwnFlag { design: string; emblem: string | null; second: string; ink: string }
 export interface Faction {
   id: string;
   name: string;
@@ -65,6 +67,9 @@ export interface Faction {
   isSinking: boolean;
   /** What it has left to begin something with other countries. */
   tickets: number;
+  /** Only of a country the player has founded. */
+  king?: string;
+  flag?: OwnFlag;
 }
 
 /** A country buys provinces of another one, turn by turn: `left` payments of `perTurn` are still to come, then they vote. `prices`: what each of them costs, by province. */

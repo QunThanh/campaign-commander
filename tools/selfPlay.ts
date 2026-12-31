@@ -1,6 +1,7 @@
 // The computer plays every side, a simple one in place of the player, and prints the numbers used for balancing.
-// Usage: npm run selfplay [-- <games per difficulty> [<campaign id> [vassals] [stories] [boons=<id>,<id>…]]]
+// Usage: npm run selfplay [-- <games per difficulty> [<campaign id> [vassals] [stories] [boons=<id>,<id>…] [found=<province>,<province>…]]]
 // With `vassals` the player wins countries over as well; without it only the computer does.
+// With `found` the player is a country of its own on that land, the capital first, in every game.
 // With `stories` chance tells the player five stories before every game; `boons` gives the player exactly those advantages.
 import path from 'node:path';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
@@ -15,6 +16,7 @@ import { buildGraph } from '../src/core/graph.ts';
 import { booksOf as treasuryOf, wagesOf } from '../src/core/economy.ts';
 import { rankOf } from '../src/core/experience.ts';
 import { attackable, heldByFriend, routeOf } from '../src/core/march.ts';
+import { FOUNDED, type NewCountry } from '../src/core/founding.ts';
 import { loadBundle } from '../src/core/packs/bundle.ts';
 import { hasMaxCorps, roomIn } from '../src/core/recruit.ts';
 import { loadCatalog } from '../src/core/packs/catalog.ts';
@@ -39,7 +41,8 @@ const OPTIONS = process.argv.slice(4);
 const HAS_COURT = OPTIONS.includes('vassals');
 const HAS_STORIES = OPTIONS.includes('stories');
 const BOONS = OPTIONS.find((option) => option.startsWith('boons='))?.slice('boons='.length).split(',') ?? [];
-const unknown = OPTIONS.filter((option) => !['vassals', 'stories'].includes(option) && !option.startsWith('boons='));
+const LAND = OPTIONS.find((option) => option.startsWith('found='))?.slice('found='.length).split(',') ?? [];
+const unknown = OPTIONS.filter((option) => !['vassals', 'stories'].includes(option) && !option.startsWith('boons=') && !option.startsWith('found='));
 if (unknown.length > 0) throw new Error(`Unknown: ${unknown.join(', ')}`);
 const MAX_TURNS = 400;
 /** A game in which no province changed its owner for this long is not going anywhere. */
@@ -534,8 +537,11 @@ function advantages({ bundle: { balance, stories } }: World, player: string, see
   return [...BOONS, ...boonsOf(stories, chooseForMe(drawStories(stories, player, seed), [], seed))];
 }
 
+/** The country that `found` asks for. How it looks plays no part. */
+const NEW_COUNTRY: NewCountry = { name: 'Nước mới', king: 'Vua mới', color: '#ef8577', flag: { design: '', emblem: null, second: '#000000', ink: '#000000' }, replaces: null, land: LAND };
+
 function playGame(w: World, player: string, difficulty: Difficulty, seed: number): Omit<Result, 'game'> {
-  const game = new Player(w, startGame(w, { player, difficulty, seed, boons: advantages(w, player, seed) }));
+  const game = new Player(w, startGame(w, { player, difficulty, seed, boons: advantages(w, player, seed), ...(LAND.length > 0 ? { founding: NEW_COUNTRY } : {}) }));
   /** War by enemy: its size and the turn the war began. */
   const wars = new Map<number, { size: number; turn: number }>();
   const conquests: Conquest[] = [];
@@ -624,7 +630,7 @@ const STUCK_SHOWN = 3;
 /** A thread plays what it is told until nothing is left. */
 async function work(): Promise<void> {
   const world = await loadWorld();
-  const players = world.bundle.campaign.factions.map((faction) => faction.id);
+  const players = LAND.length > 0 ? [FOUNDED] : world.bundle.campaign.factions.map((faction) => faction.id);
   parentPort?.on('message', (job: Job | null) => {
     if (!job) return parentPort?.close();
     const { difficulty, game } = job;
@@ -748,12 +754,14 @@ function printLords(names: string[], results: Result[]): void {
 async function printTable(): Promise<void> {
   const started = performance.now();
   const all = await playAll();
-  console.log(`${GAMES} ván mỗi độ khó, tối đa ${MAX_TURNS} lượt, lần lượt mỗi phe làm người chơi.\n`);
+  console.log(`${GAMES} ván mỗi độ khó, tối đa ${MAX_TURNS} lượt, ${LAND.length > 0 ? 'người chơi lập quốc' : 'lần lượt mỗi phe làm người chơi'}.\n`);
   console.log('| Độ khó | Thắng | Thua | Hết giờ | Kẹt | Lượt trung bình khi thắng | Lượt hạ nước 1–3 / 4–6 / trên 6 tỉnh | Tỉnh lấy được mỗi hòa ước (1–3 / 4–6 / trên 6) | Bị tuyên chiến mỗi ván | Ly khai mỗi ván (máy / người chơi) | Máy đổ bộ mỗi ván | Trận trên biển mỗi ván | Lượt lênh đênh lâu nhất |');
   console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printRow(difficulty, results);
   const { balance, campaign } = (await loadWorld()).bundle;
-  printLords(campaign.factions.map(({ name }) => name), all.flatMap(({ results }) => results));
+  const wins = all.flatMap(({ results }) => results).filter(({ outcome }) => outcome === 'won').length;
+  if (LAND.length > 0) console.log(`\nThắng khi lập quốc ở ${LAND.join(', ')}, cả bốn độ khó: ${((wins / (GAMES * all.length)) * 100).toFixed(1)}%.`);
+  if (LAND.length === 0) printLords(campaign.factions.map(({ name }) => name), all.flatMap(({ results }) => results));
   const names = ['Chưa có', ...balance.ranks.map(({ name }) => name)];
   console.log(`\n| Quân đoàn theo cấp (${names.join(' / ')}) | Người chơi | Máy |\n|---|---|---|`);
   for (const { difficulty, results } of all) printRanks(names, difficulty, results);

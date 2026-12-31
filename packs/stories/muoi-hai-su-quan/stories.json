@@ -29,6 +29,57 @@
       ]
     },
     {
+      "id": "omen",
+      "stage": "birth",
+      "question": "Đêm ấy có gì lạ?",
+      "scene": {"back":"village-night","figures":[{"id":"waving","x":800,"y":806,"height":179},{"id":"person","x":890,"y":806,"height":125,"isTurned":true},{"id":"person","x":970,"y":812,"height":125,"isTurned":true},{"id":"person","x":1050,"y":806,"height":125,"isTurned":true}]},
+      "openings": [
+        "Bà đỡ hay kể cho cả làng nghe: đỡ bao nhiêu đứa trẻ rồi, mà đêm bạn ra đời thì bà nhớ mãi.",
+        "Lớn lên, bạn hay nghe người già nhắc đêm mình sinh. Mỗi người kể một phách, mẹ thì chỉ cười."
+      ],
+      "options": [
+        {"id":"tiger","text":"Hổ về đầu làng, gầm ba tiếng rồi đi","told":"Đêm bạn sinh, hổ về đầu làng gầm ba tiếng.","boon":"attack"},
+        {"id":"rain","text":"Đang hạn thì mưa, đồng đủ nước cấy","told":"Đêm bạn sinh, trời đang hạn bỗng đổ mưa.","boon":"farm"},
+        {"id":"quiet","text":"Chẳng có gì lạ, cả làng ngủ yên","told":"Đêm bạn sinh, cả làng ngủ yên.","boon":"calm"},
+        {"id":"horse","text":"Ngựa trạm dừng trước ngõ, đánh cũng không đi","told":"Đêm bạn sinh, một con ngựa trạm đứng mãi trước ngõ.","boon":"stable"},
+        {"id":"guests","text":"Khách lỡ đường vào trú, ai cũng có quà mừng","told":"Đêm bạn sinh, khách lỡ đường vào trú và mừng quà.","boon":"friends"}
+      ]
+    },
+    {
+      "id": "first-birthday",
+      "stage": "birth",
+      "question": "Bạn cầm lấy vật gì?",
+      "scene": {"back":"village","figures":[{"id":"house","x":1240,"y":750,"height":221},{"id":"parents","x":700,"y":806,"height":179},{"id":"person","x":960,"y":806,"height":156,"isTurned":true},{"id":"person","x":1050,"y":812,"height":156,"isTurned":true}]},
+      "openings": [
+        "Theo lệ làng, trẻ đầy tuổi được cho chọn đồ để đoán về sau. Bạn bò một vòng quanh mâm rồi mới dừng lại.",
+        "Ngày bạn đầy tuổi, ông bà bày một mâm đồ giữa chiếu. Cả nhà nín thở xem bạn với lấy thứ gì."
+      ],
+      "options": [
+        {"id":"sword","text":"Thanh gươm gỗ","told":"Ngày đầy tuổi, bạn nắm thanh gươm gỗ, giữ không chịu buông.","boon":"veterans"},
+        {"id":"brush","text":"Quản bút","told":"Ngày đầy tuổi, bạn cầm lấy quản bút.","boon":"taxes"},
+        {"id":"coins","text":"Xâu tiền đồng","told":"Ngày đầy tuổi, bạn cầm lấy xâu tiền đồng.","boon":"treasury"},
+        {"id":"seed","text":"Nắm thóc giống","told":"Ngày đầy tuổi, bạn cầm lấy nắm thóc giống.","boon":"births"},
+        {"id":"brick","text":"Hòn gạch nung","told":"Ngày đầy tuổi, bạn ôm lấy hòn gạch nung.","boon":"citadel"}
+      ]
+    },
+    {
+      "id": "nurse",
+      "stage": "birth",
+      "question": "Ai bế ẵm bạn những năm đầu?",
+      "scene": {"back":"village","figures":[{"id":"house","x":1240,"y":750,"height":221},{"id":"person","x":880,"y":806,"height":179},{"id":"person","x":970,"y":812,"height":112,"isTurned":true},{"id":"waving","x":640,"y":806,"height":105}]},
+      "openings": [
+        "Mẹ yếu sau khi sinh, cha thì đi vắng luôn. Những năm đầu, bạn lớn lên trên tay người khác.",
+        "Nhà neo người, cha mẹ bận từ gà gáy tới tối mịt. Bạn được gửi cho người quen trông giúp."
+      ],
+      "options": [
+        {"id":"grandmother","text":"Bà nội, thuộc đủ loại lá thuốc","told":"Bạn lớn lên bên bà nội, người thuộc đủ loại lá thuốc.","boon":"healing"},
+        {"id":"uncle","text":"Ông chú từng đi lính, kể toàn chuyện trận mạc","told":"Bạn lớn lên với ông chú từng đi lính và những chuyện trận mạc.","boon":"joint"},
+        {"id":"village","text":"Cả xóm, mỗi nhà một bữa","told":"Bạn lớn lên nhờ cơm của cả xóm, mỗi nhà một bữa.","boon":"recruits"},
+        {"id":"monks","text":"Các sư trong chùa, bữa rau bữa cháo","told":"Bạn lớn lên trong chùa, bữa rau bữa cháo.","boon":"stores"},
+        {"id":"ferryman","text":"Ông lái đò, ru bằng tiếng mái chèo","told":"Bạn lớn lên trên đò, ngủ theo tiếng mái chèo.","boon":"port"}
+      ]
+    },
+    {
       "id": "mock-battle",
       "stage": "childhood",
       "question": "Bạn đánh trận ấy thế nào?",
@@ -40,7 +91,9 @@
       "options": [
         {"id":"charge","text":"Hô to rồi xông lên trước","told":"Bạn xông lên trước cả bọn trong trận đánh gậy.","boon":"attack"},
         {"id":"split","text":"Chia hai cánh, một cánh vòng ra sau bụi tre","told":"Bạn chia quân làm hai cánh, đánh úp từ sau bụi tre.","boon":"joint"},
-        {"id":"hill","text":"Giữ lấy gò cao, đợi chúng leo lên","told":"Bạn giữ gò cao, ai leo lên cũng bị đẩy xuống.","boon":"defence"}
+        {"id":"hill","text":"Giữ lấy gò cao, đợi chúng leo lên","told":"Bạn giữ gò cao, ai leo lên cũng bị đẩy xuống.","boon":"defence"},
+        {"id":"allies","text":"Chạy đi gọi trẻ xóm khác sang giúp","told":"Bạn gọi được trẻ xóm khác sang giúp trong trận đánh gậy.","boon":"guard"},
+        {"id":"peace","text":"Bỏ gậy xuống, rủ hai phe chơi chung","told":"Bạn bỏ gậy xuống, rủ hai phe chơi chung.","boon":"pacts"}
       ]
     },
     {
@@ -55,7 +108,9 @@
       "options": [
         {"id":"dyke","text":"Theo người lớn đội đất đắp lại đê","told":"Năm nước lụt, bạn đội đất đắp đê cùng người lớn.","boon":"farm"},
         {"id":"boat","text":"Chèo thuyền nan đi đón người kẹt trên mái","told":"Năm nước lụt, bạn chèo thuyền nan đi cứu người.","boon":"port"},
-        {"id":"rice","text":"Xin nhà mình chia gạo cho xóm dưới","told":"Năm nước lụt, bạn xin nhà chia gạo cho xóm dưới.","boon":"calm"}
+        {"id":"rice","text":"Xin nhà mình chia gạo cho xóm dưới","told":"Năm nước lụt, bạn xin nhà chia gạo cho xóm dưới.","boon":"calm"},
+        {"id":"cattle","text":"Lùa trâu bò lên gò, giữ cho cả làng","told":"Năm nước lụt, bạn giữ được đàn trâu bò cho cả làng.","boon":"births"},
+        {"id":"fire","text":"Nhóm lửa trên gò, sắc thuốc cho người lạnh","told":"Năm nước lụt, bạn nhóm lửa sắc thuốc cho người lạnh.","boon":"healing"}
       ]
     },
     {
@@ -70,7 +125,94 @@
       "options": [
         {"id":"count","text":"Học chữ, học tính sổ ruộng","told":"Bạn học chữ và học tính sổ ruộng trong chùa.","boon":"taxes"},
         {"id":"war","text":"Đêm đêm nghe thầy kể chuyện dùng binh","told":"Đêm đêm bạn nghe thầy kể chuyện dùng binh.","boon":"joint"},
-        {"id":"horse","text":"Trốn học, ra sân tập cưỡi ngựa","told":"Bạn trốn học ra sân, tập cưỡi con ngựa già của thầy.","boon":"stable"}
+        {"id":"horse","text":"Trốn học, ra sân tập cưỡi ngựa","told":"Bạn trốn học ra sân, tập cưỡi con ngựa già của thầy.","boon":"stable"},
+        {"id":"walls","text":"Theo thầy xây lại tường chùa","told":"Bạn theo thầy xây lại bức tường chùa đổ.","boon":"citadel"},
+        {"id":"deeds","text":"Học đọc khế ước, mua bán ruộng","told":"Bạn học thầy cách đọc khế ước, mua bán ruộng.","boon":"buying"}
+      ]
+    },
+    {
+      "id": "lost-buffalo",
+      "stage": "childhood",
+      "question": "Bạn đi tìm trâu ra sao?",
+      "scene": {"back":"reeds","figures":[{"id":"buffalo","x":1080,"y":800,"height":205},{"id":"person","x":560,"y":806,"height":141},{"id":"pointing","x":680,"y":806,"height":148}]},
+      "openings": [
+        "Chiều tối lùa trâu về thì thiếu một con. Con trâu ấy là của ba nhà chung nhau.",
+        "Trâu đứt dây từ trưa. Dấu chân nó đi thẳng về phía rừng, mà trời thì sắp tối."
+      ],
+      "options": [
+        {"id":"track","text":"Lần theo dấu chân tới tận khuya","told":"Bạn lần dấu con trâu lạc tới khuya, đói cũng không quay về.","boon":"stores"},
+        {"id":"spread","text":"Gọi cả bọn, chia nhau các ngả","told":"Bạn gọi cả bọn chia các ngả, tìm được trâu lạc trước khi trăng lên.","boon":"joint"},
+        {"id":"ask","text":"Vào từng làng hỏi thăm","told":"Bạn vào từng làng hỏi trâu lạc, làng nào cũng có người giúp.","boon":"friends"},
+        {"id":"ride","text":"Mượn ngựa đuổi cho kịp","told":"Bạn mượn ngựa đuổi theo con trâu lạc.","boon":"riders"},
+        {"id":"work","text":"Nhận lỗi, làm công trả dần","told":"Bạn để lạc trâu, rồi đi làm công trả dần cho đủ.","boon":"wages"}
+      ]
+    },
+    {
+      "id": "well",
+      "stage": "childhood",
+      "question": "Bạn làm gì?",
+      "scene": {"back":"village","figures":[{"id":"house","x":1240,"y":750,"height":221},{"id":"person","x":520,"y":806,"height":156},{"id":"person","x":610,"y":812,"height":156},{"id":"person","x":960,"y":806,"height":156,"isTurned":true},{"id":"person","x":1050,"y":812,"height":156,"isTurned":true},{"id":"waving","x":780,"y":806,"height":133}]},
+      "openings": [
+        "Mùa khô, cả làng chung một cái giếng. Hai xóm cãi nhau từ sáng, đã có người vác đòn gánh ra.",
+        "Giếng làng cạn tới đáy. Người đến trước không nhường, người đến sau không chịu, lũ trẻ đứng nhìn."
+      ],
+      "options": [
+        {"id":"turns","text":"Vạch thứ tự, nhà nào trước nhà nào sau","told":"Năm giếng cạn, bạn vạch thứ tự cho từng nhà lấy nước.","boon":"calm"},
+        {"id":"dig","text":"Rủ bạn bè đào thêm một cái giếng","told":"Năm giếng cạn, bạn rủ lũ trẻ đào thêm một cái giếng.","boon":"farm"},
+        {"id":"elders","text":"Chạy đi mời già làng hai xóm ngồi lại","told":"Năm giếng cạn, bạn mời được già làng hai xóm ngồi lại.","boon":"pacts"},
+        {"id":"watch","text":"Thức canh giếng suốt đêm","told":"Năm giếng cạn, bạn cùng lũ trẻ thức canh giếng suốt đêm.","boon":"guard"},
+        {"id":"trade","text":"Gánh nước sông về đổi lấy đồ","told":"Năm giếng cạn, bạn gánh nước sông về đổi lấy đồ.","boon":"market"}
+      ]
+    },
+    {
+      "id": "village-games",
+      "stage": "childhood",
+      "question": "Bạn thi món gì?",
+      "scene": {"back":"river","figures":[{"id":"boat","x":1060,"y":700,"height":190},{"id":"waving","x":420,"y":806,"height":156},{"id":"waving","x":520,"y":812,"height":148,"isTurned":true},{"id":"person","x":620,"y":806,"height":156},{"id":"person","x":700,"y":812,"height":156}]},
+      "openings": [
+        "Hội làng năm ấy có đua thuyền, đấu vật, kéo co. Người lớn thi xong thì tới lượt lũ trẻ.",
+        "Mùng bảy hội làng, trống giục từ sáng. Mấy xóm dồn hết trẻ khỏe ra bãi sông."
+      ],
+      "options": [
+        {"id":"wrestle","text":"Đấu vật, lì không chịu thua","told":"Hội làng, bạn đấu vật với đứa lớn hơn và không chịu thua.","boon":"attack"},
+        {"id":"row","text":"Đua thuyền, cầm nhịp chèo","told":"Hội làng, bạn cầm nhịp chèo cho thuyền của xóm.","boon":"port"},
+        {"id":"tug","text":"Kéo co, hô cho cả bọn kéo cùng nhịp","told":"Hội làng, bạn hô cho cả bọn kéo co cùng một nhịp.","boon":"recruits"},
+        {"id":"throw","text":"Ném đá, trúng đích cả ba lần","told":"Hội làng, bạn ném đá trúng đích cả ba lần.","boon":"siege"},
+        {"id":"cook","text":"Thổi cơm thi, vừa chạy vừa giữ lửa","told":"Hội làng, bạn thổi cơm thi, vừa chạy vừa giữ lửa.","boon":"stores"}
+      ]
+    },
+    {
+      "id": "mud-fort",
+      "stage": "childhood",
+      "question": "Bạn lo phần nào?",
+      "scene": {"back":"river","figures":[{"id":"fort","x":900,"y":800,"height":90},{"id":"person","x":560,"y":806,"height":133},{"id":"person","x":650,"y":812,"height":133},{"id":"person","x":740,"y":806,"height":133},{"id":"waving","x":1080,"y":806,"height":141,"isTurned":true}]},
+      "openings": [
+        "Sau mưa, bãi sông đầy đất dẻo. Lũ trẻ rủ nhau đắp một tòa thành, hẹn xóm bên mai sang phá.",
+        "Lũ trẻ xóm bên đã đắp xong thành đất, còn cắm cả cờ. Xóm bạn không chịu kém, kéo nhau ra bãi."
+      ],
+      "options": [
+        {"id":"wall","text":"Đắp tường cho thật dày","told":"Bạn đắp tòa thành đất tường dày nhất bãi sông.","boon":"citadel"},
+        {"id":"ditch","text":"Đào hào, dẫn nước vào quanh","told":"Bạn đào hào dẫn nước quanh thành đất, xóm bên không sang nổi.","boon":"defence"},
+        {"id":"sling","text":"Uốn tre làm máy bắn đất","told":"Bạn uốn tre làm máy bắn đất, phá tan thành của xóm bên.","boon":"siege"},
+        {"id":"drill","text":"Chia phiên canh, tập cho cả bọn","told":"Bạn bắt cả bọn trẻ chia phiên canh thành đất.","boon":"veterans"},
+        {"id":"tents","text":"Dựng lều lá cho quân ngủ lại","told":"Bạn dựng lều lá cho cả bọn ngủ lại giữ thành đất.","boon":"camp"}
+      ]
+    },
+    {
+      "id": "cold-winter",
+      "stage": "childhood",
+      "question": "Bạn giúp được gì?",
+      "scene": {"back":"village-night","figures":[{"id":"fire","x":800,"y":806,"height":99},{"id":"person","x":640,"y":806,"height":156},{"id":"person","x":720,"y":812,"height":156},{"id":"person","x":890,"y":806,"height":141,"isTurned":true},{"id":"person","x":970,"y":812,"height":141,"isTurned":true}]},
+      "openings": [
+        "Rét đậm nửa tháng, cả xóm ho. Đêm đêm mấy nhà dồn lại quanh một bếp lửa.",
+        "Mùa đông năm ấy sương muối trắng đồng. Người già trong xóm bảo chưa năm nào rét thế."
+      ],
+      "options": [
+        {"id":"herbs","text":"Hái lá về xông cho từng nhà","told":"Mùa rét, bạn hái lá về xông cho từng nhà.","boon":"healing"},
+        {"id":"wood","text":"Chẻ củi chia đều các nhà","told":"Mùa rét, bạn chẻ củi chia đều, trẻ con trong xóm đều qua khỏi.","boon":"births"},
+        {"id":"bellows","text":"Kéo bễ lò rèn, ai rét thì vào sưởi","told":"Mùa rét, bạn kéo bễ cho lò rèn đỏ lửa cả đêm.","boon":"forge"},
+        {"id":"tales","text":"Kể chuyện cho cả xóm quên rét","told":"Mùa rét, bạn kể chuyện bên bếp lửa cho cả xóm quên lạnh.","boon":"friends"},
+        {"id":"tally","text":"Ghi nhớ ai mượn gì để còn trả","told":"Mùa rét, bạn nhớ hộ cả xóm ai mượn gì của ai.","boon":"taxes"}
       ]
     },
     {
@@ -117,7 +259,9 @@
       "options": [
         {"id":"gate","text":"Cầm gậy ra chặn ở cổng làng","told":"Cướp vào làng, bạn cầm gậy ra chặn ở cổng.","boon":"attack"},
         {"id":"drum","text":"Gõ mõ gọi trai tráng các xóm","told":"Cướp vào làng, bạn gõ mõ gọi trai tráng các xóm.","boon":"guard"},
-        {"id":"forest","text":"Dẫn cả làng lánh vào rừng, mang theo gạo","told":"Cướp vào làng, bạn dẫn dân lánh vào rừng với đủ gạo ăn.","boon":"stores"}
+        {"id":"forest","text":"Dẫn cả làng lánh vào rừng, mang theo gạo","told":"Cướp vào làng, bạn dẫn dân lánh vào rừng với đủ gạo ăn.","boon":"stores"},
+        {"id":"ride","text":"Phi ngựa đi báo đồn lính","told":"Cướp vào làng, bạn phi ngựa đi báo đồn lính.","boon":"riders"},
+        {"id":"barrier","text":"Chất rơm chặn đường, dồn chúng vào ngõ cụt","told":"Cướp vào làng, bạn chất rơm chặn đường, dồn chúng vào ngõ cụt.","boon":"defence"}
       ]
     },
     {
@@ -132,7 +276,9 @@
       "options": [
         {"id":"purse","text":"Giữ túi tiền cho đoàn, không sai một đồng","told":"Bạn giữ túi tiền cho đoàn buôn, không sai một đồng.","boon":"treasury"},
         {"id":"friends","text":"Kết bạn với các nhà dọc đường","told":"Bạn theo đoàn buôn, kết bạn khắp các bến sông.","boon":"friends"},
-        {"id":"markets","text":"Xem người ta lập chợ, chia bến","told":"Bạn theo đoàn buôn, học được cách lập chợ chia bến.","boon":"market"}
+        {"id":"markets","text":"Xem người ta lập chợ, chia bến","told":"Bạn theo đoàn buôn, học được cách lập chợ chia bến.","boon":"market"},
+        {"id":"hunger","text":"Lo cái ăn khi hết gạo giữa rừng","told":"Bạn theo đoàn buôn, học được cách sống khi hết gạo giữa rừng.","boon":"stores"},
+        {"id":"land","text":"Để ý chỗ nào người ta bán đất","told":"Bạn theo đoàn buôn, biết đất vùng nào đáng giá bao nhiêu.","boon":"buying"}
       ]
     },
     {
@@ -141,13 +287,100 @@
       "question": "Bạn theo học ai?",
       "scene": {"back":"village","figures":[{"id":"house","x":1240,"y":750,"height":221},{"id":"anvil","x":820,"y":806,"height":106},{"id":"waving","x":700,"y":806,"height":179},{"id":"person","x":960,"y":812,"height":156,"isTurned":true}]},
       "openings": [
-        "Người lớn bảo con trai phải có một nghề trong tay. Trong vùng có ba người thợ giỏi, ông nào cũng đang tìm học trò.",
+        "Người lớn bảo con trai phải có một nghề trong tay. Trong vùng có mấy người thợ giỏi, ông nào cũng đang tìm học trò.",
         "Mùa ấy việc đồng xong sớm. Bạn khăn gói sang làng bên xin học nghề."
       ],
       "options": [
         {"id":"smith","text":"Ông thợ rèn","told":"Bạn học nghề rèn, quen tay quai búa.","boon":"forge"},
         {"id":"healer","text":"Ông lang hái thuốc trên núi","told":"Bạn theo ông lang lên núi hái thuốc, học chữa vết thương.","boon":"healing"},
-        {"id":"builder","text":"Ông thợ cả chuyên đắp thành","told":"Bạn theo ông thợ cả, học cách đắp thành.","boon":"citadel"}
+        {"id":"builder","text":"Ông thợ cả chuyên đắp thành","told":"Bạn theo ông thợ cả, học cách đắp thành.","boon":"citadel"},
+        {"id":"shipwright","text":"Ông thợ đóng thuyền","told":"Bạn theo ông thợ đóng thuyền, thuộc từng loại gỗ.","boon":"port"},
+        {"id":"saddler","text":"Ông thợ làm yên cương","told":"Bạn theo ông thợ làm yên cương, quen tính từng con ngựa.","boon":"stable"}
+      ]
+    },
+    {
+      "id": "ferry",
+      "stage": "youth",
+      "question": "Bạn giữ bến thế nào?",
+      "scene": {"back":"river","figures":[{"id":"boat","x":980,"y":700,"height":225},{"id":"person","x":600,"y":806,"height":179},{"id":"person","x":420,"y":806,"height":156},{"id":"person","x":330,"y":812,"height":156}]},
+      "openings": [
+        "Bạn trông bến đò thay chú suốt một năm. Khách đủ hạng, có đêm cả toán lính gõ cửa đòi sang sông.",
+        "Chú đau, giao bến đò cho bạn. Người buôn, người chạy nợ, người đi lính, ai cũng phải qua tay bạn."
+      ],
+      "options": [
+        {"id":"toll","text":"Ai qua cũng trả tiền, không trừ một ai","told":"Bạn giữ bến đò, ai qua cũng trả tiền như nhau.","boon":"taxes"},
+        {"id":"boats","text":"Đóng thêm hai con thuyền lớn","told":"Bạn giữ bến đò và đóng thêm hai con thuyền lớn.","boon":"port"},
+        {"id":"roads","text":"Hỏi chuyện khách, thuộc đường khắp vùng","told":"Bạn giữ bến đò, nghe khách kể mà thuộc đường khắp vùng.","boon":"joint"},
+        {"id":"free","text":"Người nghèo qua sông thì không lấy tiền","told":"Bạn giữ bến đò, chở không lấy tiền người nghèo.","boon":"calm"},
+        {"id":"night","text":"Đêm đêm chặn thuyền lạ","told":"Bạn giữ bến đò, đêm đêm chặn thuyền lạ.","boon":"defence"}
+      ]
+    },
+    {
+      "id": "wall-work",
+      "stage": "youth",
+      "question": "Ba tháng ở công trường, bạn được gì?",
+      "scene": {"back":"citadel","figures":[{"id":"sacks","x":620,"y":806,"height":73},{"id":"person","x":480,"y":806,"height":156},{"id":"person","x":740,"y":812,"height":156},{"id":"person","x":860,"y":806,"height":156},{"id":"person","x":980,"y":806,"height":156,"isTurned":true},{"id":"person","x":1080,"y":812,"height":156,"isTurned":true}]},
+      "openings": [
+        "Quan trấn gọi phu đắp thành. Nhà bạn phải có một người đi, bạn nhận đi thay cha.",
+        "Thành trấn lở một góc sau mùa mưa. Trai tráng các làng bị gọi lên gánh đất, có cả bạn."
+      ],
+      "options": [
+        {"id":"earth","text":"Biết cách nện đất cho tường khỏi lở","told":"Đi phu đắp thành, bạn học được cách nện đất cho tường khỏi lở.","boon":"citadel"},
+        {"id":"levers","text":"Biết dùng đòn bẩy đưa đá lên cao","told":"Đi phu đắp thành, bạn học được cách đưa đá lên cao.","boon":"siege"},
+        {"id":"mates","text":"Có mấy chục người bạn cùng gánh đất","told":"Đi phu đắp thành, bạn có mấy chục người bạn cùng gánh đất.","boon":"recruits"},
+        {"id":"rations","text":"Biết chia cơm cho cả nghìn người","told":"Đi phu đắp thành, bạn học được cách chia cơm cho cả nghìn người.","boon":"wages"},
+        {"id":"splints","text":"Biết nắn xương, buộc nẹp","told":"Đi phu đắp thành, bạn học được cách nắn xương, buộc nẹp.","boon":"healing"}
+      ]
+    },
+    {
+      "id": "tiger-hunt",
+      "stage": "youth",
+      "question": "Bạn săn hổ thế nào?",
+      "scene": {"back":"mountain","figures":[{"id":"pointing","x":700,"y":806,"height":187},{"id":"soldier","x":520,"y":804,"height":268},{"id":"soldier","x":610,"y":814,"height":268,"isTurned":true},{"id":"person","x":850,"y":806,"height":156},{"id":"person","x":940,"y":812,"height":156}]},
+      "openings": [
+        "Hổ về bắt trâu ba đêm liền. Phường săn họp nhau ở bìa rừng, hỏi ai dám đi.",
+        "Đường lên nương có hổ, cả tháng không ai dám đi làm. Phường săn thiếu người, bạn xin vào."
+      ],
+      "options": [
+        {"id":"spear","text":"Cầm giáo đi đầu","told":"Phường săn đi bắt hổ, bạn cầm giáo đi đầu.","boon":"attack"},
+        {"id":"ring","text":"Quây bốn mặt, dồn nó ra bãi trống","told":"Phường săn đi bắt hổ, bạn bày cách quây bốn mặt.","boon":"joint"},
+        {"id":"pits","text":"Đào hầm, cắm chông quanh làng","told":"Hổ về làng, bạn đào hầm cắm chông quanh các ngả.","boon":"defence"},
+        {"id":"bait","text":"Cưỡi ngựa nhử nó ra khỏi rừng","told":"Phường săn đi bắt hổ, bạn cưỡi ngựa nhử nó ra khỏi rừng.","boon":"riders"},
+        {"id":"wait","text":"Nằm rình ba đêm với mấy nắm cơm","told":"Phường săn đi bắt hổ, bạn nằm rình ba đêm với mấy nắm cơm.","boon":"stores"}
+      ]
+    },
+    {
+      "id": "market-day",
+      "stage": "youth",
+      "question": "Bạn đứng ra làm gì?",
+      "scene": {"back":"market","figures":[{"id":"stall","x":420,"y":780,"height":210},{"id":"stall","x":1240,"y":780,"height":210,"isTurned":true},{"id":"pointing","x":740,"y":806,"height":179},{"id":"person","x":900,"y":806,"height":156,"isTurned":true},{"id":"person","x":1000,"y":812,"height":156,"isTurned":true},{"id":"sacks","x":620,"y":806,"height":66}]},
+      "openings": [
+        "Phiên chợ cuối năm, bọn thu tiền chỗ đòi gấp đôi. Người bán hàng dọn gánh, chợ sắp vỡ.",
+        "Chợ huyện có mấy tay anh chị chia nhau thu tiền. Hôm ấy chúng giằng cả gánh hàng của một bà cụ."
+      ],
+      "options": [
+        {"id":"rule","text":"Đặt lệ mới, ai cũng đóng như nhau","told":"Bạn đặt lệ mới cho chợ, ai cũng đóng như nhau.","boon":"market"},
+        {"id":"chase","text":"Rủ trai làng đuổi bọn ấy đi","told":"Bạn rủ trai làng đuổi bọn bắt nạt ra khỏi chợ.","boon":"guard"},
+        {"id":"advance","text":"Ứng tiền cho cả chợ, lấy lại dần","told":"Bạn ứng tiền chỗ cho cả chợ rồi lấy lại dần, có lãi.","boon":"treasury"},
+        {"id":"tea","text":"Mời hai bên uống nước, nói cho ra lẽ","told":"Bạn mời hai bên ở chợ ngồi uống nước, nói cho ra lẽ.","boon":"pacts"},
+        {"id":"move","text":"Dời chợ sang đất làng mình","told":"Bạn thuyết cả chợ dời sang đất làng mình.","boon":"buying"}
+      ]
+    },
+    {
+      "id": "garrison",
+      "stage": "youth",
+      "question": "Bạn sống ở đồn ra sao?",
+      "scene": {"back":"camp","figures":[{"id":"person","x":640,"y":806,"height":179},{"id":"soldier","x":900,"y":804,"height":268},{"id":"soldier","x":1000,"y":814,"height":268,"isTurned":true},{"id":"soldier","x":1100,"y":804,"height":268},{"id":"flag","x":420,"y":800,"height":283}]},
+      "openings": [
+        "Đến tuổi, bạn vào lính trấn. Đồn ở xa, lính cũ bắt nạt lính mới, lương thì ba tháng mới có một lần.",
+        "Bạn đi lính thay anh. Đồn nằm giữa rừng, mái dột, ngựa gầy, giáo gỉ."
+      ],
+      "options": [
+        {"id":"drill","text":"Tập siêng nhất đồn","told":"Đi lính trấn, bạn tập siêng nhất đồn.","boon":"veterans"},
+        {"id":"horses","text":"Xin việc chăm ngựa","told":"Đi lính trấn, bạn xin việc chăm ngựa.","boon":"stable"},
+        {"id":"roof","text":"Rủ anh em lợp lại trại cho khỏi dột","told":"Đi lính trấn, bạn rủ anh em lợp lại trại cho khỏi dột.","boon":"camp"},
+        {"id":"ledger","text":"Giữ sổ lương cho anh em","told":"Đi lính trấn, bạn giữ sổ lương cho anh em.","boon":"wages"},
+        {"id":"rust","text":"Mài giáo, sửa giáp cho cả đồn","told":"Đi lính trấn, bạn mài giáo, sửa giáp cho cả đồn.","boon":"forge"}
       ]
     },
     {
@@ -178,7 +411,9 @@
       "options": [
         {"id":"heart","text":"Bằng tình: ăn cùng mâm, nhớ tên từng người","told":"Bạn ăn cùng mâm với toán quân đầu tiên, nhớ tên từng người.","boon":"recruits"},
         {"id":"order","text":"Bằng kỷ luật: ngày tập hai buổi","told":"Bạn bắt toán quân đầu tiên tập ngày hai buổi.","boon":"veterans"},
-        {"id":"wealth","text":"Bằng của: ai vào cũng có áo và gạo","told":"Bạn phát áo và gạo, người theo mỗi ngày một đông.","boon":"guard"}
+        {"id":"wealth","text":"Bằng của: ai vào cũng có áo và gạo","told":"Bạn phát áo và gạo, người theo mỗi ngày một đông.","boon":"guard"},
+        {"id":"roofs","text":"Bằng chỗ ở: trại có mái, có bếp","told":"Bạn dựng trại có mái, có bếp cho toán quân đầu tiên.","boon":"camp"},
+        {"id":"mounts","text":"Bằng ngựa: ai giỏi thì được cưỡi","told":"Bạn cấp ngựa cho những người giỏi nhất trong toán quân đầu tiên.","boon":"riders"}
       ]
     },
     {
@@ -193,7 +428,9 @@
       "options": [
         {"id":"engines","text":"Đốn gỗ dựng máy bắn đá","told":"Bạn dựng máy bắn đá, phá ba lớp rào của trại cướp.","boon":"siege"},
         {"id":"sides","text":"Cho người leo vách sau, đánh cùng lúc mấy mặt","told":"Bạn cho người leo vách sau, đánh trại cướp cùng lúc mấy mặt.","boon":"joint"},
-        {"id":"talk","text":"Lên núi một mình, gọi chúng về theo","told":"Bạn lên núi một mình và gọi được bọn cướp về theo.","boon":"pacts"}
+        {"id":"talk","text":"Lên núi một mình, gọi chúng về theo","told":"Bạn lên núi một mình và gọi được bọn cướp về theo.","boon":"pacts"},
+        {"id":"starve","text":"Vây kín, đợi chúng hết gạo","told":"Bạn vây trại cướp một tháng, tới khi chúng hết gạo.","boon":"stores"},
+        {"id":"dawn","text":"Đánh thẳng lên lúc trời chưa sáng","told":"Bạn đánh thẳng lên trại cướp lúc trời chưa sáng.","boon":"attack"}
       ]
     },
     {
@@ -208,7 +445,94 @@
       "options": [
         {"id":"open","text":"Mở kho phát thóc","told":"Năm đói, bạn mở kho phát thóc cho dân.","boon":"calm"},
         {"id":"fields","text":"Đưa người đi khai hoang bãi mới","told":"Năm đói, bạn đưa dân đi khai hoang bãi mới.","boon":"births"},
-        {"id":"ration","text":"Chắt chiu lương quân, tướng ăn như lính","told":"Năm đói, bạn ăn như lính và chắt chiu từng đấu lương.","boon":"wages"}
+        {"id":"ration","text":"Chắt chiu lương quân, tướng ăn như lính","told":"Năm đói, bạn ăn như lính và chắt chiu từng đấu lương.","boon":"wages"},
+        {"id":"lists","text":"Bắt nhà giàu góp thóc theo sổ","told":"Năm đói, bạn bắt nhà giàu góp thóc theo sổ.","boon":"taxes"},
+        {"id":"canals","text":"Đào mương, dẫn nước về đồng","told":"Năm đói, bạn cho đào mương dẫn nước về đồng.","boon":"farm"}
+      ]
+    },
+    {
+      "id": "two-banks",
+      "stage": "rise",
+      "question": "Bạn nối hai bờ bằng cách nào?",
+      "scene": {"back":"river","figures":[{"id":"boat","x":1000,"y":700,"height":225},{"id":"pointing","x":560,"y":806,"height":187},{"id":"soldier","x":380,"y":804,"height":268},{"id":"soldier","x":290,"y":814,"height":268,"isTurned":true}]},
+      "openings": [
+        "Con sông chia đất bạn làm đôi. Mùa nước, bên này có giặc thì bên kia chỉ đứng nhìn.",
+        "Bờ bên kia cũng theo bạn, nhưng mỗi lần sang phải đợi đò nửa ngày. Người bên ấy bắt đầu kêu ca."
+      ],
+      "options": [
+        {"id":"pontoon","text":"Ghép thuyền làm cầu, quân qua trong một buổi","told":"Bạn ghép thuyền làm cầu, quân hai bờ qua lại trong một buổi.","boon":"joint"},
+        {"id":"landing","text":"Lập bến, đóng hẳn một đội thuyền","told":"Bạn lập bến hai bờ và đóng hẳn một đội thuyền.","boon":"port"},
+        {"id":"forts","text":"Đắp mỗi bờ một đồn","told":"Bạn đắp mỗi bờ sông một đồn, có giặc thì đốt lửa báo nhau.","boon":"citadel"},
+        {"id":"fair","text":"Họp chợ ở bến, người hai bờ tự tìm đến","told":"Bạn họp chợ ở bến, người hai bờ tự tìm đến nhau.","boon":"market"},
+        {"id":"weddings","text":"Mừng cưới cho đôi nào lấy người bên kia","told":"Bạn mừng cưới các đôi hai bờ, ít năm sau đã thành họ hàng.","boon":"births"}
+      ]
+    },
+    {
+      "id": "river-field",
+      "stage": "rise",
+      "question": "Bạn xử thế nào?",
+      "scene": {"back":"village","figures":[{"id":"pointing","x":780,"y":806,"height":187},{"id":"person","x":500,"y":806,"height":156},{"id":"person","x":590,"y":812,"height":156},{"id":"person","x":980,"y":806,"height":156,"isTurned":true},{"id":"person","x":1070,"y":812,"height":156,"isTurned":true},{"id":"house","x":1290,"y":750,"height":221}]},
+      "openings": [
+        "Hai làng tranh nhau một bãi bồi. Đã có người bị thương, cả hai bên đều đến nhờ bạn phân xử.",
+        "Bãi bồi mới nổi giữa sông, làng nào cũng bảo là của mình. Bạn đến nơi thì hai bên đã cầm gậy."
+      ],
+      "options": [
+        {"id":"halves","text":"Cắm mốc, chia đôi","told":"Hai làng tranh bãi bồi, bạn cắm mốc chia đôi, bên nào cũng chịu.","boon":"calm"},
+        {"id":"buy","text":"Bỏ tiền mua cả bãi, cho hai làng cày chung","told":"Hai làng tranh bãi bồi, bạn mua cả bãi cho họ cày chung.","boon":"buying"},
+        {"id":"common","text":"Lấy làm ruộng công, nuôi quân","told":"Hai làng tranh bãi bồi, bạn lấy làm ruộng công nuôi quân.","boon":"farm"},
+        {"id":"feast","text":"Mổ trâu, cho hai làng kết nghĩa","told":"Hai làng tranh bãi bồi, bạn mổ trâu cho họ kết nghĩa.","boon":"friends"},
+        {"id":"dues","text":"Ai cày nhiều thì nộp nhiều","told":"Hai làng tranh bãi bồi, bạn định lệ ai cày nhiều nộp nhiều.","boon":"taxes"}
+      ]
+    },
+    {
+      "id": "first-defeat",
+      "stage": "rise",
+      "question": "Đêm ấy bạn làm gì?",
+      "scene": {"back":"camp","figures":[{"id":"fire","x":800,"y":806,"height":99},{"id":"person","x":660,"y":806,"height":179},{"id":"soldier","x":960,"y":804,"height":268},{"id":"soldier","x":1060,"y":814,"height":268,"isTurned":true},{"id":"person","x":420,"y":806,"height":156},{"id":"person","x":510,"y":812,"height":156}]},
+      "openings": [
+        "Trận đầu ra quân, bạn thua. Người chạy tán loạn, tối đến điểm lại mất gần một phần ba.",
+        "Bạn dẫn quân đi đánh và bị phục ở khe núi. Về tới trại thì trời tối, không ai nói với ai câu nào."
+      ],
+      "options": [
+        {"id":"wounded","text":"Đi từng lều, tự tay băng bó","told":"Sau trận thua đầu, bạn đi từng lều băng bó cho lính.","boon":"healing"},
+        {"id":"lesson","text":"Gọi các đội trưởng, xem lại đã sai ở đâu","told":"Sau trận thua đầu, bạn cùng các đội trưởng xem lại đã sai ở đâu.","boon":"veterans"},
+        {"id":"return","text":"Quay lại đánh ngay trong đêm","told":"Sau trận thua đầu, bạn quay lại đánh ngay trong đêm.","boon":"attack"},
+        {"id":"fence","text":"Rào trại, đào hào, đợi địch tới","told":"Sau trận thua đầu, bạn rào trại đào hào, đợi địch tới.","boon":"defence"},
+        {"id":"calling","text":"Đốt đuốc, gọi quân lạc về","told":"Sau trận thua đầu, bạn đốt đuốc cả đêm gọi quân lạc về.","boon":"recruits"}
+      ]
+    },
+    {
+      "id": "iron-hill",
+      "stage": "rise",
+      "question": "Bạn làm gì với chỗ quặng ấy?",
+      "scene": {"back":"mountain","figures":[{"id":"anvil","x":820,"y":806,"height":106},{"id":"waving","x":700,"y":806,"height":179},{"id":"person","x":960,"y":812,"height":164,"isTurned":true},{"id":"sacks","x":540,"y":806,"height":73}]},
+      "openings": [
+        "Người đốt than tìm ra quặng sắt trên núi. Tin chưa kịp lan, bạn là người biết đầu tiên.",
+        "Mưa lở một góc núi, lộ ra vệt đất đỏ quạch. Ông thợ rèn cầm lên xem, bảo là quặng sắt tốt."
+      ],
+      "options": [
+        {"id":"spears","text":"Dựng lò, rèn giáo cho quân","told":"Bạn dựng lò ngay chân núi quặng, rèn giáo cho quân.","boon":"forge"},
+        {"id":"sell","text":"Bán quặng lấy tiền","told":"Bạn bán quặng sắt, kho có thêm tiền.","boon":"treasury"},
+        {"id":"bolts","text":"Đánh chốt, đánh đai làm máy bắn đá","told":"Bạn dùng sắt đánh chốt, đánh đai cho máy bắn đá.","boon":"siege"},
+        {"id":"ploughs","text":"Rèn lưỡi cày phát cho dân","told":"Bạn dùng sắt rèn lưỡi cày phát cho dân.","boon":"farm"},
+        {"id":"bridles","text":"Rèn hàm thiếc cho đội ngựa","told":"Bạn dùng sắt rèn hàm thiếc cho đội ngựa.","boon":"riders"}
+      ]
+    },
+    {
+      "id": "sea-raiders",
+      "stage": "rise",
+      "question": "Bạn đối phó ra sao?",
+      "scene": {"back":"sea","figures":[{"id":"boat","x":1040,"y":700,"height":210},{"id":"boat","x":1260,"y":670,"height":160},{"id":"pointing","x":520,"y":806,"height":187},{"id":"person","x":380,"y":806,"height":156},{"id":"person","x":300,"y":812,"height":156},{"id":"person","x":220,"y":806,"height":156}]},
+      "openings": [
+        "Thuyền giặc vào cửa sông ba lần trong một tháng. Dân chài bỏ nhà, kéo cả lên trại của bạn.",
+        "Sáng ra đã thấy khói ở xóm chài. Thuyền giặc đi rồi, chỉ còn người ngồi khóc trên bãi."
+      ],
+      "options": [
+        {"id":"chase","text":"Đóng thuyền, đuổi ra tận khơi","told":"Giặc vào cửa sông, bạn đóng thuyền đuổi ra tận khơi.","boon":"port"},
+        {"id":"fishermen","text":"Lấy trai chài lưới vào quân","told":"Giặc vào cửa sông, bạn lấy trai chài lưới vào quân.","boon":"guard"},
+        {"id":"stakes","text":"Đóng cọc chặn cửa sông","told":"Giặc vào cửa sông, bạn đóng cọc chặn lối.","boon":"defence"},
+        {"id":"parley","text":"Hẹn gặp tướng giặc, ngồi nói chuyện","told":"Giặc vào cửa sông, bạn hẹn gặp tướng giặc và thuyết được họ thôi.","boon":"pacts"},
+        {"id":"posts","text":"Dựng trại dọc bờ, có khói là có quân","told":"Giặc vào cửa sông, bạn dựng trại dọc bờ canh khói.","boon":"camp"}
       ]
     },
     {
@@ -335,7 +659,9 @@
       "options": [
         {"id":"train","text":"Cho quân tập ngày tập đêm","told":"Nghe tin vua Ngô mất, bạn cho quân tập ngày tập đêm.","boon":"veterans"},
         {"id":"envoys","text":"Sai sứ đi khắp các vùng","told":"Nghe tin vua Ngô mất, bạn sai sứ đi khắp các vùng.","boon":"friends"},
-        {"id":"walls","text":"Đắp thêm lũy, chặn các ngả đường","told":"Nghe tin vua Ngô mất, bạn đắp thêm lũy, chặn các ngả đường.","boon":"defence"}
+        {"id":"walls","text":"Đắp thêm lũy, chặn các ngả đường","told":"Nghe tin vua Ngô mất, bạn đắp thêm lũy, chặn các ngả đường.","boon":"defence"},
+        {"id":"levy","text":"Mở hội tuyển quân ngay trong tháng","told":"Nghe tin vua Ngô mất, bạn mở hội tuyển quân ngay trong tháng.","boon":"recruits"},
+        {"id":"hoard","text":"Trữ thóc, giữ tiền chờ thời","told":"Nghe tin vua Ngô mất, bạn trữ thóc, giữ tiền chờ thời.","boon":"treasury"}
       ]
     },
     {
@@ -350,7 +676,9 @@
       "options": [
         {"id":"riders","text":"Mua hết, giao cho đội kỵ","told":"Bạn mua cả đàn ngựa, giao cho đội kỵ.","boon":"riders"},
         {"id":"breed","text":"Chọn con khỏe, dựng chuồng gây giống","told":"Bạn chọn ngựa khỏe, dựng chuồng gây giống.","boon":"stable"},
-        {"id":"sell","text":"Mua rẻ, sang vùng bên bán lại","told":"Bạn mua đàn ngựa giá rẻ rồi bán lại, lời to.","boon":"treasury"}
+        {"id":"sell","text":"Mua rẻ, sang vùng bên bán lại","told":"Bạn mua đàn ngựa giá rẻ rồi bán lại, lời to.","boon":"treasury"},
+        {"id":"fair","text":"Cho ông ta họp chợ ngựa trên đất mình","told":"Bạn cho lái ngựa họp chợ ngay trên đất mình.","boon":"market"},
+        {"id":"smiths","text":"Không mua ngựa, chỉ xin mấy tay thợ đóng móng","told":"Bạn không mua ngựa, chỉ xin lái ngựa mấy tay thợ rèn.","boon":"forge"}
       ]
     },
     {
@@ -365,7 +693,94 @@
       "options": [
         {"id":"oath","text":"Cắt máu ăn thề, có nạn cùng cứu","told":"Bạn cùng các hào trưởng cắt máu ăn thề.","boon":"pacts"},
         {"id":"join","text":"Bàn chuyện góp đất về một mối","told":"Bạn thuyết các hào trưởng góp đất về một mối.","boon":"buying"},
-        {"id":"books","text":"Đem sổ lương ra, tính xem nuôi được bao quân","told":"Bạn đem sổ lương ra tính trước mặt các hào trưởng.","boon":"wages"}
+        {"id":"books","text":"Đem sổ lương ra, tính xem nuôi được bao quân","told":"Bạn đem sổ lương ra tính trước mặt các hào trưởng.","boon":"wages"},
+        {"id":"watch","text":"Mỗi làng góp người canh một ngả","told":"Bạn bàn với các hào trưởng, mỗi làng góp người canh một ngả.","boon":"guard"},
+        {"id":"rate","text":"Định một mức thuế chung cho các làng","told":"Bạn cùng các hào trưởng định một mức thuế chung.","boon":"taxes"}
+      ]
+    },
+    {
+      "id": "refugees",
+      "stage": "eve",
+      "question": "Bạn xử trí thế nào?",
+      "scene": {"back":"village","figures":[{"id":"pointing","x":960,"y":806,"height":187,"isTurned":true},{"id":"person","x":300,"y":806,"height":156},{"id":"person","x":390,"y":812,"height":156},{"id":"person","x":480,"y":806,"height":156},{"id":"person","x":570,"y":812,"height":156},{"id":"sacks","x":660,"y":806,"height":66},{"id":"house","x":1240,"y":750,"height":221}]},
+      "openings": [
+        "Đường cái đầy người gồng gánh từ kinh đô về. Họ dừng ở bìa làng, chờ xem bạn có cho vào không.",
+        "Mỗi ngày thêm mấy chục người chạy loạn tới xin tá túc. Già làng hỏi bạn: nhận hay không nhận?"
+      ],
+      "options": [
+        {"id":"land","text":"Chia đất cho họ cày","told":"Người chạy loạn kéo tới, bạn chia đất cho họ cày.","boon":"births"},
+        {"id":"spears","text":"Ai muốn cầm giáo thì nhận vào quân","told":"Người chạy loạn kéo tới, ai muốn cầm giáo bạn nhận vào quân.","boon":"recruits"},
+        {"id":"builders","text":"Tìm thợ xây, thợ mộc trong đám người ấy","told":"Người chạy loạn kéo tới, bạn tìm được mấy tay thợ xây giỏi.","boon":"citadel"},
+        {"id":"porridge","text":"Dựng lều, nấu cháo, không hỏi gì cả","told":"Người chạy loạn kéo tới, bạn dựng lều nấu cháo, không hỏi gì cả.","boon":"calm"},
+        {"id":"goods","text":"Mở chợ cho họ bán đồ mang theo","told":"Người chạy loạn kéo tới, bạn mở chợ cho họ bán đồ mang theo.","boon":"market"}
+      ]
+    },
+    {
+      "id": "old-general",
+      "stage": "eve",
+      "question": "Bạn nhờ ông việc gì?",
+      "scene": {"back":"camp","figures":[{"id":"rider","x":980,"y":806,"height":301,"isTurned":true},{"id":"person","x":640,"y":806,"height":195},{"id":"soldier","x":480,"y":804,"height":268},{"id":"soldier","x":380,"y":814,"height":268,"isTurned":true},{"id":"flag","x":260,"y":800,"height":283}]},
+      "openings": [
+        "Một viên tướng già tìm đến trại, chỉ còn thanh gươm và con ngựa. Ông bảo chán cảnh tranh ngôi ở kinh.",
+        "Lính gác dẫn vào một ông già tóc bạc. Ông xưng từng cầm quân cho nhà Ngô, nay muốn tìm chỗ gửi thân."
+      ],
+      "options": [
+        {"id":"train","text":"Dạy lính của bạn","told":"Bạn nhờ viên tướng già dạy lính.","boon":"veterans"},
+        {"id":"plans","text":"Bày cho các thế đánh","told":"Đêm đêm viên tướng già bày cho bạn các thế đánh.","boon":"joint"},
+        {"id":"cavalry","text":"Lập đội kỵ","told":"Bạn nhờ viên tướng già lập đội kỵ.","boon":"riders"},
+        {"id":"ramparts","text":"Đi xem lại lũy","told":"Bạn cùng viên tướng già đi xem lại từng đoạn lũy.","boon":"defence"},
+        {"id":"letters","text":"Viết thư cho bạn cũ ở các nơi","told":"Bạn nhờ viên tướng già viết thư cho bạn cũ ở các nơi.","boon":"friends"}
+      ]
+    },
+    {
+      "id": "stocktaking",
+      "stage": "eve",
+      "question": "Bạn lo phần nào trước?",
+      "scene": {"back":"citadel","figures":[{"id":"sacks","x":860,"y":806,"height":86},{"id":"sacks","x":980,"y":812,"height":79},{"id":"person","x":720,"y":806,"height":179},{"id":"person","x":520,"y":806,"height":156},{"id":"person","x":430,"y":812,"height":156}]},
+      "openings": [
+        "Cuối năm, bạn cho mở hết kho ra đếm. Thứ gì cũng có, mà không thứ gì đủ cho một năm đánh nhau.",
+        "Người giữ kho đọc sổ, bạn ngồi nghe. Đọc xong ông ta thở dài: loạn mà kéo dài thì gay."
+      ],
+      "options": [
+        {"id":"fields","text":"Soát lại sổ ruộng, ai sót thì ghi vào","told":"Trước cơn loạn, bạn soát lại sổ ruộng, không để sót nhà nào.","boon":"taxes"},
+        {"id":"pay","text":"Định lại lương, cấp nào ra cấp ấy","told":"Trước cơn loạn, bạn định lại lương lính, cấp nào ra cấp ấy.","boon":"wages"},
+        {"id":"dried","text":"Làm lương khô, giấu dọc các ngả đường","told":"Trước cơn loạn, bạn làm lương khô giấu dọc các ngả đường.","boon":"stores"},
+        {"id":"spring","text":"Mở thêm ruộng ngay vụ xuân","told":"Trước cơn loạn, bạn cho mở thêm ruộng ngay vụ xuân.","boon":"farm"},
+        {"id":"jewels","text":"Bán đồ quý trong nhà lấy tiền","told":"Trước cơn loạn, bạn bán đồ quý trong nhà bỏ vào kho.","boon":"treasury"}
+      ]
+    },
+    {
+      "id": "night-round",
+      "stage": "eve",
+      "question": "Bạn dừng lại lâu nhất ở đâu?",
+      "scene": {"back":"camp","figures":[{"id":"person","x":700,"y":806,"height":179},{"id":"flag","x":440,"y":800,"height":283},{"id":"soldier","x":1080,"y":804,"height":268},{"id":"soldier","x":1180,"y":814,"height":268,"isTurned":true},{"id":"fire","x":920,"y":806,"height":80}]},
+      "openings": [
+        "Cờ đã may xong, sáng mai thì dựng. Đêm ấy bạn không ngủ, đi một vòng quanh trại.",
+        "Đêm trước ngày dựng cờ, trại im hơn mọi khi. Bạn cầm đuốc đi một mình từ đầu này sang đầu kia."
+      ],
+      "options": [
+        {"id":"stable","text":"Chuồng ngựa","told":"Đêm trước ngày dựng cờ, bạn ngồi rất lâu ở chuồng ngựa.","boon":"stable"},
+        {"id":"sick","text":"Lều người ốm","told":"Đêm trước ngày dựng cờ, bạn ngồi với người ốm tới khuya.","boon":"healing"},
+        {"id":"forge","text":"Lò rèn còn đỏ lửa","told":"Đêm trước ngày dựng cờ, bạn đứng xem thợ rèn nốt mẻ giáo.","boon":"forge"},
+        {"id":"recruits","text":"Dãy trại lính mới dựng","told":"Đêm trước ngày dựng cờ, bạn đi dọc dãy trại lính mới dựng.","boon":"camp"},
+        {"id":"gate","text":"Cổng trại, đứng gác cùng lính tới sáng","told":"Đêm trước ngày dựng cờ, bạn đứng gác cùng lính tới sáng.","boon":"guard"}
+      ]
+    },
+    {
+      "id": "neighbour",
+      "stage": "eve",
+      "question": "Bạn đáp lại thế nào?",
+      "scene": {"back":"citadel","figures":[{"id":"person","x":740,"y":806,"height":187},{"id":"person","x":900,"y":806,"height":164,"isTurned":true},{"id":"person","x":990,"y":812,"height":164,"isTurned":true},{"id":"person","x":1080,"y":806,"height":164,"isTurned":true},{"id":"sacks","x":830,"y":806,"height":60},{"id":"soldier","x":520,"y":804,"height":268},{"id":"soldier","x":430,"y":814,"height":268,"isTurned":true}]},
+      "openings": [
+        "Chủ vùng bên cho người mang lễ sang, lời lẽ ngọt ngào. Ai cũng hiểu ông ta đang dò xem bạn mạnh tới đâu.",
+        "Sứ của vùng bên ngồi uống rượu với bạn đã ba ngày, chưa nói vào việc. Mắt ông ta cứ nhìn quanh trại."
+      ],
+      "options": [
+        {"id":"gifts","text":"Đáp lễ gấp đôi, hẹn ngày sang thăm","told":"Vùng bên cho sứ sang dò, bạn đáp lễ gấp đôi.","boon":"friends"},
+        {"id":"parade","text":"Cho sứ xem quân tập đánh giáp lá cà","told":"Vùng bên cho sứ sang dò, bạn mời sứ xem quân tập.","boon":"attack"},
+        {"id":"villages","text":"Hỏi mua mấy làng giáp ranh","told":"Vùng bên cho sứ sang dò, bạn hỏi mua luôn mấy làng giáp ranh.","boon":"buying"},
+        {"id":"oath","text":"Xin cùng thề không đánh nhau","told":"Vùng bên cho sứ sang dò, bạn giữ sứ lại cùng uống rượu thề.","boon":"pacts"},
+        {"id":"engines","text":"Dẫn sứ đi ngang bãi máy bắn đá","told":"Vùng bên cho sứ sang dò, bạn dẫn sứ đi ngang bãi máy bắn đá.","boon":"siege"}
       ]
     },
     {

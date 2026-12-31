@@ -18,6 +18,7 @@ import type { Marks } from '../render/mapLayer.ts';
 import { demandOf, newDraft, newTerms, talksOf, toggleProvince, toggleTerm, viewDraft, viewTerms, type Draft, type TermsDraft } from './demand.ts';
 import { Ending } from './ending/Ending.tsx';
 import { groupOrder, groupTargets, nextIdle, sendAll } from './group.ts';
+import { modeOf, slotOf } from './savedGames.ts';
 import { ShortcutGate, useHintKey, useShortcut } from './keys.ts';
 import { layoutOf } from './layout.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
@@ -98,14 +99,14 @@ export function GameScreen({ world, start, onExit }: Props) {
   useSyncExternalStore(useCallback((listener) => game.subscribe(listener), [game]), () => game.revision);
 
   const autosave = useMemo(() => {
-    const { bundle } = world;
+    const slot = slotOf(world.bundle.manifest.id, modeOf(start));
     const write = async (text: string) => {
-      const isWritten = await saves.write(bundle.manifest.id, text);
+      const isWritten = await saves.write(slot, text);
       if (isWritten) setIsUnsaved(false);
       return isWritten;
     };
     return createAutosave(write, () => setIsUnsaved(true));
-  }, [world]);
+  }, [start, world]);
   const save = useCallback(() => {
     const { state } = game;
     autosave.save(() => toSave(world.bundle, state));

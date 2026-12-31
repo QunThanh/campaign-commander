@@ -2,7 +2,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { leaveGame, mapReady, openList, stateOf } from './helpers.ts';
+import type { NewCountry } from '../../src/core/founding.ts';
+import { toSave } from '../../src/core/save.ts';
+import { startGame } from '../../src/core/setup.ts';
 import { launchApp, newUserData, openCampaign } from './launch.ts';
+import { foundingPacks } from './packsDir.ts';
+import { firstWorld } from './world.ts';
 
 const FIRST = 'loan-12-su-quan-su-chep';
 const saveFile = (userData: string) => path.join(userData, 'saves', `${FIRST}.json`);
@@ -127,5 +132,49 @@ test('leaving a game that is not on disk tries again, and asks when that fails t
   await question.getByRole('button', { name: 'Ở lại' }).click();
   await leaveGame(page);
   await expect(page.getByRole('button', { name: 'Chơi tiếp, lượt 2' })).toBeVisible();
+  await app.close();
+});
+
+/** Both ways to play the first campaign, saved on the turns 5 and 7. */
+async function twoGames(dir: string): Promise<{ userData: string; fileOf: (mode: '' | '--founded') => string }> {
+  const world = await firstWorld(dir);
+  const flag = { design: 'gone', emblem: 'gone', second: '#f3c64f', ink: '#fff6df' };
+  const founding: NewCountry = { name: 'Đông Hải', king: 'Lê Thành', color: '#ef8577', flag, replaces: null, land: ['an-bien'] };
+  const userData = newUserData();
+  const fileOf = (mode: '' | '--founded') => path.join(userData, 'saves', `${FIRST}${mode}.json`);
+  mkdirSync(path.join(userData, 'saves'));
+  const own = startGame(world, { player: 'dinh-bo-linh', difficulty: 'normal', seed: 1 });
+  writeFileSync(fileOf(''), toSave(world.bundle, { ...own, turn: 5 }));
+  writeFileSync(fileOf('--founded'), toSave(world.bundle, { ...startGame(world, { player: '', difficulty: 'normal', seed: 1, founding }), turn: 7 }));
+  return { userData, fileOf };
+}
+
+test('each way to play has its own saved game, and neither touches the other', async () => {
+  const dir = await foundingPacks();
+  const { userData, fileOf } = await twoGames(dir);
+  const { app, page } = await launchApp({ PACKS_DIR: dir }, userData);
+  const rows = page.getByRole('list', { name: 'Chiến dịch' }).locator('.ways').first().getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Đinh Bộ Lĩnh, lượt 5');
+  await expect(rows.nth(1)).toContainText('Đông Hải, lượt 7');
+  // The other campaign has no saved games, but can be played both ways as well.
+  await expect(page.getByText('Dựng nước của riêng bạn trên bản đồ này')).toHaveCount(1);
+  const before = readFileSync(fileOf(''), 'utf8');
+  await page.getByRole('button', { name: 'Chơi tiếp Lập quốc, lượt 7' }).click();
+  await mapReady(page);
+  expect((await stateOf(page)).factions[(await stateOf(page)).player]).toMatchObject({ id: 'founded', name: 'Đông Hải' });
+  await endTurn(page, 8);
+  await leaveGame(page);
+  await expect(rows.nth(1)).toContainText('Đông Hải, lượt 8');
+  expect(readFileSync(fileOf(''), 'utf8')).toBe(before);
+
+  const founded = readFileSync(fileOf('--founded'), 'utf8');
+  expect(JSON.parse(founded).turn).toBe(8);
+  await page.getByRole('button', { name: 'Chơi tiếp, lượt 5' }).click();
+  await mapReady(page);
+  await endTurn(page, 6);
+  await leaveGame(page);
+  await expect(rows.nth(0)).toContainText('Đinh Bộ Lĩnh, lượt 6');
+  expect(readFileSync(fileOf('--founded'), 'utf8')).toBe(founded);
   await app.close();
 });

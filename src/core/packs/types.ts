@@ -134,6 +134,8 @@ export const MAX_RANKS = 4;
 /** What one building costs in money and turns, and does for the province it stands in. Shares are of the tax, or of the people on the first day. */
 /** `tax` and `growth` are shares; `money` is a fixed sum every turn. With `coast` it stands only where a sea zone touches the province. */
 export interface Construction { price: number; turns: number; needs: string | null; tax: number; growth: number; money: number; coast: boolean }
+/** A country founded on empty land: how many provinces it may have besides its capital, and what the capital is given at least. */
+export interface Founding { extra: number; people: number; buildings: string[] }
 export interface Balance {
   marchSpeed: Record<string, number>;
   jointAttackBonus: number[];
@@ -180,6 +182,8 @@ export interface Balance {
   council: Numbers<typeof COUNCIL_NUMBERS>;
   /** By id. The stories before a campaign give them to the player. */
   boons: Record<string, Boon>;
+  /** Without it no country can be founded. */
+  founding: Founding | null;
 }
 
 /** A building together with everything it needs, what is needed first. */
@@ -216,6 +220,11 @@ export interface SymbolStyle {
   battleEras: Record<string, BattleKind>;
 }
 
+/** flags.json of a symbols pack. `d` are paths: designs on 90 by 60, emblems on 512 by 512, both filled with evenodd. */
+export interface FlagPart { id: string; name: string; d: string }
+/** What a flag can be put together from: `paints` for the cloth, which is the colour of the country, `inks` for what lies on it. */
+export interface FlagKit { paints: string[]; inks: string[]; designs: FlagPart[]; emblems: FlagPart[] }
+
 export interface Culture { id: string; name: string }
 /** `culture` is '' in campaigns without cultures, and `religion` in those without religions. */
 export interface Faction { id: string; name: string; color: string; capital: string; culture: string; religion: string }
@@ -223,6 +232,10 @@ export interface Faction { id: string; name: string; color: string; capital: str
 export interface Chieftains { name: string; colors: string[] }
 /** The day a campaign begins, and how many days a turn stands for. Every month has 30 days. */
 export interface Calendar { year: number; month: number; day: number; daysPerTurn: number }
+/** The year in which the land was one again in the sources, and a sentence that says so. */
+export interface Unification { year: number; text: string }
+/** Percent of games won when the computer played: by lord, and by free province with it alone and with three provinces, if that was measured. */
+export interface Starts { lords: Record<string, number>; empty: Record<string, number[]> }
 export interface Campaign {
   map: string; rules: string; units: string; symbols: string; era: string; defaultFaction: string;
   factions: Faction[];
@@ -249,6 +262,10 @@ export interface Campaign {
   rebels: Chieftains | null;
   /** Without one, only turns are counted. */
   calendar: Calendar | null;
+  /** Set beside the end of a game; without it nothing is compared. */
+  unification: Unification | null;
+  /** How hard each beginning is; without it nothing is told. */
+  starts: Starts | null;
   /** The pack with the lives of its lords; without one a game begins at once. */
   stories: string | null;
 }
@@ -268,6 +285,8 @@ export interface Bundle {
   stories: StoryPack | null;
   /** Pictures of flags that the campaign brings along, by faction id. The interface makes up the others. */
   flags: Record<string, string>;
+  /** Null when the symbols pack has none: then nobody can make a flag. */
+  flagKit: FlagKit | null;
   /** Folders to search for images: the pack itself first, then the packs it extends. */
   symbolsDirs: string[];
   /** Folders to search for rule code, in the same order. */

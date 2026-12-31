@@ -338,3 +338,77 @@ test('boons are checked: their kind, their size and the buildings they are for',
   const without = await load(editJson(tinyPacks(), BALANCE, (b) => { delete b.boons; }));
   expect(without.bundle?.balance.boons).toEqual({});
 });
+
+test('the year of history is optional, and needs a calendar that begins before it', async () => {
+  const calendar = { year: 966, month: 1, day: 1, daysPerTurn: 10 };
+  const unification = { year: 968, text: 'So it was.' };
+  const withHistory = (change: object) => load(editJson(tinyPacks(), CAMPAIGN, (c) => Object.assign(c, change)));
+  expect((await load(tinyPacks())).bundle?.campaign.unification).toBeNull();
+  expect((await withHistory({ calendar, unification })).bundle?.campaign.unification).toEqual(unification);
+  const pathsOf = async (change: object) => (await withHistory(change)).issues.map(({ path }) => path);
+  expect(await pathsOf({ unification })).toEqual(['unification']);
+  expect(await pathsOf({ calendar, unification: { ...unification, year: 965 } })).toEqual(['unification.year']);
+  expect(await pathsOf({ calendar, unification: { year: 968 } })).toEqual(['unification.text']);
+});
+
+test('what a new country begins with is optional, and has to make sense', async () => {
+  const withFounding = (founding: unknown) => load(editJson(tinyPacks(), BALANCE, (b) => { b.founding = founding; if (founding === undefined) delete b.founding; b.construction.trai.needs = 'thanh'; }));
+  const founding = { extra: 2, people: 30000, buildings: ['thanh', 'trai'] };
+  expect((await withFounding(undefined)).bundle?.balance.founding).toBeNull();
+  expect((await withFounding(founding)).bundle?.balance.founding).toEqual(founding);
+  const pathsOf = async (change: object) => (await withFounding({ ...founding, ...change })).issues.map(({ path }) => path);
+  expect(await pathsOf({ buildings: ['lau-dai'] })).toEqual(['founding.buildings[0]']);
+  expect(await pathsOf({ buildings: ['trai'] })).toEqual(['founding.buildings[0]']);
+  expect(await pathsOf({ extra: -1, people: 0.5 })).toEqual(['founding.extra', 'founding.people']);
+});
+
+test('nothing may be called like the country of the player', async () => {
+  const { bundle, issues } = await load(editJson(tinyPacks(), CAMPAIGN, (c) => { c.factions[1].id = 'founded'; c.owners.d = 'founded'; }));
+  expect([bundle, issues.map(({ path }) => path)]).toEqual([null, ['factions[1].id']]);
+  // Its saved game would be the one of the campaign "thu" with a country of one's own.
+  const catalog = await loadCatalog(memorySource(editJson(tinyPacks(), 'campaigns/thu/pack.json', (pack) => { pack.id = 'thu--founded'; })));
+  expect([catalog.packs.campaigns.size, catalog.issues.map(({ path, level }) => [path, level])]).toEqual([0, [['id', 'error']]]);
+});
+
+const FLAGS = 'symbols/kieu-mot/flags.json';
+const tinyKit = () => ({ paints: ['#EF8577'], inks: ['#15181c'], designs: [{ id: 'plain', name: 'Trơn', d: '' }, { id: 'half', name: 'Nửa', d: 'M0 0H90V30.5H0Z' }], emblems: [{ id: 'star', name: 'Sao', d: 'M1,2l-3 4.5e1a5 5 0 1 0 1 1z' }] });
+
+test('a kit for flags is optional, and comes from the pack that is extended when there is none', async () => {
+  expect(await load(tinyPacks())).toMatchObject({ bundle: { flagKit: null }, issues: [] });
+  const files = { ...tinyPacks(), [FLAGS]: JSON.stringify(tinyKit()) };
+  expect((await load(files)).bundle?.flagKit).toEqual({ ...tinyKit(), paints: ['#ef8577'] });
+  const child = editJson(editJson(files, 'symbols/kieu-hai/pack.json', (pack) => { pack.extends = 'kieu-mot'; }), CAMPAIGN, (c) => { c.symbols = 'kieu-hai'; });
+  expect((await load(child)).bundle?.flagKit?.emblems.map(({ id }) => id)).toEqual(['star']);
+  expect((await load({ ...tinyPacks(), [FLAGS]: JSON.stringify({ ...tinyKit(), emblems: [] }) })).bundle?.flagKit?.emblems).toEqual([]);
+});
+
+test('mistakes in a kit for flags are found where they are', async () => {
+  const wrong: [(kit: any) => void, string][] = [
+    [(kit) => (kit.designs[1].id = 'plain'), 'designs[1].id'], [(kit) => (kit.paints = ['red']), 'paints[0]'], [(kit) => (kit.inks[0] = 3), 'inks[0]'],
+    [(kit) => (kit.emblems[0].d = 'M0 0"/><script>'), 'emblems[0].d'], [(kit) => (kit.designs[1].d = 7), 'designs[1].d'], [(kit) => (kit.emblems[0].name = ''), 'emblems[0].name'],
+    [(kit) => (kit.paints = []), 'paints'], [(kit) => (kit.inks = []), 'inks'], [(kit) => (kit.designs = []), 'designs'], [(kit) => delete kit.emblems, 'emblems'],
+  ];
+  for (const [change, path] of wrong) {
+    const kit = tinyKit();
+    change(kit);
+    const files = { ...tinyPacks(), [FLAGS]: JSON.stringify(kit) };
+    const { bundle, issues } = await load(files);
+    expect([path, bundle, issues.map((one) => [one.path, one.file])]).toEqual([path, null, [[path, `packs/${FLAGS}`]]]);
+    // Also when no campaign uses the pack.
+    const source = memorySource(files);
+    expect((await checkPack(source, await loadCatalog(source), 'symbols', 'kieu-mot')).map((one) => one.path)).toEqual([path]);
+  }
+});
+
+test('how hard every beginning is may be told, for lords and provinces that exist', async () => {
+  const withStarts = (starts: unknown) => load(editJson(tinyPacks(), CAMPAIGN, (c) => { c.starts = starts; }));
+  expect((await load(tinyPacks())).bundle?.campaign.starts).toBeNull();
+  const starts = { lords: { do: 100 }, empty: { c: [52.5, 0] } };
+  expect((await withStarts(starts)).bundle?.campaign.starts).toEqual(starts);
+  const pathsOf = async (change: object) => (await withStarts({ ...starts, ...change })).issues.map(({ path }) => path);
+  expect(await pathsOf({ lords: { tim: 5 } })).toEqual(['starts.lords.tim']);
+  expect(await pathsOf({ lords: { do: 101 } })).toEqual(['starts.lords.do']);
+  expect(await pathsOf({ empty: { z: [5] } })).toEqual(['starts.empty.z']);
+  expect(await pathsOf({ empty: { c: [5, -1] } })).toEqual(['starts.empty.c[1]']);
+  expect(await pathsOf({ empty: { c: [] } })).toEqual(['starts.empty.c']);
+});

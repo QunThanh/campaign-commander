@@ -55,6 +55,7 @@ export const testBalance = (): Balance => ({
   construction: structuredClone(CONSTRUCTION),
   economy: { ...tinyBalance.economy, wages: { foot: 35, levy: 25, horse: 60, siege: 0 }, prices: { foot: 150, levy: 150, horse: 300, siege: 0 } },
   boons: structuredClone(BOONS),
+  founding: { extra: 2, people: 30_000, buildings: ['city', 'wall', 'barracks', 'market'] },
   buildable: ['tower'],
   buildableOccupied: ['tower'],
 });
@@ -146,7 +147,7 @@ export function testGame(setup: Setup): TestGame {
   const bundle: Bundle = {
     manifest: { id: 'test', type: 'campaigns', name: 'Test', format: 1 },
     campaign: {
-      map: 'm', rules: 'r', units: 'u', symbols: 's', era: 'now', calendar: null, stories: null, defaultFaction: names[0] ?? '', regionColors: {}, unownedName: 'Nobody', chieftains: null, rebels: { name: 'Rebels {province}', colors: ['#aa0000', '#00aa00', '#0000aa'] }, owners,
+      map: 'm', rules: 'r', units: 'u', symbols: 's', era: 'now', calendar: null, unification: null, starts: null, stories: null, defaultFaction: names[0] ?? '', regionColors: {}, unownedName: 'Nobody', chieftains: null, rebels: { name: 'Rebels {province}', colors: ['#aa0000', '#00aa00', '#0000aa'] }, owners,
       cultures: [{ id: 'one', name: 'One' }, { id: 'other', name: 'Other' }], provinceCultures: Object.fromEntries(map.provinces.map(({ id }) => [id, 'one'])), religions: [], provinceReligions: {},
       factions: factions.map(({ id, name, color, capital, culture }) => ({ id, name, color, culture, religion: '', capital: map.provinces[capital]?.id ?? '' })),
       buildings: Object.fromEntries(map.provinces.map((province, i) => [province.id, buildings[i] ?? []])),
@@ -159,7 +160,7 @@ export function testGame(setup: Setup): TestGame {
       buildings: BUILDINGS.map((id) => ({ id, name: id, note: '', showAt: 'near' })),
       retired: ['granary'],
     },
-    style: {} as Bundle['style'], stories: null, flags: {}, symbolsDirs: [], rulesDirs: ['rules/co-ban'],
+    style: {} as Bundle['style'], stories: null, flags: {}, flagKit: null, symbolsDirs: [], rulesDirs: ['rules/co-ban'],
   };
   const w: World = { bundle, graph: buildGraph(map), rules: { ...shippedRules(), ai: setup.thinking ? shippedRules().ai : IDLE } };
   const s: GameState = {

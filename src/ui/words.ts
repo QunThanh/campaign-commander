@@ -32,7 +32,9 @@ import { persuadeOffer, persuadeProblem, pledgeProblem } from '../core/vote.ts';
 import { buildPrice, refundOf, repairStep } from '../core/works.ts';
 import type { CallRow, Camp } from './odds.ts';
 import type { SectionId, Sign, SignKind } from './pacts.ts';
-import type { SavedNote, SavedProblem } from './savedGames.ts';
+import { LONGEST_NAME, type NameProblem } from '../core/founding.ts';
+import type { StartLevel } from '../core/starts.ts';
+import type { Mode, SavedNote, SavedProblem } from './savedGames.ts';
 import { KEY_SIGNS, type ShortcutId } from './shortcuts.ts';
 import { bestMuster, borderWith, joinedFrom, menAt, provincesOf, retakerOf, type OptionalScene, type SceneId, type Stop, type StopAct } from './stops.ts';
 
@@ -71,7 +73,10 @@ export const SAVE_PROBLEM_WORDS: Record<SavedProblem, string> = {
 };
 
 /** What starting a new game would cost, or null when no saved game could ever be opened again. */
-export function replaceQuestion(saved: SavedNote | null): string | null {
+export const START_WORDS: Record<StartLevel, string> = { good: 'Thuận lợi', fair: 'Vừa sức', hard: 'Gian nan', dire: 'Hiểm nghèo' };
+
+export function replaceQuestion(saved: SavedNote | null, mode: Mode = 'campaign'): string | null {
+  if (saved?.turn != null && mode === 'founded') return `Ván Lập quốc ở lượt ${saved.turn} sẽ mất, ván theo chiến dịch vẫn còn. Bắt đầu ván mới?`;
   if (saved?.turn != null) return `Ván đang chơi ở lượt ${saved.turn} sẽ mất. Bắt đầu ván mới?`;
   if (saved?.problem === 'unreadable') return 'Ván đã lưu sẽ mất, dù có thể vẫn còn tốt và chỉ đang bị giữ. Bắt đầu ván mới?';
   if (saved?.problem === 'packs') return 'Ván đã lưu sẽ mất, dù có thể mở lại được nếu trả gói về như cũ. Bắt đầu ván mới?';
@@ -200,7 +205,7 @@ export function moneyWords({ money, tax, buildings, ports, trade, tribute, wages
   };
 }
 
-const buildingName = ({ units }: Bundle, building: string): string => units.buildings.find(({ id }) => id === building)?.name ?? building;
+export const buildingName = ({ units }: Bundle, building: string): string => units.buildings.find(({ id }) => id === building)?.name ?? building;
 
 /** "+60 tiền mỗi lượt, 20 lượt hoàn vốn", "+100 dân mỗi lượt", or nothing when it brings neither. */
 export function gainWords(world: World, state: GameState, province: number, building: string): string {
@@ -357,6 +362,14 @@ export function boonWords(bundle: Bundle, id: string): string {
 export const STAGE_NAMES: Record<Stage, string> = { birth: 'Lúc sinh', childhood: 'Thuở nhỏ', youth: 'Thiếu niên', rise: 'Lập thân', eve: 'Trước cơn loạn' };
 export const noteWords = ({ kind, source }: StoryNote): string => (kind === 'chronicle' ? `Theo chính sử: ${source}` : `Theo truyền thuyết: ${source}`);
 /** "Trần Lãm, đầu năm 966" */
+/** "Lê Thành, vua nước Đông Hải" */
+export const kingWords = (king: string, country: string): string => `${king}, vua nước ${country}`;
+/** "Đầu năm 966. Kinh đô An Biên, 2 tỉnh." */
+export function foundedWords(date: GameDate | null, capital: string, provinces: number): string {
+  const when = date && startWords('', date).replace(/^, /, '');
+  return `${when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}. ` : ''}Kinh đô ${capital}, ${provinces} tỉnh.`;
+}
+export const NAME_PROBLEM_WORDS: Record<NameProblem, string> = { empty: 'Chưa đặt tên.', long: `Tên dài nhất ${LONGEST_NAME} chữ.`, taken: 'Tên này đã có sứ quân khác dùng.' };
 export const startWords = (name: string, date: GameDate | null): string => `${name}${date ? `, ${date.month <= 3 ? 'đầu năm' : `tháng ${date.month} năm`} ${date.year}` : ''}`;
 
 // ---------- Orders ----------
@@ -709,11 +722,11 @@ export function monthWords(calendar: Calendar | null, turn: number): string {
   const { month, year } = dateOf(calendar, turn);
   return `Tháng ${month} năm ${year}`;
 }
-const NAMES_WON = 3;
-/** ": Tam Đái, Phong Châu", with the names that would be too many only counted. */
-export function wonWords(names: readonly string[]): string {
-  const rest = names.length - NAMES_WON;
-  return `: ${names.slice(0, NAMES_WON).join(', ')}${rest > 0 ? ` và ${rest} tỉnh nữa` : ''}`;
+/** How the end of a game compares with history, `gap` being how many years later it came. */
+export function versusWords(gap: number, outcome: 'won' | 'lost'): string {
+  if (outcome === 'lost') return 'Đất nước thống nhất mà không có bạn';
+  if (gap === 0) return 'Cùng năm với chính sử';
+  return `${gap < 0 ? 'Sớm' : 'Chậm'} hơn chính sử ${Math.abs(gap)} năm`;
 }
 /** When a game ended, and what the player had won by then. */
 export function endWords({ bundle, state }: Game): string[] {
@@ -1460,11 +1473,28 @@ export const TEXT = {
   menu: {
     loading: 'Đang đọc các gói…', empty: 'Chưa có chiến dịch nào trong thư mục packs/campaigns.', campaigns: 'Chiến dịch',
     credit: 'Biểu tượng: game-icons.net, của Lorc, Delapouite, HeavenlyDog, Willdabeast, sbed và Carl Olsen, giấy phép CC BY 3.0.',
-    resume: (turn: number) => `Chơi tiếp, lượt ${turn}`, start: 'Ván mới', packIssues: 'Gói bị lỗi', more: (count: number) => `Và ${count} mục nữa.`,
+    resume: (turn: number) => `Chơi tiếp, lượt ${turn}`, start: 'Ván mới', packIssues: 'Gói bị lỗi',
+    ways: { campaign: 'Theo chiến dịch', founded: 'Lập quốc' }, about: { campaign: 'Chọn một sứ quân có thật', founded: 'Dựng nước của riêng bạn trên bản đồ này' },
+    at: (name: string, turn: number) => `${name}, lượt ${turn}`, goOn: 'Chơi tiếp', resumeFounded: (turn: number) => `Chơi tiếp Lập quốc, lượt ${turn}`,
+    more: (count: number) => `Và ${count} mục nữa.`,
   },
   setup: {
     who: 'Bạn là ai?', seat: (capital: string, provinces: number) => `${capital}, ${provinces} tỉnh`, difficulty: 'Độ khó',
     start: 'Bắt đầu', tell: 'Kể chuyện đời tôi', random: 'Ngẫu nhiên hết', back: 'Về menu', startAnew: 'Bắt đầu ván mới', replace: 'Bỏ ván cũ, bắt đầu',
+    beginning: (level: string) => `Khởi đầu: ${level}`, measured: 'Đo bằng máy tự chơi.',
+  },
+  found: {
+    name: 'Lập quốc', steps: ['Chọn đất', 'Cờ và tên', 'Thân thế'], map: 'Bản đồ', next: 'Tiếp',
+    choose: 'Chọn nơi dựng nước', chooseNote: 'Bấm vào đất trống để dựng nước mới, hoặc bấm vào đất của một sứ quân để thay họ.',
+    at: (province: string) => `Dựng nước ở ${province}`, replace: (lord: string) => `Thay ${lord}`,
+    takes: (lord: string) => `Bạn nhận nguyên đất, quân và công trình. ${lord} không còn trong ván.`,
+    capital: 'Kinh đô', land: 'Đất', people: 'Dân', has: 'Kinh đô có', nothing: 'chưa có gì', provinces: (count: number, names: readonly string[] = []) => `${count} tỉnh${names.length > 0 ? `: ${names.join(', ')}` : ''}`,
+    near: (most: number) => `Đất liền kề, thêm tối đa ${most}`, alone: 'Quanh đây không còn đất trống.', peopleOf: (count: number) => `${numberWords(count)} dân`,
+    others: 'Khi vào ván, hào trưởng sẽ giữ một phần đất trống còn lại.',
+    key: { free: 'Đất trống', owned: 'Đất có chủ', may: 'Thêm được' }, freeLand: (name: string) => `${name}, đất trống`, ownedLand: (name: string, lord: string) => `${name}, đất của ${lord}`,
+    country: 'Tên nước', countryNote: 'Hiện trên bản đồ và trong tin tức.', king: 'Tên vua', kingNote: 'Hiện ở trang nước mình và lúc kết thúc.', unnamed: '…', kingOf: (king: string) => `Vua ${king}`,
+    color: 'Màu nước, cũng là màu trên bản đồ', design: 'Kiểu cờ', second: 'Màu thứ hai', emblem: 'Biểu tượng', none: 'Không', ink: 'Màu biểu tượng',
+    paint: (what: string, color: string) => `${what} ${color}`, invented: 'Các chuyện này là hư cấu.',
   },
   settings: {
     name: 'Cài đặt', sound: 'Âm thanh', hasSound: 'Bật tiếng', stops: 'Dừng khi', stopsHelp: 'Việc không chọn thì ngày vẫn chạy, tin nằm trong Nhật ký.', allStops: 'Dừng khi có mọi việc', offer: 'Đề nghị hòa (luôn dừng)', vote: 'Kết quả bầu cử (luôn dừng)', keys: 'Phím tắt',
@@ -1495,7 +1525,7 @@ export const TEXT = {
     leaving: 'Rời ván chưa lưu', leavingQuestion: 'Vẫn chưa lưu được ván này. Rời đi thì mất những gì đã chơi từ lần lưu cuối.', leave: 'Vẫn rời đi', stay: 'Ở lại',
     over: 'Kết thúc ván', won: 'Thống nhất', lost: 'Thất bại',
   },
-  ending: { skip: 'Bỏ qua', again: 'Xem lại', map: 'Xem bản đồ', page: 'Trang kết', history: 'Trong sử', held: (provinces: number, all: number) => `${provinces} trên ${all} tỉnh` },
+  ending: { skip: 'Bỏ qua', again: 'Xem lại', map: 'Xem bản đồ', page: 'Trang kết', history: 'Trong sử', begin: 'Bắt đầu', theirs: 'Chính sử', both: 'Chính sử và bạn', own: { won: 'Bạn thống nhất', lost: 'Bạn mất nước' } },
   log: {
     name: 'Nhật ký', note: '5 lượt gần nhất', empty: 'Không có gì đáng kể.',
     notSaved: 'Nhật ký không được lưu cùng ván, nên không xem lại được những gì xảy ra trước khi mở ván.',

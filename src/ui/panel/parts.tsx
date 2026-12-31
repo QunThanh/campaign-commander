@@ -94,7 +94,7 @@ export function Act({ name, note, icon, kind, isOff = false, shortcut, onClick }
 /** The flag of a country in a running game. */
 export function FlagOf({ game, faction: index }: { game: Game; faction: number }) {
   const faction = game.state.factions[index];
-  return faction ? <Flag id={faction.id} color={faction.color} index={index} /> : null;
+  return faction ? <Flag id={faction.id} color={faction.color} index={index} own={faction.flag} /> : null;
 }
 
 /** The colours a corps has on the map, for its picture here. */

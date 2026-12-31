@@ -7,8 +7,8 @@ import { resolveRules, type World } from '../../src/core/rules.ts';
 import { loadRuleModules } from '../../tools/lib/ruleModules.ts';
 
 /** The first campaign of the menu, loaded in Node, to work out what the app should show. */
-export async function firstWorld(): Promise<World> {
-  const source = fsSource(process.env.IMPORTED_PACKS ?? '');
+export async function firstWorld(dir = process.env.IMPORTED_PACKS ?? ''): Promise<World> {
+  const source = fsSource(dir);
   const catalog = await loadCatalog(source);
   const [id = ''] = catalog.packs.campaigns.keys();
   const { bundle } = await loadBundle(source, catalog, id);

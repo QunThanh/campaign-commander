@@ -53,5 +53,10 @@
     "name": "Nghĩa quân {province}",
     "colors": ["#c98d6b","#8e9f5a","#7fa7a0","#b98aa6","#8a93c4","#d08a8a","#a89a7c","#c9b45f"]
   },
-  "calendar": {"year":966,"month":1,"day":1,"daysPerTurn":10}
+  "calendar": {"year":966,"month":1,"day":1,"daysPerTurn":10},
+  "unification": {"year":968,"text":"Trong sử, loạn 12 sứ quân kết thúc và Đinh Bộ Lĩnh lên ngôi hoàng đế năm 968."},
+  "starts": {
+    "lords": {"dinh-bo-linh":100,"ngo-xuong-xi":63,"tran-lam":95,"pham-bach-ho":48,"do-canh-thac":97,"nguyen-sieu":65,"la-duong":93,"ly-khue":53,"nguyen-thu-tiep":97,"ngo-nhat-khanh":30,"nguyen-khoan":97,"kieu-cong-han":48,"kieu-thuan":58},
+    "empty": {"van-don":[32.5,97.5],"an-bien":[30,100],"hai-dong":[30,95],"co-loa":[7.5],"hoan-chau":[47.5,17.5],"dien-chau":[27.5,27.5],"phuc-loc":[30,20],"huong-khe":[2.5,2.5],"vi-long":[0,5],"binh-nguyen":[2.5,5],"quang-nguyen":[0,2.5],"lang-chau":[2.5,2.5],"to-mau":[7.5,12.5],"lam-tay":[2.5],"moc-chau":[2.5,2.5],"quan-son":[0,2.5],"quy-chau":[7.5,22.5]}
+  }
 }

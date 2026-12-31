@@ -294,6 +294,8 @@ json('rules/co-ban/balance.json', {
   },
   // Whatever a country begins with another one costs a ticket.
   tickets: { start: 2, most: 4, every: 5 },
+  // A country of the player's own on empty land: provinces besides its capital, and what the capital has at least.
+  founding: { extra: 2, people: 30000, buildings: ['thanh', 'tuong', 'trai', 'cho'] },
   // What the stories before a campaign give the player.
   boons: {
     treasury: { kind: 'money', value: 500 },

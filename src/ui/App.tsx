@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCatalog } from '../core/packs/catalog.ts';
-import type { Catalog, PackIssue } from '../core/packs/types.ts';
+import { FOUNDED } from '../core/founding.ts';
+import type { Catalog } from '../core/packs/types.ts';
 import type { World } from '../core/rules.ts';
-import { startGame } from '../core/setup.ts';
+import { startGame, type StartOptions } from '../core/setup.ts';
 import type { GameState } from '../core/state.ts';
 import { boonsOf, type Choice } from '../core/story.ts';
 import { Paints } from './art.tsx';
 import { exposeForTests, newSeed, packSource } from './bridge.ts';
 import { CampaignMenu, type CampaignEntry } from './CampaignMenu.tsx';
+import { FoundScreen } from './found/FoundScreen.tsx';
 import { GameScreen } from './GameScreen.tsx';
 import { ShortcutContext } from './keys.ts';
 import { loadWorld } from './loadWorld.ts';
-import { readSaved, type SavedNote } from './savedGames.ts';
+import { canFound, noteOf, readSaved, type Mode, type SavedNote } from './savedGames.ts';
 import { SetupScreen, type Picked, type Way } from './SetupScreen.tsx';
 import { SettingsScreen } from './SettingsScreen.tsx';
 import { PreferencesContext, readPreferences, writePreferences, type Preferences } from './preferences.ts';
@@ -26,14 +28,14 @@ type Screen =
   | { kind: 'setup'; world: World; saved: SavedNote | null; seed: number; picked: Picked | null }
   /** `seed` decides the stories, and stays the same when the player goes back to choose a lord. */
   | { kind: 'story'; world: World; saved: SavedNote | null; seed: number; picked: Picked; isRandom: boolean }
+  | { kind: 'found'; world: World; saved: SavedNote | null; seed: number }
   /** A new key per opening: a map canvas cannot be used again after its screen closed. */
   | { kind: 'game'; world: World; start: GameState; key: number };
 
-/** What the menu says about the saved game of a campaign. */
-async function noteOf(world: World): Promise<SavedNote | null> {
-  const saved = await readSaved(world);
-  return saved && { turn: saved.state?.turn ?? null, problem: saved.problem };
-}
+/** What the menu says about a campaign that can be played. */
+const notesOf = async (world: World): Promise<Pick<CampaignEntry, 'saved' | 'canFound'>> =>
+  ({ saved: { campaign: await noteOf(world, 'campaign'), founded: await noteOf(world, 'founded') }, canFound: canFound(world.bundle) });
+const NO_NOTES: Pick<CampaignEntry, 'saved' | 'canFound'> = { saved: { campaign: null, founded: null }, canFound: false };
 
 /** One for the app: a sound may outlast the screen it began on. */
 function openSounds(): SoundBox {
@@ -78,17 +80,23 @@ export function App() {
     setScreen({ kind: 'game', world, start, key: ++openCountRef.current });
   }, [sounds]);
 
-  const onNew = useCallback((id: string) => withWorld(id, async (world) => {
-    setScreen({ kind: 'setup', world, saved: await noteOf(world), seed: newSeed(), picked: null });
-  }), [withWorld]);
+  const onNew = useCallback((id: string, mode: Mode) => withWorld(id, async (world) => {
+    const saved = await noteOf(world, mode);
+    if (mode === 'campaign') return setScreen({ kind: 'setup', world, saved, seed: newSeed(), picked: null });
+    // The files may have changed since the menu was shown.
+    if (!canFound(world.bundle)) return update(id, await notesOf(world));
+    sounds.use(world.bundle.symbolsDirs);
+    setScreen({ kind: 'found', world, saved, seed: newSeed() });
+  }), [sounds, update, withWorld]);
 
-  const onContinue = useCallback((id: string) => withWorld(id, async (world) => {
-    const saved = await readSaved(world);
+  const onContinue = useCallback((id: string, mode: Mode) => withWorld(id, async (world) => {
+    const saved = await readSaved(world, mode);
     if (saved?.state) return play(world, saved.state);
-    update(id, { saved: saved && { turn: null, problem: saved.problem } });
+    // The file has changed since the menu was shown.
+    update(id, await notesOf(world));
   }), [play, update, withWorld]);
 
-  const start = useCallback((world: World, picked: Picked, story: Choice[]) => {
+  const start = useCallback((world: World, picked: Picked & Pick<StartOptions, 'founding'>, story: Choice[]) => {
     const { stories } = world.bundle;
     play(world, startGame(world, { ...picked, seed: newSeed(), story, boons: stories ? boonsOf(stories, story) : [] }));
   }, [play]);
@@ -102,7 +110,7 @@ export function App() {
   }, [screen, sounds, start]);
 
   const onExit = useCallback(async (world: World) => {
-    update(world.bundle.manifest.id, { saved: await noteOf(world) });
+    update(world.bundle.manifest.id, await notesOf(world));
     setScreen({ kind: 'menu' });
   }, [update]);
 
@@ -119,9 +127,9 @@ export function App() {
   const onCancel = useCallback(() => setScreen({ kind: 'menu' }), []);
 
   useEffect(() => {
-    const check = async (found: Catalog, id: string): Promise<{ issues: PackIssue[]; saved: SavedNote | null }> => {
+    const check = async (found: Catalog, id: string): Promise<Omit<CampaignEntry, 'id' | 'name'>> => {
       const { world, issues } = await loadWorld(packSource, found, id);
-      return { issues, saved: world && (await noteOf(world)) };
+      return { issues, ...(world ? await notesOf(world) : NO_NOTES) };
     };
     const checkAll = async () => {
       const found = await loadCatalog(packSource);
@@ -142,10 +150,19 @@ export function App() {
         onStart={(story) => start(world, picked, story)} onBack={() => setScreen({ kind: 'setup', world, saved, seed, picked })} />
     );
   };
+  const renderFound = ({ world, saved, seed }: Extract<Screen, { kind: 'found' }>) => {
+    const { flagKit } = world.bundle;
+    if (!flagKit) return null;
+    return (
+      <FoundScreen world={world} kit={flagKit} seed={seed} saved={saved} onCancel={onCancel}
+        onStart={(founding, difficulty, story) => start(world, { player: FOUNDED, difficulty, founding }, story)} />
+    );
+  };
   const renderScreen = () => {
     if (screen.kind === 'game') return <GameScreen key={screen.key} world={screen.world} start={screen.start} onExit={onExit} />;
     if (screen.kind === 'setup') return <SetupScreen world={screen.world} saved={screen.saved} picked={screen.picked} onStart={onPicked} onCancel={onCancel} />;
     if (screen.kind === 'story') return renderStory(screen);
+    if (screen.kind === 'found') return renderFound(screen);
     if (screen.kind === 'settings') return <SettingsScreen shortcuts={shortcuts} onChange={onShortcuts} onBack={onCancel} />;
     return <CampaignMenu campaigns={campaigns} packIssues={catalog?.issues ?? []} isOpening={isOpening} onNew={onNew} onContinue={onContinue} onSettings={() => setScreen({ kind: 'settings' })} />;
   };

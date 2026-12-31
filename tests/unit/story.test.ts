@@ -61,3 +61,11 @@ test('choices become boons; those that are gone from the pack are left out', () 
   expect(boonsOf(pack, [{ story: 'parents', option: 'trade' }, { story: 'own', option: 'real' }, { story: 'gone', option: 'a' }, { story: 'own', option: 'gone' }])).toEqual(['treasury', 'joint']);
   expect(optionOf(pack, { story: 'own', option: 'real' })?.option.note).toEqual(note);
 });
+
+test('a story with an option of their own goes before the others', () => {
+  const births = [story('plain-birth', 'birth'), story('real-birth', 'birth', { options: [...story('x', 'birth').options, option('real', 'joint', { note, only: ['do'] })] })];
+  const shared: StoryPack = { ...pack, stories: [...births, ...pack.stories.filter(({ stage }) => stage !== 'birth')] };
+  const firstOf = (faction: string) => new Set(SEEDS.slice(0, 100).map((seed) => drawStories(shared, faction, seed)[0]?.story));
+  expect(firstOf('do')).toEqual(new Set(['real-birth']));
+  expect(firstOf('xanh')).toEqual(new Set(['plain-birth', 'real-birth']));
+});

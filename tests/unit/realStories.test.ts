@@ -24,10 +24,10 @@ test('every campaign has stories, and every lord a life before and after', () =>
   for (const { campaign, stories } of bundles) expect(campaign.factions.filter(({ id }) => !stories?.heroes[id]?.about.length || !stories.heroes[id]?.history.length)).toEqual([]);
 });
 
-test('there is one question about the parents, three for every later stage, and one of their own for every lord', () => {
-  expect(pack.stories).toHaveLength(27);
+test('there are four stories of the birth, eight for every later stage, and one of their own for every lord', () => {
+  expect(pack.stories).toHaveLength(50);
   const shared = pack.stories.filter(({ only }) => only.length === 0);
-  expect(STAGES.map((stage) => shared.filter((story) => story.stage === stage).length)).toEqual([1, 3, 3, 3, 3]);
+  expect(STAGES.map((stage) => shared.filter((story) => story.stage === stage).length)).toEqual([4, 8, 8, 8, 8]);
   for (const { id } of bundles[0]!.campaign.factions) expect([id, pack.stories.some(({ only }) => only.includes(id))]).toEqual([id, true]);
 });
 
@@ -38,7 +38,7 @@ test('every story of a lord has a choice from the sources', () => {
 test('every boon can be won, and none turns up too often', () => {
   const shared = pack.stories.filter(({ only }) => only.length === 0).flatMap(({ options }) => options.filter(({ only }) => only.length === 0).map(({ boon }) => boon));
   const times = Object.fromEntries(Object.keys(bundles[0]!.balance.boons).map((id) => [id, shared.filter((boon) => boon === id).length]));
-  expect(Object.values(times).every((count) => count >= 1 && count <= 3)).toBe(true);
+  expect(Object.values(times).every((count) => count >= 6 && count <= 9)).toBe(true);
 });
 
 test('texts are short enough for their place', () => {
@@ -49,7 +49,7 @@ test('texts are short enough for their place', () => {
 });
 
 describe('drawn for every lord', () => {
-  test('five stories with three or four choices, all with different boons', () => {
+  test('five stories with three or four choices, four in a shared one, all with different boons', () => {
     for (const { id } of bundles[0]!.campaign.factions) {
       for (let seed = 0; seed < 100; seed++) {
         const drawn = drawStories(pack, id, seed);
@@ -57,9 +57,23 @@ describe('drawn for every lord', () => {
         for (const { story, options } of drawn) {
           const boons = boonsOf(pack, options.map((option) => ({ story, option })));
           expect([id, story, options.length >= 3 && options.length <= 4, new Set(boons).size]).toEqual([id, story, true, options.length]);
+          if (pack.stories.find((one) => one.id === story)?.only.length === 0) expect([id, story, options.length]).toEqual([id, story, 4]);
         }
         expect(boonsOf(pack, chooseForMe(drawn, [], seed))).toHaveLength(5);
       }
     }
   });
+
+  test('whoever has parents in the sources is always asked about them', () => {
+    const known = new Set(pack.stories.find(({ id }) => id === 'parents')?.options.flatMap(({ only }) => only));
+    expect(known.size).toBeGreaterThan(0);
+    for (const id of known) for (let seed = 0; seed < 100; seed++) expect([id, drawStories(pack, id, seed)[0]?.story]).toEqual([id, 'parents']);
+  });
+});
+
+test('flags can be put together, and countries founded', () => {
+  for (const { flagKit, balance } of bundles) {
+    expect([flagKit?.paints.length, flagKit?.inks.length, flagKit?.designs.length, flagKit?.emblems.length]).toEqual([12, 8, 10, 11]);
+    expect(balance.founding).toEqual({ extra: 2, people: 30000, buildings: ['thanh', 'tuong', 'trai', 'cho'] });
+  }
 });

@@ -30,3 +30,13 @@ export async function livelyPacks(): Promise<string> {
   await cp(path.resolve('packs/symbols'), path.join(root, 'symbols'), { recursive: true });
   return root;
 }
+
+/** Everything it takes to found a country, with the year of history and the hints that the real campaign has. */
+export async function foundingPacks(): Promise<string> {
+  const root = await livelyPacks();
+  const name = 'campaigns/loan-12-su-quan-su-chep/campaign.json';
+  const { unification, starts } = JSON.parse(await readFile(path.resolve('packs', name), 'utf8'));
+  const file = path.join(root, name);
+  await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), unification, starts }));
+  return root;
+}

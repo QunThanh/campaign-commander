@@ -21,12 +21,19 @@ interface Props {
   seed: number;
   /** Chance has answered everything already. */
   isRandom: boolean;
-  onStart: (story: Choice[]) => void;
+  /** What has been answered before the player came back to the stories. */
+  answered?: readonly Choice[];
+  /** Hears of every answer. */
+  onAnswers?: (choices: Choice[]) => void;
+  /** From the usual sum of it all into the game. */
+  onStart?: (story: Choice[]) => void;
   onBack: () => void;
+  /** Shown after the last story in place of the usual sum of it all. */
+  renderSum?: (story: Choice[], onBack: () => void) => ReactNode;
 }
 
 /** The life of a lord before the campaign: five stories to answer, then what they add up to. */
-export function StoryScreen({ world, stories, player, seed, isRandom, onStart, onBack }: Props) {
+export function StoryScreen({ world, stories, player, seed, isRandom, answered = [], onAnswers, onStart, onBack, renderSum }: Props) {
   const { bundle } = world;
   const { campaign } = bundle;
   const sounds = useContext(SoundContext);
@@ -36,8 +43,10 @@ export function StoryScreen({ world, stories, player, seed, isRandom, onStart, o
   }, [sounds]);
   const drawn = useMemo(() => drawStories(stories, player, seed), [player, seed, stories]);
   // Always the answers to the first stories, without gaps.
-  const [choices, setChoices] = useState<Choice[]>(() => (isRandom ? chooseForMe(drawn, [], newSeed()) : []));
+  const [choices, setChoices] = useState<Choice[]>(() => (isRandom ? chooseForMe(drawn, [], newSeed()) : [...answered]));
   const [step, setStep] = useState(isRandom ? drawn.length : 0);
+
+  useEffect(() => onAnswers?.(choices), [choices, onAnswers]);
 
   const onAnswer = useCallback((choice: Choice) => setChoices((all) => [...all.slice(0, step), choice, ...all.slice(step + 1)]), [step]);
   const onRest = useCallback(() => {
@@ -62,8 +71,9 @@ export function StoryScreen({ world, stories, player, seed, isRandom, onStart, o
             if (choice) onAnswer(choice);
           }} />
       )}
-      {!(told && story) && (
-        <Summary title={startWords(name, campaign.calendar && dateOf(campaign.calendar, 1))} onStart={() => onStart(choices)} onBack={onPrevious}>
+      {!(told && story) && renderSum?.(choices, onPrevious)}
+      {!(told && story) && !renderSum && (
+        <Summary title={startWords(name, campaign.calendar && dateOf(campaign.calendar, 1))} onStart={() => onStart?.(choices)} onBack={onPrevious}>
           <Life bundle={bundle} story={choices} boons={boonsOf(stories, choices)} />
         </Summary>
       )}

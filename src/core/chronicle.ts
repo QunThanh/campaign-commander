@@ -1,4 +1,5 @@
 import { dateOf } from './calendar.ts';
+import type { Campaign } from './packs/types.ts';
 import type { World } from './rules.ts';
 import type { GameState } from './state.ts';
 
@@ -53,4 +54,14 @@ export function tally(s: GameState): { taken: number; joined: number } {
   const last = new Map(changes.map(({ province, how }) => [province, how]));
   const held = [...last].filter(([province]) => s.owner[province] === own && first[province] !== own).map(([, how]) => how);
   return { taken: held.filter((how) => how === 'taken').length, joined: held.filter((how) => how === 'joined').length };
+}
+
+/**
+ * The year in which a game ended beside the one of the sources, `gap` being how many years later it was. Null without a calendar,
+ * for a campaign that names no such year, and while the game goes on.
+ */
+export function againstHistory({ calendar, unification }: Campaign, s: GameState): { first: number; history: number; own: number; gap: number } | null {
+  if (!calendar || !unification || !s.outcome) return null;
+  const own = dateOf(calendar, s.turn).year;
+  return { first: calendar.year, history: unification.year, own, gap: own - unification.year };
 }

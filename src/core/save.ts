@@ -4,7 +4,7 @@ import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
 import { placeAt } from './places.ts';
 import { pairKey, pairOf } from './relations.ts';
-import { menOf, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Demand, type Effort, type Faction, type GameState, type Helper, type History, type Order, type Pact, type Parley, type PeaceOffer, type Pledge, type Refusal, type Stake, type Terms, type Unit, type War, type Work } from './state.ts';
+import { menOf, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Demand, type Effort, type Faction, type GameState, type Helper, type History, type Order, type OwnFlag, type Pact, type Parley, type PeaceOffer, type Pledge, type Refusal, type Stake, type Terms, type Unit, type War, type Work } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
@@ -368,6 +368,14 @@ class Reader {
     return { level: this.check.oneOf(json.level, `${path}.level`, TAX_LEVELS), turns: this.count(json.turns, `${path}.turns`) };
   }
 
+  private readonly ownFlag = (value: unknown, path: string): OwnFlag => {
+    const json = this.check.record(value, path);
+    return {
+      design: this.check.text(json.design, `${path}.design`), emblem: json.emblem === null ? null : this.check.text(json.emblem, `${path}.emblem`),
+      second: this.check.color(json.second, `${path}.second`), ink: this.check.color(json.ink, `${path}.ink`),
+    };
+  };
+
   private readonly country = (value: unknown, path: string): Faction => {
     const json = this.check.record(value, path);
     const kind = this.check.oneOf(json.kind, `${path}.kind`, KINDS);
@@ -386,6 +394,7 @@ class Reader {
       debt: json.debt === undefined ? 0 : this.count(json.debt, `${path}.debt`),
       isSinking: json.isSinking === undefined ? false : this.flag(json.isSinking, `${path}.isSinking`),
       tickets: json.tickets === undefined ? this.balance.tickets.start : this.count(json.tickets, `${path}.tickets`),
+      ...(json.king === undefined ? {} : { king: this.check.text(json.king, `${path}.king`) }), ...(json.flag === undefined ? {} : { flag: this.ownFlag(json.flag, `${path}.flag`) }),
     };
   };
 

@@ -44,6 +44,15 @@ img.icon { display: block; flex: none; }
 .menu h1 { font-size: 46px; }
 .campaigns { display: grid; gap: 14px; width: min(480px, 100%); }
 .campaigns > li { display: grid; gap: 12px; padding: 18px; border: 3px solid; border-image: var(--leaf) 1; background: var(--grain), linear-gradient(#212833, #131820); box-shadow: 0 8px 24px #000a, inset 0 0 0 1px #000; }
+/* One row for each way to play, each with its own saved game. */
+.menu .campaigns:has(.ways) { width: min(660px, 100%); }
+.ways { display: grid; }
+.ways li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 18px; padding: 13px 0; border-top: 1px solid var(--hair); }
+.ways li:last-child { padding-bottom: 0; }
+.ways strong { display: block; font: 700 21px/1.15 var(--title); }
+.ways .muted { display: block; overflow-wrap: anywhere; }
+.ways .buttons { flex-wrap: nowrap; }
+.ways .problem { grid-column: 1 / -1; }
 .menu .buttons, .setup .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .menu button, .setup button { min-height: 44px; padding: 0 18px; border: 1px solid #000; border-radius: 4px; background: var(--raised); box-shadow: inset 0 1px 0 #fff3, inset 0 0 0 1px #ffffff14, 0 2px 4px #0009; font: 700 18px/1.1 var(--title); }
 .menu button:hover:enabled, .setup button:hover:enabled { background: var(--lifted); box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px #ffc45c40; }
@@ -103,6 +112,16 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .choice small { color: #c4ccd4; font-size: 13px; }
 .question { display: grid; gap: 12px; padding: 13px; border: 1px solid var(--gold-dark); border-radius: 4px; background: var(--slot); font-size: 14px; }
 
+/* How hard a beginning is, as four small bars and a word. */
+.start, .choice .start { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13.5px; }
+.start i { display: inline-flex; gap: 3px; }
+.start i b { width: 5px; height: 14px; border-radius: 1px; background: #0a0d11; box-shadow: 0 0 0 1px #ffffff2b; }
+.start i b.on { background: var(--of); box-shadow: 0 0 0 1px #0008; }
+.start.s1 { --of: #7cc46c; } .start.s2 { --of: #e6c04f; } .start.s3 { --of: #ee8d45; } .start.s4 { --of: #e4553f; }
+.lords .choice .start { flex: none; width: 104px; margin-left: auto; font-size: 13px; color: #c4ccd4; }
+.setup-choices.rated { grid-template-columns: 390px minmax(0, 1fr); }
+.hero header .start { margin-top: 8px; font-size: 15px; }
+
 /* A story before the campaign: the picture on the left, the words on the dark side of it. */
 .story { position: relative; padding: 0; overflow: hidden; background: #05080c; }
 .scene { display: block; }
@@ -142,6 +161,7 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 @media (max-width: 1080px) {
   .setup { padding-inline: 24px; }
   .setup-choices { grid-template-columns: 280px minmax(0, 1fr); }
+  .setup-choices.rated { grid-template-columns: 330px minmax(0, 1fr); }
   .hero .land { width: 46%; }
   .hero h2 { font-size: 32px; }
   .hero header .flag { width: 90px; height: 63px; }
@@ -155,6 +175,103 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
   .setup .answer { min-height: 50px; padding-block: 5px; }
   .tale .buttons button { padding-inline: 11px; font-size: 16px; }
   .answer strong { font-size: 18px; }
+}
+
+/* The three steps of founding a country. */
+.found { gap: 14px; }
+.found .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; }
+.found .top .steps { width: min(520px, 50%); }
+.found .work { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 20px; flex: 1; min-height: 0; }
+.framed { position: relative; overflow: hidden; border: 3px solid; border-image: var(--leaf) 1; background: linear-gradient(#1b222c, #10151b); }
+.site { display: flex; flex-direction: column; min-height: 0; }
+.site .body { flex: 1; min-height: 0; display: grid; align-content: start; gap: 16px; padding: 18px 20px; overflow-y: auto; }
+.site .foot { flex: none; display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--hair); }
+.site .foot .primary { flex: 1; }
+.site h2 { font-size: 30px; }
+.site .who { display: flex; align-items: center; gap: 16px; }
+.site .who .flag { width: 76px; height: 53px; }
+.pairs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 18px; margin: 0; font-size: 14.5px; }
+.pairs > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.pairs dt { color: var(--mute); }
+.pairs dd { margin: 0; font-weight: 600; }
+.near { display: grid; gap: 6px; }
+.near .choice { min-height: 46px; }
+.near .choice small { margin-left: auto; }
+.near .choice:has(:disabled) { opacity: .5; cursor: default; }
+.land-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; }
+.land-stage canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.land-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.land-map path { stroke: #3a3a36; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+.land-map path:hover { filter: brightness(1.08) saturate(1.15); }
+.land-map path.mine { stroke: #14100a; stroke-width: 2.6; }
+.land-map path.may { stroke: #a8702a; stroke-width: 2.4; stroke-dasharray: 5 4; fill: #fff0c4; }
+.land-map .glow { fill: none; stroke: #f1c566; stroke-width: 9; opacity: .75; pointer-events: none; }
+.land-map text { fill: #15120c; stroke: #fffbe9; stroke-width: .2em; paint-order: stroke; font-family: var(--title); font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.land-map text.small { font-weight: 600; fill: #4c473b; }
+.land-map .seat { fill: #15120c; stroke: #fffbe9; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.zoom { position: absolute; right: 12px; bottom: 12px; display: grid; gap: 6px; }
+.setup .zoom button { display: grid; place-items: center; width: 42px; min-height: 42px; padding: 0; }
+.setup .zoom svg.icon { width: 20px; height: 20px; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 16px; padding: 8px 13px; border-radius: 3px; background: #0d1319e6; font-size: 13.5px; }
+.legend span { display: flex; align-items: center; gap: 7px; }
+.legend i { width: 17px; height: 12px; border: 1px solid #0009; }
+.legend .may { border: 2px dashed #a8702a; background: #fff0c4; }
+
+/* The flag and the names. */
+.found .make { grid-template-columns: minmax(0, 1fr) 430px; }
+.tools { padding: 18px 22px; overflow-y: auto; display: grid; align-content: start; gap: 18px; }
+.tools h3 { margin-bottom: 10px; }
+.names { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.names label { display: grid; gap: 6px; }
+.names span { color: var(--gold); font: 700 18px/1.2 var(--title); }
+.names input { height: 44px; padding: 0 13px; border: 1px solid #000; border-radius: 4px; background: var(--slot); box-shadow: inset 0 2px 5px #000, 0 0 0 1px #ffffff2e; font: 600 17px/1 "Be Vietnam Pro", sans-serif; }
+.names input[aria-invalid="true"] { box-shadow: inset 0 2px 5px #000, 0 0 0 2px var(--bad); }
+.names small { min-height: 19px; color: var(--mute); font-size: 13px; }
+.names small.problem { color: var(--bad); }
+.designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 9px; }
+.setup .designs button { display: grid; place-items: center; min-height: 64px; padding: 6px; }
+.designs .flag { width: 66px; height: 46px; }
+.designs svg.icon { width: 34px; height: 34px; }
+.setup .designs button[aria-pressed="true"], .setup .swatches button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--gold), 0 0 12px #ffc45c73; }
+.setup .designs button[aria-pressed="true"] { background: linear-gradient(#5a4a2c, #2b2416); }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup .swatches button { width: 36px; min-height: 36px; padding: 0; }
+.setup .swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px #10151b, 0 0 0 4px var(--gold-light); }
+.show { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.show .big { display: grid; justify-items: center; gap: 10px; padding: 22px 20px 16px; text-align: center; }
+.show .big .flag { width: 252px; height: 176px; }
+.show .big h2 { font-size: 34px; overflow-wrap: anywhere; }
+.show .preview { position: relative; min-height: 0; border-top: 1px solid #000; }
+.land-stage.still { pointer-events: none; }
+.show .foot { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--hair); }
+.show .foot .primary { flex: 1; }
+
+/* What the player is before the first day. */
+.fate { flex: 1; min-height: 0; display: grid; align-content: safe center; gap: 24px; width: min(1000px, 100%); margin: 0 auto; overflow-y: auto; }
+.fate .self { display: flex; align-items: center; gap: 24px; }
+.fate .self .flag { width: 132px; height: 92px; }
+.fate .self h2 { font-size: 40px; }
+.fate .self p { margin-top: 5px; color: #d5dbe0; font-size: 16px; }
+.found h1 { outline: none; }
+.names label { min-width: 0; }
+.show .big > div { min-width: 0; max-width: 100%; }
+.show .big p, .fate .self h2 { overflow-wrap: anywhere; }
+.names input { min-width: 0; color: var(--ink); }
+@media (max-width: 1080px) {
+  .found .work { grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; }
+  .found .make { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+@media (max-height: 700px) {
+  .found { gap: 10px; padding-block: 14px; }
+  .found h1 { font-size: 30px; }
+  .show .big { padding: 12px 16px 10px; gap: 6px; }
+  .show .big .flag { width: 160px; height: 112px; }
+  .show .big h2 { font-size: 26px; }
+  .site .body, .tools { gap: 11px; padding-block: 12px; }
+  .fate { gap: 14px; }
+  .fate .self .flag { width: 90px; height: 63px; }
+  .fate .self h2 { font-size: 30px; }
+  .fate .life li { padding: 7px 0; }
 }
 
 /* The ending lies over everything, in its three parts. */
@@ -171,20 +288,16 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .film p { position: absolute; inset: auto 0 0; padding: 90px 12% 44px; background: linear-gradient(transparent, #000000d9 60%); font: 600 30px/1.3 var(--title); text-align: center; text-wrap: balance; text-shadow: 0 2px 6px #000; }
 .lapse canvas, .lapse svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lapse path { fill: none; stroke: #fff3cf; stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.lapse text { fill: #15120c; stroke: #fffbe9; stroke-width: .22em; paint-order: stroke; font-family: var(--title); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.when { position: absolute; left: 30px; top: 24px; min-width: 330px; padding: 14px 20px; background: #0d1319e6; }
+.when { position: absolute; left: 30px; bottom: 30px; padding: 14px 20px; background: #0d1319e6; }
 .when strong { display: block; font: 700 46px/1 var(--title); font-variant-numeric: tabular-nums lining-nums; }
-.when span { color: #d8dfe4; font-size: 16px; }
-.gains { position: absolute; left: 30px; bottom: 34px; display: grid; gap: 6px; max-width: 360px; font-size: 16px; }
-.gains li { padding: 8px 14px; background: #0d1319e6; }
-.gains li:last-child { box-shadow: inset 4px 0 0 var(--gold); }
-.gains b { color: var(--gold-light); font-weight: 600; }
 .run { position: absolute; inset: auto 0 0; height: 6px; background: #0a0d11; }
-.run i { display: block; height: 100%; background: var(--lit); }
+.run i { display: block; width: 100%; height: 100%; background: var(--lit); transform: scaleX(0); transform-origin: left; will-change: transform; }
 .end-page > .scene { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(5px) brightness(.36); }
 .end-page { overflow: hidden auto; }
 .sheet { position: relative; display: flex; flex-wrap: wrap; gap: 20px 52px; align-content: safe center; min-height: 100%; max-width: 1180px; margin: auto; padding: 24px 40px; }
 .sheet header, .sheet .buttons { flex: 1 0 100%; }
+.sheet header { display: flex; align-items: center; gap: 24px; }
+.sheet header .flag { width: 124px; height: 87px; }
 .sheet section { flex: 1 1 380px; }
 .sheet h1 { font-size: 54px; }
 .sheet h2 { margin-bottom: 8px; color: var(--gold); font-size: 22px; }
@@ -192,14 +305,32 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .sheet .life li { grid-template-columns: 1fr; gap: 0; padding: 7px 0; border-color: #ffffff2b; }
 .sheet .life li:first-child { border-top: 0; padding-top: 0; }
 .sheet .life li > span:first-child { display: none; }
+.sheet .versus { flex: 1 0 100%; display: grid; gap: 14px; padding: 18px 24px 16px; border: 1px solid var(--gold-dark); background: #0c1116d9; }
+.versus strong { display: block; color: var(--gold-light); font: 700 32px/1.1 var(--title); }
+.versus p { margin-top: 4px; font-size: 15.5px; }
+.years { position: relative; height: 62px; margin: 0 8px; }
+.years::before { content: ""; position: absolute; left: 0; right: 0; top: 30px; height: 3px; background: #56616d; }
+.years .gap { position: absolute; top: 30px; height: 3px; background: var(--gold); }
+.years .mark { position: absolute; top: 0; display: grid; justify-items: center; width: 160px; margin-left: -80px; font-size: 13.5px; line-height: 1.3; text-align: center; }
+.years .mark b { font: 700 19px/22px var(--title); }
+.years .mark::after { content: ""; order: 1; width: 13px; height: 13px; margin: 3px 0 5px; border: 2px solid #0b0e12; border-radius: 50%; background: #aeb8c2; }
+.years .mark span { order: 2; color: #d5dbe0; white-space: nowrap; }
+.years .you::after { background: var(--gold-light); box-shadow: 0 0 10px #ffc45c; }
+.years .you b, .years .you span { color: var(--gold-light); }
+.years .first { justify-items: start; margin-left: 0; text-align: left; }
 .history p { margin-bottom: 10px; font-size: 16px; line-height: 1.6; }
 @media (max-height: 700px) {
   .sheet { gap: 12px 36px; padding-block: 14px; }
   .sheet h1 { font-size: 38px; }
+  .sheet header .flag { width: 80px; height: 56px; }
+  .sheet header > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 18px; }
   .sheet h2 { margin-bottom: 4px; }
   .sheet header p { margin-top: 2px; font-size: 16px; }
   .sheet .life { font-size: 14px; }
   .sheet .life li { padding: 4px 0; }
+  .sheet .versus { gap: 6px; padding: 8px 16px; }
+  .versus strong { font-size: 24px; }
+  .versus p { font-size: 14px; }
   .history p { margin-bottom: 6px; font-size: 14px; line-height: 1.5; }
   .film p { font-size: 25px; }
   .when strong { font-size: 36px; }

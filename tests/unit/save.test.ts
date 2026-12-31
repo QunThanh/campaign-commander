@@ -414,3 +414,15 @@ describe('wars of older games', () => {
     expect(both.helpers).toEqual([[], []]);
   });
 });
+
+test('the king and the flag of a country of one\'s own are kept', () => {
+  const own = { king: '<b>& Lê Thành', flag: { design: 'frame', emblem: null, second: '#f3c64f', ink: '#fff6df' } };
+  const withOwn = structuredClone(busy);
+  Object.assign(withOwn.factions[0]!, own);
+  expect(fromSave(w.bundle, toSave(w.bundle, withOwn)).state).toEqual(withOwn);
+  expect(fromSave(w.bundle, toSave(w.bundle, busy)).state?.factions[0]).toEqual(busy.factions[0]);
+  const readWith = (change: (flag: any) => void) => fromSave(w.bundle, edited((file) => { Object.assign(file.factions[0], structuredClone(own)); change(file.factions[0]); })).problem;
+  expect(readWith(() => {})).toBeNull();
+  const wrong: ((faction: any) => void)[] = [(one) => (one.king = 7), (one) => (one.flag.second = 'red'), (one) => (one.flag.ink = '#12'), (one) => (one.flag.design = null), (one) => (one.flag.emblem = 3), (one) => (one.flag = 'sun')];
+  wrong.forEach((change, i) => expect([i, readWith(change)]).toEqual([i, 'broken']));
+});

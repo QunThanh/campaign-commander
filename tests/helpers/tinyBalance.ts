@@ -59,5 +59,6 @@ export const tinyBalance: Balance = {
   calls: { base: 0.5, perPoint: 0.01, attacked: 0.2, hatesThem: 0.2, friendOfThem: -0.4, unjust: -0.15, busy: -0.2, outmatched: -0.2, min: 0.05, max: 0.95, refused: -15, retry: 5, joined: -20 },
   council: { base: 0.6, goodShare: 0.25, goodFrom: 0.5, nothing: -0.3, losing: 0.2, bled: 0.15, bledFrom: 0.3, hatesThem: -0.2, min: 0.05, max: 0.95, passAbove: 0.5, mostWeight: 0.5, splitAfter: 2, retry: 3 },
   tickets: { start: 2, most: 4, every: 5 },
+  founding: { extra: 2, people: 30_000, buildings: ['thanh', 'trai'] },
   boons: { kho: { kind: 'money', value: 500, buildings: [] }, trai: { kind: 'build', value: 0.4, buildings: ['trai'] } },
 };

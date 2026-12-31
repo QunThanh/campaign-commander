@@ -53,5 +53,10 @@
     "name": "Nghĩa quân {province}",
     "colors": ["#c98d6b","#8e9f5a","#7fa7a0","#b98aa6","#8a93c4","#d08a8a","#a89a7c","#c9b45f"]
   },
-  "calendar": {"year":966,"month":1,"day":1,"daysPerTurn":10}
+  "calendar": {"year":966,"month":1,"day":1,"daysPerTurn":10},
+  "starts": {
+    "lords": {"dinh-bo-linh":100,"ngo-xuong-xi":28,"tran-lam":90,"pham-bach-ho":98,"do-canh-thac":98,"nguyen-sieu":20,"la-duong":78,"ly-khue":57,"nguyen-thu-tiep":100,"ngo-nhat-khanh":23,"nguyen-khoan":88,"kieu-cong-han":28,"kieu-thuan":23},
+    "empty": {"co-loa":[17.5],"huong-khe":[0],"vi-long":[0,2.5],"binh-nguyen":[0,2.5],"quang-nguyen":[0,7.5],"lang-chau":[0,0],"to-mau":[0],"lam-tay":[0],"moc-chau":[0,12.5],"quan-son":[2.5,12.5],"quy-chau":[0,7.5]}
+  },
+  "unification": {"year":968,"text":"Trong sử, loạn 12 sứ quân kết thúc và Đinh Bộ Lĩnh lên ngôi hoàng đế năm 968."}
 }

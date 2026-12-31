@@ -59,7 +59,7 @@ export function CountryPage({ game, clock, page, building, cancelling, isLocked,
 
   return (
     <Panel place="details" name={LABEL.name} about={player}>
-      <Head title={country.name} note={LABEL.seat(placeName(bundle, country.capital))} flag={<FlagOf game={game} faction={player} />} banner={<Banner color={country.color} land={land} />} onClose={onClose} />
+      <Head title={country.name} note={[...(country.king ? [TEXT.found.kingOf(country.king)] : []), LABEL.seat(placeName(bundle, country.capital))].join('. ')} flag={<FlagOf game={game} faction={player} />} banner={<Banner color={country.color} land={land} />} onClose={onClose} />
       <div className="body">
         <Tiles
           tiles={[

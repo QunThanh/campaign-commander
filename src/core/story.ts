@@ -23,12 +23,15 @@ function drawOptions(story: Story, faction: string, dice: Dice): string[] {
   return shuffled(dice, [...sure, ...others]).map(({ id }) => id);
 }
 
+/** Written for this lord, as a whole or in one of its options. */
+const isOwn = ({ only, options }: Story, faction: string): boolean => only.length > 0 || options.some((option) => option.only.includes(faction));
+
 /** One story for every stage of the life of a lord: their own when there is one. */
 export function drawStories(pack: StoryPack, faction: string, seed: number): DrawnStory[] {
   const dice: Dice = { random: seed >>> 0 };
   return STAGES.flatMap((stage) => {
     const told = pack.stories.filter((story) => story.stage === stage && isFor(story, faction));
-    const own = told.filter(({ only }) => only.length > 0);
+    const own = told.filter((story) => isOwn(story, faction));
     const pool = own.length > 0 ? own : told;
     const story = pool[randomIndex(dice, pool.length)];
     return story ? [{ story: story.id, opening: randomIndex(dice, story.openings.length), options: drawOptions(story, faction, dice) }] : [];
