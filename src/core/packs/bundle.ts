@@ -4,10 +4,10 @@ import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import { checkPictures, checkStoryCodes, readHeroes, readStories, type StoryPack } from './stories.ts';
 import {
-  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, BATTLE_KINDS, TERRAINS, WHOLE_KINDS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, VOTE_NUMBERS, BATTLE_KINDS, TERRAINS, WHOLE_KINDS, withNeeds,
 } from './types.ts';
 import type {
-  Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
+  Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Culture, Faction, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, SymbolStyle, Tile, UnitsPack,
 } from './types.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -274,6 +274,7 @@ function readRanks(value: unknown, check: Checker): Rank[] {
 /** Money is counted in whole coins, and a save that holds anything else is not opened. */
 const MAX_PRICE = 1_000_000_000;
 const MAX_BUILDING_TURNS = 1000;
+const MOST_TICKETS = 99;
 
 function readConstruction(value: unknown, check: Checker): Record<string, Construction> {
   const construction = check.dictionary(value, 'construction', (item, path) => {
@@ -304,6 +305,13 @@ function readBoon(item: unknown, path: string, check: Checker): Boon {
   if (WHOLE_KINDS.includes(boon.kind) && !Number.isInteger(boon.value)) check.error(`${path}.value`, 'Cần số nguyên.');
   if (boon.kind === 'build' && boon.buildings.length === 0) check.error(`${path}.buildings`, 'Cần ít nhất một công trình được giảm giá.');
   return boon;
+}
+
+/** Tickets are whole, and so are the turns between them. */
+function readTickets(value: unknown, check: Checker): Balance['tickets'] {
+  const json = check.record(value, 'tickets');
+  const [start, most] = (['start', 'most'] as const).map((key) => check.integer(json[key], `tickets.${key}`, 0, MOST_TICKETS)) as [number, number];
+  return { start, most, every: check.integer(json.every, 'tickets.every', 1, 999) };
 }
 
 function readBalance({ json, check }: Document): Balance {
@@ -349,6 +357,8 @@ function readBalance({ json, check }: Document): Balance {
     relations: readNumbers(check, json.relations, 'relations', RELATION_NUMBERS, true),
     alliance: readNumbers(check, json.alliance, 'alliance', ALLIANCE_NUMBERS, true),
     vassals: readNumbers(check, json.vassals, 'vassals', VASSAL_NUMBERS),
+    tickets: readTickets(json.tickets, check),
+    vote: readNumbers(check, json.vote, 'vote', VOTE_NUMBERS),
     boons: json.boons === undefined ? {} : check.dictionary(json.boons, 'boons', (v, path) => readBoon(v, path, check)),
   };
   const { minProvinces, maxProvinces } = balance.chieftains;
@@ -364,6 +374,11 @@ function readBalance({ json, check }: Document): Balance {
   for (const key of ['restlessTurns', 'annexTurns'] as const) {
     if (typeof vassals[key] === 'number' && !(Number.isInteger(vassals[key]) && vassals[key] >= 1)) check.error(`vassals.${key}`, 'Cần ít nhất 1 lượt.');
   }
+  const vote = check.record(json.vote, 'vote');
+  for (const key of ['step', 'stepMost', 'spareTurns', 'maxWishes', 'warnTurns'] as const) {
+    if (typeof vote[key] === 'number' && !(Number.isInteger(vote[key]) && vote[key] >= 1)) check.error(`vote.${key}`, 'Cần số nguyên từ 1 trở lên.');
+  }
+  if (vote.peoplePerPoint === 0) check.error('vote.peoplePerPoint', 'Cần số lớn hơn 0.');
   if (minProvinces > maxProvinces) check.error('chieftains', 'minProvinces không được lớn hơn maxProvinces.');
   if (Array.isArray(start.mixes) && !balance.start.mixes.some((mix) => mix.length > 0)) check.error('start.mixes', 'Cần ít nhất một đội hình đầu ván.');
   return balance;
@@ -464,31 +479,56 @@ function readCalendar(value: unknown, check: Checker): Calendar {
 }
 
 const MAX_PEOPLE = 1e9;
-/** One culture for the whole province, or the share of each, which add up to 1. */
-function readCultures(value: unknown, path: string, check: Checker): string | Record<string, number> {
+/** What the people of provinces and the lords can belong to: a campaign may name some of each, and then says it of every one. */
+const BELONGINGS = { culture: { list: 'cultures', provinces: 'provinceCultures', name: 'văn hóa' }, religion: { list: 'religions', provinces: 'provinceReligions', name: 'tôn giáo' } } as const;
+type Belonging = keyof typeof BELONGINGS;
+const BELONGING_KEYS = Object.keys(BELONGINGS) as Belonging[];
+
+/** One for the whole province, or the share of each, which add up to 1. */
+function readShares(value: unknown, path: string, check: Checker, name: string): string | Record<string, number> {
   if (typeof value !== 'object' || value === null) return check.text(value, path);
   const shares = check.dictionary(value, path, (v, at) => check.positive(v, at));
   const sum = Object.values(shares).reduce((all, share) => all + share, 0);
-  if (Math.abs(sum - 1) > SHARES_PRECISION) check.error(path, `Tổng các phần văn hóa phải bằng 1, đang là ${sum}.`);
+  if (Math.abs(sum - 1) > SHARES_PRECISION) check.error(path, `Tổng các phần ${name} phải bằng 1, đang là ${sum}.`);
   return shares;
 }
 
+/** The names and what every province belongs to. */
+function readBelonging({ json, check }: Document, key: Belonging): { list: Culture[]; provinces: Record<string, string | Record<string, number>> } {
+  const { list, provinces, name } = BELONGINGS[key];
+  if (json[list] === undefined) return { list: [], provinces: {} };
+  return {
+    list: check.list(json[list], list, (item, path) => {
+      const one = check.record(item, path);
+      return { id: check.id(one.id, `${path}.id`), name: check.text(one.name, `${path}.name`) };
+    }),
+    provinces: check.dictionary(json[provinces], provinces, (v, path) => readShares(v, path, check, name)),
+  };
+}
+
+function checkBelonging(campaign: Campaign, key: Belonging, check: Checker): void {
+  const { list, provinces, name } = BELONGINGS[key];
+  const known = new Set(campaign[list].map(({ id }) => id));
+  campaign.factions.forEach((faction, i) => check.known(faction[key], known, `factions[${i}].${key}`, name));
+  for (const [province, given] of Object.entries(campaign[provinces])) {
+    if (typeof given === 'string') check.known(given, known, `${provinces}.${province}`, name);
+    if (typeof given !== 'string') for (const id of Object.keys(given)) check.known(id, known, `${provinces}.${province}.${id}`, name);
+  }
+}
+
 function readCampaign({ json, check }: Document): Campaign {
+  const [cultures, religions] = [readBelonging({ json, check }, 'culture'), readBelonging({ json, check }, 'religion')];
   const campaign: Campaign = {
     map: check.text(json.map, 'map'), rules: check.text(json.rules, 'rules'), units: check.text(json.units, 'units'), symbols: check.text(json.symbols, 'symbols'),
     era: check.text(json.era, 'era'), defaultFaction: check.text(json.defaultFaction, 'defaultFaction'),
     factions: check.list(json.factions, 'factions', (item, path) => {
       const faction = check.record(item, path);
-      return { id: check.id(faction.id, `${path}.id`), name: check.text(faction.name, `${path}.name`), color: check.color(faction.color, `${path}.color`), capital: check.text(faction.capital, `${path}.capital`), culture: json.cultures === undefined ? '' : check.text(faction.culture, `${path}.culture`) };
+      return { id: check.id(faction.id, `${path}.id`), name: check.text(faction.name, `${path}.name`), color: check.color(faction.color, `${path}.color`), capital: check.text(faction.capital, `${path}.capital`), culture: json.cultures === undefined ? '' : check.text(faction.culture, `${path}.culture`), religion: json.religions === undefined ? '' : check.text(faction.religion, `${path}.religion`) };
     }),
     owners: check.dictionary(json.owners, 'owners', (v, path) => check.text(v, path)),
     buildings: check.dictionary(json.buildings, 'buildings', (v, path) => check.list(v, path, (item, at) => check.text(item, at))),
     population: check.dictionary(json.population, 'population', (v, path) => check.integer(v, path, 0, MAX_PEOPLE)),
-    cultures: json.cultures === undefined ? [] : check.list(json.cultures, 'cultures', (item, path) => {
-      const culture = check.record(item, path);
-      return { id: check.id(culture.id, `${path}.id`), name: check.text(culture.name, `${path}.name`) };
-    }),
-    provinceCultures: json.cultures === undefined ? {} : check.dictionary(json.provinceCultures, 'provinceCultures', (v, path) => readCultures(v, path, check)),
+    cultures: cultures.list, provinceCultures: cultures.provinces, religions: religions.list, provinceReligions: religions.provinces,
     regionColors: check.dictionary(json.regionColors, 'regionColors', (v, path) => check.color(v, path)),
     unownedName: json.unownedName === undefined ? 'Vô chủ' : check.text(json.unownedName, 'unownedName'),
     chieftains: readNewcomers(json.chieftains, 'chieftains', check), rebels: readNewcomers(json.rebels, 'rebels', check),
@@ -498,14 +538,7 @@ function readCampaign({ json, check }: Document): Campaign {
   check.unique(campaign.factions, (f) => f.id, (i) => `factions[${i}].id`);
   const factions = new Set(campaign.factions.map((f) => f.id));
   check.known(campaign.defaultFaction, factions, 'defaultFaction', 'phe');
-  if (json.cultures !== undefined) {
-    const cultures = new Set(campaign.cultures.map((culture) => culture.id));
-    campaign.factions.forEach((faction, i) => check.known(faction.culture, cultures, `factions[${i}].culture`, 'văn hóa'));
-    for (const [province, given] of Object.entries(campaign.provinceCultures)) {
-      if (typeof given === 'string') check.known(given, cultures, `provinceCultures.${province}`, 'văn hóa');
-      if (typeof given !== 'string') for (const culture of Object.keys(given)) check.known(culture, cultures, `provinceCultures.${province}.${culture}`, 'văn hóa');
-    }
-  }
+  for (const key of BELONGING_KEYS) if (json[BELONGINGS[key].list] !== undefined) checkBelonging(campaign, key, check);
   for (const [province, owner] of Object.entries(campaign.owners)) check.known(owner, factions, `owners.${province}`, 'phe');
   return campaign;
 }
@@ -518,9 +551,12 @@ function checkReferences(campaign: Campaign, map: MapPack | null, units: UnitsPa
     for (const id of Object.keys(campaign.owners)) check.known(id, provinces, `owners.${id}`, 'tỉnh');
     for (const id of Object.keys(campaign.buildings)) check.known(id, provinces, `buildings.${id}`, 'tỉnh');
     for (const id of Object.keys(campaign.population)) check.known(id, provinces, `population.${id}`, 'tỉnh');
-    for (const id of Object.keys(campaign.provinceCultures)) check.known(id, provinces, `provinceCultures.${id}`, 'tỉnh');
-    const without = campaign.cultures.length > 0 ? [...provinces].filter((id) => !Object.hasOwn(campaign.provinceCultures, id)) : [];
-    if (without.length > 0) check.error('provinceCultures', `Thiếu văn hóa của ${without.length} tỉnh: ${without.slice(0, LISTED_CODES).join(', ')}.`);
+    for (const key of BELONGING_KEYS) {
+      const { list, provinces: field, name } = BELONGINGS[key];
+      for (const id of Object.keys(campaign[field])) check.known(id, provinces, `${field}.${id}`, 'tỉnh');
+      const without = campaign[list].length > 0 ? [...provinces].filter((id) => !Object.hasOwn(campaign[field], id)) : [];
+      if (without.length > 0) check.error(field, `Thiếu ${name} của ${without.length} tỉnh: ${without.slice(0, LISTED_CODES).join(', ')}.`);
+    }
     const empty = [...provinces].filter((id) => !Object.hasOwn(campaign.population, id));
     if (empty.length > 0) check.error('population', `Thiếu số dân của ${empty.length} tỉnh: ${empty.slice(0, LISTED_CODES).join(', ')}.`);
   }

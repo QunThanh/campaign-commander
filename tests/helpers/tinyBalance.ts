@@ -17,7 +17,7 @@ export const tinyBalance: Balance = {
   },
   peace: {
     capitalBase: 10, provinceBase: 2, perBuilding: 1, maxBuildings: 4, menPerPoint: 1000, capitalProgress: 0.5, demandAt: 0.8, normalPriceUpTo: 50,
-    truceTurns: 10, ceasefireMin: 0.05, ceasefireMax: 0.95, ceasefireRetry: 3,
+    truceTurns: 10, ceasefireMin: 0.05, ceasefireMax: 0.95, ceasefireRetry: 3, chancePerPoint: 0.03,
   },
   difficulty: {
     easy: { garrison: 200, chieftainMen: 1000, power: 0.9 }, normal: { garrison: 600, chieftainMen: 1500, power: 1 },
@@ -41,15 +41,21 @@ export const tinyBalance: Balance = {
   relations: {
     start: 10, friend: 30, ally: 60, hatred: -60, driftTurns: 5, effortTurns: 30, maxEfforts: 2, improve: 2, provoke: -5,
     warTarget: -50, warFriends: -20, warHaters: 15, unjustWar: -10, landTaken: -20,
-    allianceTurns: 35, allianceKept: 10, allianceBroken: -40, allianceBrokenOthers: -10, breakTruce: 5, allianceRetry: 5,
+    allianceTurns: 35, allianceKept: 10, allianceBroken: -40, allianceBrokenOthers: -10, breakTruce: 5, allianceRetry: 5, renewBase: 0.5, renewPerPoint: 0.005, renewAsk: 0.5,
   },
   alliance: {
     base: 0.4, perPoint: 0.01, sameCulture: 0.2, otherCulture: -0.2, commonEnemy: 0.2, warOnFriend: -0.3, alliedWithHated: -0.3, weak: -0.15, weakBelow: 0.5,
     min: 0.05, max: 0.95,
   },
   vassals: {
-    chanceFactor: 2, chanceMin: 0.05, chanceMax: 0.95, retry: 5, peaceShare: 0.5, tribute: 0.2, restlessTurns: 5,
-    annexTurns: 8, annexAt: 60, annexPerPoint: 300, annexIncomeShare: 0.4,
+    chanceFactor: 2, chanceMin: 0.05, chanceMax: 0.95, retry: 5, peaceShare: 0.5, tribute: 0.2, restlessTurns: 7,
+    annexTurns: 5, annexAt: 60, annexPerPoint: 300, annexIncomeShare: 0.4,
+    annexIncomeTurns: 8, allyTurns: 5, strengthAt: 0.8, serveTurns: 5, warnAgain: 2, agreeBase: 0.5, agreePerPoint: 0.01, agreeMax: 0.9,
   },
+  vote: {
+    base: 50, perOpinion: 0.5, culture: 15, religion: 10, stabilityFrom: 75, perStability: 0.4, peoplePerPoint: 3000, peopleMax: 15, capital: 15, passAt: 50,
+    step: 10, stepPrice: 0.1, stepMost: 3, maxAdded: 20, spareTurns: 5, maxWishes: 3, warnTurns: 3,
+  },
+  tickets: { start: 2, most: 4, every: 5 },
   boons: { kho: { kind: 'money', value: 500, buildings: [] }, trai: { kind: 'build', value: 0.4, buildings: ['trai'] } },
 };

@@ -1,6 +1,7 @@
 import { enemiesOf, hostile } from '../../../../src/core/diplomacy.ts';
 import { wagesOf } from '../../../../src/core/economy.ts';
 import { isHome, largest } from '../../../../src/core/recruit.ts';
+import { missingOf, pledged, pledgedBy } from '../../../../src/core/pledges.ts';
 import { opinionOf, owedBy } from '../../../../src/core/relations.ts';
 import { totalOf, type World } from '../../../../src/core/rules.ts';
 import { holderOf, type CorpsKind, type GameState } from '../../../../src/core/state.ts';
@@ -16,7 +17,9 @@ const WORTH_OF_A_PERSON = 0.5;
 const BORDER_EVERY = 3;
 
 /** Its money without what it still has to pay for countries it is buying. */
-export const spendable = (s: GameState, faction: number): number => Math.max(0, (s.factions[faction]?.money ?? 0) - owedBy(s, faction));
+const unowed = (s: GameState, faction: number): number => Math.max(0, (s.factions[faction]?.money ?? 0) - owedBy(s, faction));
+/** And without what it has promised to build. */
+export const spendable = (w: World, s: GameState, faction: number): number => Math.max(0, unowed(s, faction) - pledgedBy(w, s, faction));
 
 /** `money` is what may be spent. */
 export interface Purse { income: number; wages: number; money: number }
@@ -25,8 +28,8 @@ export interface Plan { province: number; building: string }
 /** What every faction earns, owes and has, in one pass over map and corps. */
 export function purses(w: World, s: GameState): Purse[] {
   const incomes = w.rules.economy.incomes(w, s).map(totalOf);
-  const wages = wagesOf(w, s);
-  return s.factions.map((_, i) => ({ income: incomes[i] ?? 0, wages: wages[i] ?? 0, money: spendable(s, i) }));
+  const [wages, promised] = [wagesOf(w, s), pledged(w, s)];
+  return s.factions.map((_, i) => ({ income: incomes[i] ?? 0, wages: wages[i] ?? 0, money: Math.max(0, unowed(s, i) - (promised[i] ?? 0)) }));
 }
 
 /** What new men would cost every turn. */
@@ -84,6 +87,16 @@ export function buildingPlans(w: World, s: GameState, faction: number, purse: Pu
     return true;
   };
   const everywhere = (building: string): Plan[] => home.map((province) => ({ province, building }));
+
+  // Promises come first, and their money is not part of the purse.
+  let aside = Math.min(unowed(s, faction), pledgedBy(w, s, faction));
+  for (const province of home) {
+    const building = missingOf(s, province).find((one) => isPossible({ province, building: one }));
+    if (building === undefined || priceOf(building) > aside) continue;
+    plans.push({ province, building });
+    idle.delete(province);
+    aside -= priceOf(building);
+  }
 
   if (!hasAnywhere(buildings.barracks)) everywhere(buildings.barracks).some(start);
 

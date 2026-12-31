@@ -3,13 +3,14 @@ import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
 import { placeAt } from './places.ts';
 import { pairKey, pairOf } from './relations.ts';
-import { menOf, type Annexation, type Assimilation, type Corps, type Effort, type Faction, type GameState, type History, type Order, type Pact, type Stake, type Unit, type War, type Work } from './state.ts';
+import { menOf, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Effort, type Faction, type GameState, type History, type Order, type Pact, type PeaceOffer, type Pledge, type Refusal, type Stake, type Unit, type War, type Work } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
 const ORDERS = ['attack', 'move', 'bombard', 'defend', 'merge'] as const;
 const EFFORTS = ['improve', 'provoke'] as const;
 const OUTCOMES = ['won', 'lost'] as const;
+const PACT_KINDS = ['alliance', 'truce'] as const;
 const WAYS = ['taken', 'joined'] as const;
 const SHARES_PRECISION = 0.001;
 const MOST_STABLE = 100;
@@ -30,6 +31,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
   const faction = (index: number): string => s.factions[index]?.id ?? '';
   const power = (value: number | undefined): string | null => (value ? faction(value - 1) : null);
   const sides = (pair: [number, number]) => pair.map(faction);
+  const byProvince = (prices: Record<number, number>) => Object.fromEntries(Object.entries(prices).map(([index, price]) => [province(Number(index)), price]));
   const pact = (one: Pact) => ({ sides: sides(one.sides), until: one.until });
   const stake = (one: Stake) => ({ ...one, capital: province(one.capital), land: Object.fromEntries(Object.entries(one.land).map(([index, points]) => [province(Number(index)), points])) });
   const order = (one: Order | null) => (one && 'to' in one ? { ...one, to: place(one.to) } : one);
@@ -41,7 +43,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     provinces: Object.fromEntries(bundle.map.provinces.map(({ id }, i) => [id, {
       owner: power(s.owner[i]), occupier: power(s.occupier[i]), buildings: s.buildings[i] ?? [], wall: s.wall[i] ?? 0,
       militiaLost: s.militiaLost[i] ?? 0, repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, garrison: s.garrison[i] ?? 0,
-      people: s.people[i] ?? 0, peak: s.peak[i] ?? 0, cultures: s.cultures[i] ?? {},
+      people: s.people[i] ?? 0, peak: s.peak[i] ?? 0, cultures: s.cultures[i] ?? {}, pledge: s.pledges[i] ?? null,
     }])),
     corps: s.corps.map((one) => ({
       ...one, faction: faction(one.faction), at: place(one.at), cameFrom: one.cameFrom === null ? null : place(one.cameFrom), order: order(one.order),
@@ -49,11 +51,13 @@ export function toSave(bundle: Bundle, s: GameState): string {
     })),
     nextCorpsId: s.nextCorpsId,
     wars: s.wars.map((war) => ({ sides: sides(war.sides), since: war.since, stakes: war.stakes.map(stake) })),
-    alliances: s.alliances.map(pact), truces: s.truces.map(pact), refusals: s.refusals.map(pact),
+    alliances: s.alliances.map((one) => ({ ...pact(one), since: one.since })), truces: s.truces.map(pact), refusals: s.refusals.map((one) => ({ ...pact(one), ...(one.isRenewal ? { isRenewal: true } : {}) })),
     opinions: Object.entries(s.opinions).map(([key, value]) => ({ sides: sides(pairOf(key)), value })),
     efforts: s.efforts.map((one) => ({ ...one, from: faction(one.from), to: faction(one.to) })),
-    annexations: s.annexations.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of) })),
-    ceasefireOffers: s.ceasefireOffers.map(faction), boons: s.boons, story: s.story, autoRepair: s.autoRepair,
+    annexations: s.annexations.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of), prices: byProvince(one.prices) })),
+    consents: s.consents.map(({ by, of, prices }) => ({ by: faction(by), of: faction(of), ...(prices ? { prices: byProvince(prices) } : {}) })),
+    ballots: s.ballots.map((one) => ({ ...one, by: faction(one.by), of: faction(one.of), open: one.open.map((vote) => ({ ...vote, province: province(vote.province) })) })),
+    peaceOffers: s.peaceOffers.map(({ from, terms }) => ({ from: faction(from), terms: terms && { take: terms.take.map(province), give: terms.give.map(province), money: terms.money } })), renewals: s.renewals.map((one) => ({ ...one, by: faction(one.by) })), boons: s.boons, story: s.story, autoRepair: s.autoRepair,
     history: {
       since: s.history.since, first: Object.fromEntries(s.history.first.map((owner, i) => [province(i), power(owner)])),
       changes: s.history.changes.map((one) => ({ ...one, province: province(one.province), owner: power(one.owner) })),
@@ -135,6 +139,18 @@ class Reader {
     return { sides: this.pair(json.sides, `${path}.sides`), until: this.count(json.until, `${path}.until`) };
   };
 
+  private readonly refusal = (value: unknown, path: string): Refusal => {
+    const pact = this.pact(value, path);
+    return this.check.record(value, path).isRenewal === true ? { ...pact, isRenewal: true } : pact;
+  };
+
+  private readonly alliance = (value: unknown, path: string): Alliance => {
+    const pact = this.pact(value, path);
+    const { since } = this.check.record(value, path);
+    // It may have begun before the game did, in the eyes of older games.
+    return { ...pact, since: since === undefined ? pact.until - this.balance.relations.allianceTurns : this.check.integer(since, `${path}.since`, -WHOLE, WHOLE) };
+  };
+
   private readonly opinion = (value: unknown, path: string): [string, number] => {
     const json = this.check.record(value, path);
     const [a, b] = this.pair(json.sides, `${path}.sides`);
@@ -147,10 +163,56 @@ class Reader {
     return { from, to, kind: this.check.oneOf(json.kind, `${path}.kind`, EFFORTS), until: this.count(json.until, `${path}.until`) };
   };
 
-  private readonly annexation = (value: unknown, path: string): Annexation => {
+  /** `owner` as in the state. In older games a country was bought as a whole: all its land shares what is left to pay. */
+  private annexation(value: unknown, path: string, owner: number[]): Annexation {
     const json = this.check.record(value, path);
     const [by, of] = this.pair([json.by, json.of], path);
-    return { by, of, left: this.check.integer(json.left, `${path}.left`, 1, WHOLE), perTurn: this.count(json.perTurn, `${path}.perTurn`) };
+    const [left, perTurn] = [this.count(json.left, `${path}.left`), this.count(json.perTurn, `${path}.perTurn`)];
+    if (json.prices !== undefined) {
+      return { by, of, left, perTurn, prices: this.prices(json.prices, `${path}.prices`) };
+    }
+    const theirs = owner.flatMap((one, province) => (one === of + 1 ? [province] : []));
+    return { by, of, left, perTurn, prices: Object.fromEntries(theirs.map((province) => [province, (left * perTurn) / theirs.length])) };
+  }
+
+  /** Buildings that people wish for; those that are gone are forgotten. */
+  private wishes(value: unknown, path: string): string[] {
+    return this.check.list(value, path, (item, at) => (typeof item === 'string' && this.retired.has(item) ? '' : this.known(item, this.buildings, at))).filter((id) => id !== '');
+  }
+
+  private readonly ballot = (value: unknown, path: string): Ballot => {
+    const json = this.check.record(value, path);
+    const [by, of] = this.pair([json.by, json.of], path);
+    const open = this.check.list(json.open, `${path}.open`, (item, at) => {
+      const vote = this.check.record(item, at);
+      return { province: this.province(vote.province, `${at}.province`), percent: this.count(vote.percent, `${at}.percent`), price: this.amount(vote.price, `${at}.price`), wishes: this.wishes(vote.wishes, `${at}.wishes`) };
+    });
+    return { by, of, bought: this.count(json.bought, `${path}.bought`), open };
+  };
+
+  /** What a province was promised. Older games did not know promises. */
+  private pledge(value: unknown, path: string): Pledge | null {
+    if (value === undefined || value === null) return null;
+    const json = this.check.record(value, path);
+    return { wishes: this.wishes(json.wishes, `${path}.wishes`), left: this.check.integer(json.left, `${path}.left`, 1, WHOLE) };
+  }
+
+  private readonly peaceOffer = (value: unknown, path: string): PeaceOffer => {
+    const json = this.check.record(value, path);
+    const from = this.faction(json.from, `${path}.from`);
+    if (json.terms === null) return { from, terms: null };
+    const terms = this.check.record(json.terms, `${path}.terms`);
+    const land = (side: 'take' | 'give') => this.check.list(terms[side], `${path}.terms.${side}`, this.province);
+    return { from, terms: { take: land('take'), give: land('give'), money: this.check.integer(terms.money, `${path}.terms.money`, -WHOLE, WHOLE) } };
+  };
+
+  private readonly prices = (value: unknown, path: string): Record<number, number> =>
+    Object.fromEntries(Object.entries(this.check.dictionary(value, path, this.amount)).map(([id, price]) => [this.province(id, path), price]));
+
+  private readonly consent = (value: unknown, path: string): Consent => {
+    const json = this.check.record(value, path);
+    const [by, of] = this.pair([json.by, json.of], path);
+    return json.prices === undefined ? { by, of } : { by, of, prices: this.prices(json.prices, `${path}.prices`) };
   };
 
   private readonly stake = (value: unknown, path: string): Stake => {
@@ -256,10 +318,11 @@ class Reader {
       taxLevel, taxed: this.taxed(json.taxed, taxLevel, `${path}.taxed`),
       isRebel: json.isRebel === undefined ? false : this.flag(json.isRebel, `${path}.isRebel`),
       // Who obeys whom is read by lords(), when all countries are known.
-      lord: null, restless: json.restless === undefined ? 0 : this.count(json.restless, `${path}.restless`),
+      lord: null, sworn: json.sworn === undefined ? 0 : this.count(json.sworn, `${path}.sworn`), restless: json.restless === undefined ? 0 : this.count(json.restless, `${path}.restless`),
       // Nobody could owe anything in older games.
       debt: json.debt === undefined ? 0 : this.count(json.debt, `${path}.debt`),
       isSinking: json.isSinking === undefined ? false : this.flag(json.isSinking, `${path}.isSinking`),
+      tickets: json.tickets === undefined ? this.balance.tickets.start : this.count(json.tickets, `${path}.tickets`),
     };
   };
 
@@ -339,7 +402,7 @@ class Reader {
     return share;
   }
 
-  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'militiaLost' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'garrison' | 'people' | 'peak' | 'cultures'> {
+  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'militiaLost' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'garrison' | 'people' | 'peak' | 'cultures' | 'pledges'> {
     const json = this.check.record(value, 'provinces');
     for (const id of Object.keys(json)) this.province(id, 'provinces');
     const isNew = (id: string) => json[id] === undefined;
@@ -351,13 +414,13 @@ class Reader {
         owner: this.power(row.owner, `${path}.owner`), occupier: this.power(row.occupier, `${path}.occupier`),
         buildings: this.standing(row.buildings, `${path}.buildings`),
         wall: this.amount(row.wall, `${path}.wall`), militiaLost: this.missing(row.militiaLost, `${path}.militiaLost`), repairing: this.flag(row.repairing, `${path}.repairing`), work: this.work(row.work, `${path}.work`), stability: this.calm(row.stability, `${path}.stability`), assimilation: this.change(row.assimilation, `${path}.assimilation`), garrison: this.count(row.garrison, `${path}.garrison`),
-        ...this.peopleOf(row, id), cultures: this.shares(row.cultures, id),
+        ...this.peopleOf(row, id), cultures: this.shares(row.cultures, id), pledge: this.pledge(row.pledge, `${path}.pledge`),
       };
     });
     return {
       owner: rows.map((row) => row.owner), occupier: rows.map((row) => row.occupier), buildings: rows.map((row) => row.buildings),
       wall: rows.map((row) => row.wall), militiaLost: rows.map((row) => row.militiaLost), repairing: rows.map((row) => row.repairing), works: rows.map((row) => row.work), stability: rows.map((row) => row.stability), assimilation: rows.map((row) => row.assimilation), garrison: rows.map((row) => row.garrison),
-      people: rows.map((row) => row.people), peak: rows.map((row) => row.peak), cultures: rows.map((row) => row.cultures),
+      people: rows.map((row) => row.people), peak: rows.map((row) => row.peak), cultures: rows.map((row) => row.cultures), pledges: rows.map((row) => row.pledge),
     };
   }
 
@@ -396,15 +459,24 @@ class Reader {
     const highest = corps.reduce((most, one) => Math.max(most, one.id), 0);
     const asked = Object.entries(check.dictionary(json.allianceAsked, 'allianceAsked', this.count));
     const [turn, land] = [check.integer(json.turn, 'turn', 1, WHOLE), this.land(json.provinces)];
+    const annexations = json.annexations === undefined ? [] : check.list(json.annexations, 'annexations', (item, path) => this.annexation(item, path, land.owner));
     return {
       turn, random: this.count(json.random, 'random'),
       difficulty: check.oneOf(json.difficulty, 'difficulty', DIFFICULTIES), player,
       factions, ...land, corps, nextCorpsId: check.integer(json.nextCorpsId, 'nextCorpsId', highest + 1, WHOLE),
-      wars: check.list(json.wars, 'wars', this.war), alliances: check.list(json.alliances, 'alliances', this.pact),
-      truces: check.list(json.truces, 'truces', this.pact), refusals: check.list(json.refusals, 'refusals', this.pact),
+      ballots: json.ballots === undefined ? [] : check.list(json.ballots, 'ballots', this.ballot),
+      wars: check.list(json.wars, 'wars', this.war), alliances: check.list(json.alliances, 'alliances', this.alliance),
+      truces: check.list(json.truces, 'truces', this.pact), refusals: check.list(json.refusals, 'refusals', this.refusal),
       opinions: Object.fromEntries(check.list(json.opinions, 'opinions', this.opinion)), efforts: check.list(json.efforts, 'efforts', this.effort),
-      annexations: json.annexations === undefined ? [] : check.list(json.annexations, 'annexations', this.annexation),
-      ceasefireOffers: check.list(json.ceasefireOffers, 'ceasefireOffers', this.faction),
+      annexations,
+      // Whoever was being bought before had not been asked, and is not asked afterwards.
+      consents: json.consents === undefined ? annexations.map(({ by, of }) => ({ by, of })) : check.list(json.consents, 'consents', this.consent),
+      // Before there were terms, only a white peace could be offered.
+      peaceOffers: json.peaceOffers === undefined ? check.list(json.ceasefireOffers, 'ceasefireOffers', this.faction).map((from) => ({ from, terms: null })) : check.list(json.peaceOffers, 'peaceOffers', this.peaceOffer),
+      renewals: json.renewals === undefined ? [] : check.list(json.renewals, 'renewals', (item, path) => {
+        const one = check.record(item, path);
+        return { by: this.faction(one.by, `${path}.by`), kind: check.oneOf(one.kind, `${path}.kind`, PACT_KINDS) };
+      }),
       allianceAsked: Object.fromEntries(asked.map(([id, turn]) => [this.faction(id, 'allianceAsked'), turn])),
       autoRepair: json.autoRepair === undefined ? false : this.flag(json.autoRepair, 'autoRepair'),
       outcome: json.outcome === null ? null : check.oneOf(json.outcome, 'outcome', OUTCOMES),

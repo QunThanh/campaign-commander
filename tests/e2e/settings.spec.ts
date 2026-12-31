@@ -172,11 +172,11 @@ test('a pop-up shows the keys of its own buttons', async () => {
     s.owner = [1, 1, 1, 2];
     const stake = { land: {}, capital: 0, landPoints: 60, men: 20_000, killed: 0 };
     s.wars = [{ sides: [0, 1], since: 1, stakes: [stake, { ...stake, capital: 3 }] }];
-    s.ceasefireOffers = [1];
+    s.peaceOffers = [{ from: 1, terms: null }];
   });
   await stopReady(page);
   await page.keyboard.down(COMMAND);
-  await expect.poll(async () => (await signsOf(page)).filter((sign) => /ngưng chiến|Vẫn đánh|Để đó/.test(sign)).map((sign) => sign.split('=')[1])).toEqual(['1', '2', 'Esc']);
+  await expect.poll(async () => (await signsOf(page)).filter((sign) => /hòa trắng|Vẫn đánh|Để đó/.test(sign)).map((sign) => sign.split('=')[1])).toEqual(['1', '2', 'Esc']);
   await page.keyboard.up(COMMAND);
   expect((await stateOf(page)).turn).toBe(1);
   await close();
@@ -211,7 +211,8 @@ const loseLand = (page: Page) => changeState(page, (s) => {
 test('what does not stop the time is only told in the log, also after the app was closed', async () => {
   const { app, page, userData } = await open();
   await button(page, 'Cài đặt').click();
-  await expect(settings(page).getByRole('checkbox', { name: 'Xin ngưng chiến (luôn dừng)' })).toBeDisabled();
+  await expect(settings(page).getByRole('checkbox', { name: 'Đề nghị hòa (luôn dừng)' })).toBeDisabled();
+  await expect(checkOf(page, 'Kết quả bầu cử (luôn dừng)')).toBeDisabled();
   await checkOf(page, 'Mất tỉnh').uncheck();
   await app.close();
 
@@ -251,16 +252,16 @@ test('the speed is remembered, but the days wait to be let run', async () => {
 test('the keys and what stops the time go back to their defaults apart from each other', async () => {
   const { page, close } = await open();
   await button(page, 'Cài đặt').click();
-  await checkOf(page, 'Ngưng chiến').uncheck();
+  await checkOf(page, 'Hòa bình').uncheck();
   await keyOf(page, 'Tiến công').click();
   await page.keyboard.press('j');
   await button(page, 'Về mặc định').click();
   await expect(keyOf(page, 'Tiến công')).toHaveText('A');
-  await expect(checkOf(page, 'Ngưng chiến')).not.toBeChecked();
+  await expect(checkOf(page, 'Hòa bình')).not.toBeChecked();
   await keyOf(page, 'Tiến công').click();
   await page.keyboard.press('j');
   await button(page, 'Dừng khi có mọi việc').click();
-  await expect(checkOf(page, 'Ngưng chiến')).toBeChecked();
+  await expect(checkOf(page, 'Hòa bình')).toBeChecked();
   await expect(keyOf(page, 'Tiến công')).toHaveText('J');
   await close();
 });

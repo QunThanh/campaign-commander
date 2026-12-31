@@ -26,7 +26,7 @@ export function newsSound(me: number, events: readonly TurnEvent[]): SoundId | n
   const has = (isMeant: (event: TurnEvent) => boolean) => events.some(isMeant);
   if (has((event) => event.type === 'warDeclared' && event.by === me)) return 'declare';
   if (has((event) => event.type === 'sworn' && event.lord === me)) return 'vassal';
-  if (has((event) => event.type === 'allied' && event.accepted && [event.by, event.with].includes(me))) return 'ally';
+  if (has((event) => (event.type === 'allied' || event.type === 'renewed') && event.accepted && [event.by, event.with].includes(me))) return 'ally';
   return has((event) => event.type === 'peace' && event.winner === me) ? 'peace' : null;
 }
 

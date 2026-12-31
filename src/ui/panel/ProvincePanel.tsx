@@ -11,7 +11,7 @@ import { Banner, Icon, PackSymbol } from '../art.tsx';
 import { useButtonKey } from '../keys.ts';
 import type { RunningClock } from '../runningClock.ts';
 import type { Selection } from '../selection.ts';
-import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, lengthWords, mainCultureWords, numberWords, priceWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
+import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, lengthWords, mainCultureWords, numberWords, pledgeWords, priceWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
 import { Act, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
 import { RaisePage } from './RaisePage.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
@@ -57,6 +57,7 @@ export function ProvincePanel(props: Props) {
   const onCancel = () => { onCancelling(null); onCommand({ type: 'cancelBuild', province: index }); };
   const wall = built.includes(balance.buildings.wall) ? (state.wall[index] ?? 0) : null;
   const [isRepairing, repair] = [isHeld(state, index) && (state.repairing[index] ?? false), repairStep(world, state, index)];
+  const pledge = pledgeWords(world, state, index);
   const cultures = state.cultures[index] ?? {};
   // Occupied land gives its owner nothing and nobody is born there.
   const { tax, buildings: earned, ports } = world.rules.economy.provinceIncome(world, state, index);
@@ -88,6 +89,7 @@ export function ProvincePanel(props: Props) {
             { name: TEXT.province.terrain, value: TERRAIN_NAMES[province.terrain] },
           ]}
         />
+        {isMine && pledge && <p className={pledge.isUrgent ? 'problem' : 'muted'}>{pledge.text}</p>}
         {isMine && <Mood game={game} province={index} />}
         {Object.keys(cultures).length > 1 && <p className="muted">{cultureWords(bundle, cultures)}</p>}
         {wall !== null && wall < 100 && isHeld(state, index) && (

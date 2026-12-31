@@ -115,12 +115,12 @@ test('a double click on the button that ends the turn does not skip it, and no o
 test('an offer that comes in the same turn waits as well', async () => {
   const game = await open();
   const { page, close } = game;
-  await endTurn(page, victory(game), (s) => { s.ceasefireOffers = [s.player === 0 ? 1 : 0]; });
+  await endTurn(page, victory(game), (s) => { s.peaceOffers = [{ from: s.player === 0 ? 1 : 0, terms: null }]; });
   await expect(scene(page)).toBeVisible();
   await page.waitForTimeout(900);
   await expect(popup(page)).toHaveCount(0);
   await expect(page.locator('.waiting')).toHaveCount(0);
-  await expect(popup(page)).toContainText('xin ngưng chiến');
+  await expect(popup(page)).toContainText('xin hòa trắng');
   await close();
 });
 

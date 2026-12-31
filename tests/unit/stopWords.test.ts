@@ -27,18 +27,69 @@ const occupied = (province: number): TurnEvent => ({ type: 'occupied', province,
 test('an offer of peace', () => {
   const { s, told } = board();
   s.turn = 13;
-  s.ceasefireOffers = [1];
+  s.peaceOffers = [{ from: 1, terms: null }];
   s.occupier[3] = 1;
   s.occupier[1] = s.occupier[2] = 2;
   expect(told([])).toEqual([{
-    title: 'foe xin ngưng chiến', text: 'Đồng ý thì chiến tranh kết thúc, hai bên trả lại đất đã chiếm của nhau.',
+    title: 'foe xin hòa trắng', text: 'Đồng ý thì chiến tranh kết thúc, hai bên trả lại đất đã chiếm của nhau. Họ trả 1.500 tiền.',
     figures: ['Bạn đang chiếm của họ: 1 tỉnh', 'Họ đang chiếm của bạn: 2 tỉnh !', 'Đã đánh nhau: 12 lượt'],
-    acts: ['Đồng ý ngưng chiến: Lấy lại 2 tỉnh, trả 1 tỉnh', 'Vẫn đánh: Từ chối, chiến tranh tiếp tục'],
+    acts: ['Đồng ý hòa trắng: Lấy lại 2 tỉnh, trả 1 tỉnh, họ trả 1.500 tiền', 'Vẫn đánh: Từ chối, chiến tranh tiếp tục'],
   }]);
   s.occupier[3] = 0;
-  expect(told([])[0]?.acts[0]).toBe('Đồng ý ngưng chiến: Lấy lại 2 tỉnh');
+  expect(told([])[0]?.acts[0]).toBe('Đồng ý hòa trắng: Lấy lại 2 tỉnh, bạn trả 1.500 tiền');
   s.occupier.fill(0);
-  expect(told([])[0]).toMatchObject({ figures: ['Bạn đang chiếm của họ: 0 tỉnh', 'Họ đang chiếm của bạn: 0 tỉnh', 'Đã đánh nhau: 12 lượt'], acts: ['Đồng ý ngưng chiến: Chiến tranh kết thúc', 'Vẫn đánh: Từ chối, chiến tranh tiếp tục'] });
+  expect(told([])[0]?.text).toContain('Không ai trả tiền.');
+  expect(told([])[0]).toMatchObject({ figures: ['Bạn đang chiếm của họ: 0 tỉnh', 'Họ đang chiếm của bạn: 0 tỉnh', 'Đã đánh nhau: 12 lượt'], acts: ['Đồng ý hòa trắng: Chiến tranh kết thúc', 'Vẫn đánh: Từ chối, chiến tranh tiếp tục'] });
+});
+
+test('an offer of peace with terms, and why it cannot be accepted any more', () => {
+  const { s, told } = board();
+  s.occupier[1] = s.occupier[2] = 2;
+  s.occupier[3] = 1;
+  s.peaceOffers = [{ from: 1, terms: { take: [2], give: [3], money: 600 } }];
+  const offer = 'Họ muốn: EDGE và 600 tiền. Bạn được: NEAR. Đất chiếm còn lại thì trả nhau. Hòa bình 10 lượt.';
+  expect(told([])[0]).toMatchObject({ title: 'foe muốn đàm phán hòa', text: offer, acts: ['Đồng ý: Mất 1 tỉnh, được 1 tỉnh, lấy lại 1 tỉnh, bạn trả 600 tiền', 'Vẫn đánh: Từ chối, chiến tranh tiếp tục'] });
+  s.factions[0]!.money = 100;
+  expect(told([])[0]).toMatchObject({ text: `${offer} Chưa đồng ý được: Bên trả không có đủ tiền.`, acts: ['Vẫn đánh: Từ chối, chiến tranh tiếp tục'] });
+  s.peaceOffers = [{ from: 1, terms: { take: [], give: [], money: -600 } }];
+  expect(told([])[0]).toMatchObject({ text: 'Họ muốn: không gì cả. Bạn được: 600 tiền. Đất chiếm còn lại thì trả nhau. Hòa bình 10 lượt.' });
+});
+
+test('peace with terms', () => {
+  const { s, told } = board();
+  s.wars = [];
+  expect(told([{ type: 'settled', by: 1, with: 0, take: [2], give: [3], money: 600 }])[0]).toMatchObject({ title: 'foe ký hòa với bạn', text: 'Chiến tranh kết thúc. Bạn nhận NEAR. foe nhận EDGE và 600 tiền. Đất chiếm còn lại đã trả nhau.' });
+  expect(told([{ type: 'settled', by: 0, with: 1, take: [], give: [], money: 600 }])[0]).toMatchObject({ text: 'Chiến tranh kết thúc. Bạn nhận 600 tiền. Đất chiếm còn lại đã trả nhau.' });
+  expect(told([{ type: 'ceasefire', sides: [0, 1], payer: 0, money: 900 }])[0]).toMatchObject({ text: 'Chiến tranh kết thúc. Hai bên đã trả lại đất chiếm của nhau. Bạn đã trả 900 tiền.' });
+});
+
+test('an alliance or a peace in its last turn', () => {
+  const { s, w, told } = board();
+  s.wars = [];
+  s.turn = 39;
+  s.alliances = [{ sides: [0, 2], until: 40, since: 5 }];
+  s.opinions = { '0-2': 70 };
+  Object.assign(s.factions[0]!, { tickets: 2 });
+  const chance = Math.round(w.rules.relations.allianceChance(w, s, 0, 2).chance * 100);
+  const text = 'Hết hạn thì hai bên không còn đi qua đất nhau và không còn đánh cùng nhau. Gia hạn được thì thêm 35 lượt.';
+  expect(told([])).toEqual([{
+    title: 'Liên minh với third hết hạn sau lượt này', text, figures: ['Thân thiện: 70', 'Phiếu ngoại giao: 2'], acts: [`Tái liên minh: 1 phiếu · nhận lời ${chance}%`, 'Xem nước này'],
+  }]);
+  s.factions[0]!.tickets = 0;
+  expect(told([])[0]).toMatchObject({ text: `${text} Chưa gia hạn được: Hết phiếu ngoại giao.`, figures: ['Thân thiện: 70', 'Phiếu ngoại giao: 0 !'], acts: ['Xem nước này'] });
+  s.renewals = [{ by: 2, kind: 'alliance' }];
+  expect(told([])[0]).toMatchObject({ text: `Họ muốn gia hạn. ${text}`, acts: ['Tái liên minh: Họ muốn gia hạn, không tốn phiếu', 'Xem nước này'] });
+  // They have asked, so a little less friendliness since then changes nothing.
+  s.opinions = { '0-2': 59 };
+  expect(told([])[0]).toMatchObject({ text: `Họ muốn gia hạn. ${text}`, acts: ['Tái liên minh: Họ muốn gia hạn, không tốn phiếu', 'Xem nước này'] });
+  s.renewals = [];
+  expect(told([])[0]).toMatchObject({ text: `${text} Chưa gia hạn được: Hai bên chưa đủ thân thiện.`, acts: ['Xem nước này'] });
+  Object.assign(s, { alliances: [], renewals: [], truces: [{ sides: [0, 1], until: 40 }] });
+  s.factions[0]!.tickets = 1;
+  expect(told([])).toEqual([{
+    title: 'Hòa bình với foe hết hạn sau lượt này', text: 'Hết hạn thì hai bên lại tuyên chiến với nhau được. Gia hạn được thì thêm 10 lượt.', figures: ['Thân thiện: 10', 'Phiếu ngoại giao: 1'],
+    acts: ['Gia hạn hòa bình: 1 phiếu · nhận lời 55%', 'Xem nước này'],
+  }]);
 });
 
 test('a declaration of war, and an enemy through the war of somebody else', () => {
@@ -71,12 +122,12 @@ test('land that was lost', () => {
   s.occupier[2] = 2;
   const chance = Math.round(w.rules.peace.ceasefireChance(w, s, 0, 1) * 100);
   expect(told([fight(2, { won: true, defendersLost: 1900 }), occupied(2)])).toEqual([{
-    title: 'foe chiếm EDGE', text: 'Tỉnh đang bị tạm chiếm: bạn không thu thuế và không tuyển quân ở đó được. Lấy lại, hoặc ngưng chiến thì họ phải trả.',
-    figures: ['Bạn mất: 1.900 quân !', 'Quân của bạn gần nhất: Quân đoàn 3, 3.000'], acts: ['Đánh lấy lại: Quân đoàn 3 tiến công EDGE', `Xin ngưng chiến: Khả năng họ nhận: ${chance}%`],
+    title: 'foe chiếm EDGE', text: 'Tỉnh đang bị tạm chiếm: bạn không thu thuế và không tuyển quân ở đó được. Lấy lại, hoặc hòa trắng thì họ phải trả.',
+    figures: ['Bạn mất: 1.900 quân !', 'Quân của bạn gần nhất: Quân đoàn 3, 3.000'], acts: ['Đánh lấy lại: Quân đoàn 3 tiến công EDGE', `Xin hòa trắng: Khả năng họ nhận: ${chance}%, bạn trả 900 tiền`],
   }]);
   s.occupier[1] = s.occupier[0] = 2;
   expect(told([occupied(2), occupied(1), occupied(0)])[0]).toMatchObject({
-    title: 'foe chiếm 3 tỉnh của bạn', text: 'EDGE, FIELD và HOME đang bị tạm chiếm: bạn không thu thuế và không tuyển quân ở đó được. Lấy lại, hoặc ngưng chiến thì họ phải trả.',
+    title: 'foe chiếm 3 tỉnh của bạn', text: 'EDGE, FIELD và HOME đang bị tạm chiếm: bạn không thu thuế và không tuyển quân ở đó được. Lấy lại, hoặc hòa trắng thì họ phải trả.',
   });
   // What was only occupied by the player goes back to its owner for good.
   expect(told([fight(3, { won: true })])[0]).toMatchObject({ title: 'foe chiếm NEAR', text: 'Bạn không còn giữ NEAR.' });
@@ -108,8 +159,8 @@ test('peace, as an equal and as the loser', () => {
   const { s, told } = board();
   s.wars = [];
   s.truces = [{ sides: [0, 1], until: s.turn + 35 }];
-  expect(told([{ type: 'ceasefire', sides: [0, 1] }])).toEqual([{
-    title: 'foe nhận ngưng chiến', text: 'Chiến tranh kết thúc. Hai bên đã trả lại đất chiếm của nhau.', figures: ['Thân thiện: 10', 'Hòa ước giữ: 35 lượt'], acts: ['Cải thiện quan hệ: Với foe', 'Xem nước này'],
+  expect(told([{ type: 'ceasefire', sides: [0, 1], payer: null, money: 0 }])).toEqual([{
+    title: 'foe nhận hòa trắng', text: 'Chiến tranh kết thúc. Hai bên đã trả lại đất chiếm của nhau.', figures: ['Thân thiện: 10', 'Hòa ước giữ: 35 lượt'], acts: ['Cải thiện quan hệ: Với foe', 'Xem nước này'],
   }]);
   const peace: TurnEvent = { type: 'peace', winner: 1, loser: 0, provinces: [2], men: 0, money: 600 };
   expect(told([peace])).toEqual([{
@@ -125,7 +176,6 @@ test('friends who go their own way', () => {
   const acts = ['Cải thiện quan hệ: Với third', 'Xem nước này'];
   const text = 'Hai bên không còn đi qua đất nhau và không còn đánh cùng nhau.';
   expect(told([{ type: 'allianceEnded', sides: [0, 2], by: 2 }])).toEqual([{ title: 'third hủy liên minh với bạn', text, figures, acts }]);
-  expect(told([{ type: 'allianceEnded', sides: [2, 0], by: null }])).toEqual([{ title: 'Liên minh với third đã hết hạn', text, figures, acts }]);
   expect(told([{ type: 'annexStopped', by: 0, of: 2, why: 'money' }])).toEqual([{
     title: 'Dừng nhập đất của third', text: 'Việc nhập đất của third dừng vì không đủ tiền. Tiền đã trả mất.', figures: ['Thân thiện: −12 !', 'Kho: 5.000'], acts,
   }]);
@@ -137,11 +187,11 @@ test('vassals who want to leave, and who left', () => {
   s.opinions['0-2'] = -8;
   const tribute = -(w.rules.economy.incomes(w, s)[2]?.tribute ?? 0);
   expect(tribute).toBeGreaterThan(0);
-  expect(told([{ type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 5 }])).toEqual([{
+  expect(told([{ type: 'vassalRestless', lord: 0, vassal: 2, why: 'cold', left: 5, isWarning: true }])).toEqual([{
     title: 'third muốn bỏ bạn', text: 'Họ bất mãn vì thân thiện dưới 0. Cứ như vậy thì 5 lượt nữa họ bỏ đi.', figures: ['Thân thiện: −8 !', `Cống mỗi lượt: ${tribute} tiền`, 'Còn: 5 lượt !'],
     acts: ['Cải thiện quan hệ: Thân thiện +2 mỗi lượt', 'Xem nước này'],
   }]);
-  expect(told([{ type: 'vassalRestless', lord: 0, vassal: 2, why: 'strong', left: 3 }])[0]?.text).toBe('Họ đã mạnh hơn bạn. Cứ như vậy thì 3 lượt nữa họ bỏ đi.');
+  expect(told([{ type: 'vassalRestless', lord: 0, vassal: 2, why: 'strong', left: 3, isWarning: true }])[0]?.text).toBe('Họ đã mạnh hơn bạn. Cứ như vậy thì 3 lượt nữa họ bỏ đi.');
   s.factions[2]!.lord = null;
   expect(told([{ type: 'vassalLeft', lord: 0, vassal: 2, why: 'cold' }])).toEqual([{
     title: 'third không còn là chư hầu của bạn', text: 'third bỏ bạn vì bất mãn.', figures: ['Thân thiện: −8 !'], acts: ['Cải thiện quan hệ: Với third', 'Xem nước này'],
@@ -190,11 +240,11 @@ test('nothing about the men, money, people and works of other countries gets int
   const { s, corps, told } = board();
   const mine = corps('me', 'field', 3000);
   corps('foe', 'near', 2000);
-  s.ceasefireOffers = [1];
+  s.peaceOffers = [{ from: 1, terms: null }];
   s.occupier[2] = 2;
   const texts = () => {
     const events: TurnEvent[] = [
-      fight(1), occupied(2), { type: 'warDeclared', by: 1, on: 0, just: false }, { type: 'destroyed', corps: 99, faction: 0, province: 1 }, { type: 'orderCancelled', corps: mine.id, faction: 0, province: 3 }, { type: 'ceasefire', sides: [0, 1] },
+      fight(1), occupied(2), { type: 'warDeclared', by: 1, on: 0, just: false }, { type: 'destroyed', corps: 99, faction: 0, province: 1 }, { type: 'orderCancelled', corps: mine.id, faction: 0, province: 3 }, { type: 'ceasefire', sides: [0, 1], payer: null, money: 0 },
       { type: 'peace', winner: 1, loser: 0, provinces: [2], men: 0, money: 0 }, { type: 'allianceEnded', sides: [0, 2], by: 2 }, { type: 'annexStopped', by: 0, of: 2, why: 'cold' }, { type: 'unrest', provinces: [1], to: 'riot' },
       { type: 'seceded', province: 1, faction: 2, from: [0], provinces: [1] }, { type: 'vassalLeft', lord: 0, vassal: 2, why: 'strong' }, { type: 'deserted', faction: 0, men: 9 }, { type: 'indebted', faction: 0, turns: 1, limit: 5 },
     ];
@@ -212,4 +262,32 @@ test('nothing about the men, money, people and works of other countries gets int
     s.works[province] = { building: 'wall', left: 1, turns: 3, paid: 1 };
   }
   expect(texts()).toEqual(before);
+});
+
+test('a vote: who has joined, and what can still be done about the others', () => {
+  const { s, told } = board();
+  s.turn = 9;
+  s.ballots = [{ by: 0, of: 2, bought: 0, open: [{ province: 5, percent: 43, price: 1800, wishes: [] }] }];
+  expect(told([])).toEqual([{
+    title: 'Bầu cử ở third', text: 'ISLE chưa thuận. Trong lượt này bạn có thể thêm tiền hoặc hứa xây công trình cho dân ở đó.',
+    figures: ['Thân thiện: 10', 'Kho đang có: 5.000 tiền'], acts: [],
+  }]);
+  // It was theirs until the vote, and is mine since.
+  s.history.first = [1, 1, 1, 2, 3, 3];
+  s.owner[4] = 1;
+  s.history.changes = [{ turn: 8, province: 4, owner: 1, how: 'joined' }];
+  expect(told([])[0]?.text).toBe('FAR đã về với bạn. ISLE chưa thuận. Trong lượt này bạn có thể thêm tiền hoặc hứa xây công trình cho dân ở đó.');
+  s.ballots = [];
+  expect(told([{ type: 'voted', by: 0, of: 2, joined: [4, 5], against: [] }])[0]).toMatchObject({ title: 'Bầu cử ở third', text: 'Mọi tỉnh được hỏi đều thuận: FAR và ISLE đã về với bạn.' });
+});
+
+test('a promise that runs out, and one that was broken', () => {
+  const { s, told } = board();
+  s.pledges[1] = { wishes: ['market', 'medic'], left: 3 };
+  s.buildings[1] = ['market'];
+  expect(told([{ type: 'pledgeDue', province: 1, left: 3 }])).toEqual([{
+    title: 'Sắp hết hạn lời hứa với dân FIELD', text: 'Còn phải xây: medic ở FIELD. Quá hạn thì tỉnh bạo loạn và tách ra.',
+    figures: ['Còn: 3 lượt !', 'Kho đang có: 5.000 tiền'], acts: ['Tới FIELD'],
+  }]);
+  expect(told([{ type: 'pledgeBroken', province: 1, by: 0 }])[0]).toMatchObject({ title: 'Thất hứa với dân FIELD', text: 'Quá hạn mà chưa xây đủ những gì đã hứa, nên dân ở đó nổi loạn.' });
 });

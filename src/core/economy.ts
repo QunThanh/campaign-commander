@@ -64,7 +64,7 @@ export function booksOf(w: World, s: GameState, faction: number): Books {
   const [money, wages] = [s.factions[faction]?.money ?? 0, wagesOf(w, s)[faction] ?? 0];
   const [cost, safe] = [assimilationCosts(w, s)[faction] ?? 0, w.rules.economy.safeMoney(w, s)[faction] ?? 0];
   const { isPaused, assimilation, inflation, left } = settled(w, s, faction, totalOf(income), wages, cost, safe);
-  const due = s.annexations.filter((one) => one.by === faction && enemiesOf(s, one.of).length === 0);
+  const due = s.annexations.filter((one) => one.by === faction && one.left > 0 && enemiesOf(s, one.of).length === 0);
   let annexation = 0;
   for (const { perTurn } of due) if (annexation + perTurn <= left) annexation += perTurn;
   const stopsAnnexing = annexation < due.reduce((sum, { perTurn }) => sum + perTurn, 0);

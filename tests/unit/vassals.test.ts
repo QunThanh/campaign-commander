@@ -39,9 +39,18 @@ describe('asking an ally to become a vassal', () => {
     expect(w.rules.peace.strengths(w, s)).toEqual([18, 15, 10, 12, 10]);
   });
 
-  test('as strong as me is not weaker', () => {
+  test('it may have no more than 80% of my strength', () => {
+    // Of 20 points: 16 are 80%.
     const problem = (men: number) => { const { w, s } = board(men); return vassalProblem(w, s, ME, ALLY); };
-    expect([problem(9900), problem(10_000), problem(15_000)]).toEqual([null, 'notWeaker', 'notWeaker']);
+    expect([problem(6000), problem(6100), problem(15_000)]).toEqual([null, 'notWeaker', 'notWeaker']);
+    expect(chance(board(6000))).toBe(0.4);
+  });
+
+  test('it has to be an ally for 5 turns', () => {
+    const { w, s } = board();
+    const problem = (turn: number) => vassalProblem(w, { ...s, turn }, ME, ALLY);
+    s.alliances = [{ sides: [ALLY, ME], until: 45, since: 10 }];
+    expect([10, 14, 15, 30].map(problem)).toEqual(['newAlly', 'newAlly', null, null]);
   });
 
   test('only a lord who is an ally can be asked, and nobody asks the player', () => {
@@ -67,6 +76,7 @@ describe('asking an ally to become a vassal', () => {
     expect(events[0]).toEqual({ type: 'sworn', lord: ME, vassal: ALLY, isForced: false, left: [] });
     expect([lordOf(state, ALLY), alliesOf(state, ME)]).toEqual([ME, []]);
     expect(state.opinions).toEqual({});
+    expect(state.factions[ALLY]!.sworn).toBe(1);
   });
 });
 
@@ -86,14 +96,14 @@ describe('what a new vassal gives up', () => {
   test('its wars with my friends end, its other wars become mine', () => {
     const { s, p, events } = sworn({ vassals: ['me-old'], wars: ['old-ally', 'x-ally'] }, ({ s, p }) => { s.occupier[p('c')] = OLD + 1; });
     expect([warBetween(s, OLD, ALLY), s.occupier[p('c')], hostile(s, ME, X), hostile(s, OLD, X)]).toEqual([undefined, 0, true, true]);
-    expect(events).toContainEqual({ type: 'ceasefire', sides: [OLD, ALLY] });
+    expect(events).toContainEqual({ type: 'ceasefire', sides: [OLD, ALLY], payer: null, money: 0 });
     expect(s.wars.map(({ sides }) => sides)).toEqual([[X, ALLY]]);
   });
 
   test('its efforts end, and so does what it was buying or who was buying it', () => {
     const { s } = sworn({}, ({ s }) => {
       s.efforts = [{ from: ALLY, to: FAR, kind: 'provoke', until: 9 }, { from: FAR, to: ALLY, kind: 'improve', until: 9 }, { from: ME, to: ALLY, kind: 'provoke', until: 9 }];
-      s.annexations = [{ by: ALLY, of: FAR, left: 3, perTurn: 10 }, { by: X, of: ALLY, left: 3, perTurn: 10 }, { by: ME, of: FAR, left: 3, perTurn: 10 }];
+      s.annexations = [{ by: ALLY, of: FAR, left: 3, perTurn: 10, prices: {} }, { by: X, of: ALLY, left: 3, perTurn: 10, prices: {} }, { by: ME, of: FAR, left: 3, perTurn: 10, prices: {} }];
     });
     expect(s.efforts.map(({ from }) => from)).toEqual([FAR]);
     expect(s.annexations.map(({ by }) => by)).toEqual([ME]);
@@ -108,33 +118,35 @@ describe('what a new vassal gives up', () => {
 describe('the end of it', () => {
   test('letting a vassal go costs as much as breaking an alliance', () => {
     const game = board(5000, { alliances: [], vassals: ['me-ally'] });
-    game.s.annexations = [{ by: ME, of: ALLY, left: 3, perTurn: 10 }];
+    game.s.annexations = [{ by: ME, of: ALLY, left: 3, perTurn: 10, prices: {} }];
     const { state, events } = send(game, game.s, { type: 'releaseVassal', vassal: ALLY });
     expect(events).toEqual([{ type: 'annexStopped', by: ME, of: ALLY, why: 'left' }, { type: 'vassalLeft', lord: ME, vassal: ALLY, why: 'released' }]);
     expect([ALLY, OLD, X, FAR].map((other) => opinionOf(game.w, state, ME, other))).toEqual([-30, 0, 0, 0]);
     expect([lordOf(state, ALLY), state.annexations, state.truces]).toEqual([null, [], [{ sides: [ME, ALLY], until: 6 }]]);
+    expect(state.factions[ALLY]!.sworn).toBe(0);
     expect(send(game, game.s, { type: 'releaseVassal', vassal: OLD }).problem).toBe('notVassal');
   });
 
   test('the vassals of a country that is gone are free', () => {
     const { s } = board(5000, { vassals: ['x-old', 'x-far'] });
-    s.annexations = [{ by: X, of: OLD, left: 3, perTurn: 10 }];
-    s.factions[OLD]!.restless = 2;
+    s.annexations = [{ by: X, of: OLD, left: 3, perTurn: 10, prices: {} }];
+    Object.assign(s.factions[OLD]!, { restless: 2, sworn: 1 });
     eliminate(s, X);
+    expect(s.factions[OLD]!.sworn).toBe(0);
     expect([lordOf(s, OLD), lordOf(s, FAR), s.factions[OLD]!.restless, s.annexations]).toEqual([null, null, 0, []]);
   });
 
   test('rebels who take the place of a dead vassal obey nobody', () => {
     const { w, s, p } = board(5000, { vassals: ['me-old'] });
-    Object.assign(s.factions[OLD]!, { isRebel: true, restless: 3 });
-    s.annexations = [{ by: ME, of: OLD, left: 3, perTurn: 10 }];
+    Object.assign(s.factions[OLD]!, { isRebel: true, restless: 3, sworn: 1 });
+    s.annexations = [{ by: ME, of: OLD, left: 3, perTurn: 10, prices: {} }];
     s.owner[p('d')] = FAR + 1;
     eliminate(s, OLD);
     expect([lordOf(s, OLD), s.annexations]).toEqual([null, []]);
     const events: TurnEvent[] = [];
     secede({ w, s, events } as unknown as Parameters<typeof secede>[0], [p('e')]);
     expect(events).toMatchObject([{ type: 'seceded', faction: OLD }]);
-    expect(s.factions[OLD]).toMatchObject({ alive: true, lord: null, restless: 0 });
+    expect(s.factions[OLD]).toMatchObject({ alive: true, lord: null, sworn: 0, restless: 0 });
   });
 
   test('a player without land has lost, whatever vassals it had', () => {
@@ -164,29 +176,29 @@ describe('a vassal that wants to leave', () => {
     return { s, events };
   };
 
-  test('it leaves after 5 turns on end of being stronger', () => {
-    const { s, events } = play(realm(12_000), 5);
-    const restless = [4, 3, 2, 1].map((left) => [{ type: 'vassalRestless', lord: ME, vassal: ALLY, why: 'strong', left }]);
-    expect(events).toEqual([...restless, [{ type: 'vassalLeft', lord: ME, vassal: ALLY, why: 'strong' }]]);
+  test.each<['strong' | 'cold', () => TestGame]>([['strong', () => realm(12_000)], ['cold', () => realm(0, -50)]])('it leaves after 7 turns on end of being %s, and warns at once and 2 turns before', (why, make) => {
+    const { s, events } = play(make(), 7);
+    const restless = [6, 5, 4, 3, 2, 1].map((left) => [{ type: 'vassalRestless', lord: ME, vassal: ALLY, why, left, isWarning: left === 6 || left === 2 }]);
+    expect(events).toEqual([...restless, [{ type: 'vassalLeft', lord: ME, vassal: ALLY, why }]]);
     expect([lordOf(s, ALLY), s.factions[ALLY]!.restless]).toEqual([null, 0]);
   });
 
   test('just as strong is no reason, and neither is a friendliness of 0', () => {
     expect(play(realm(10_000), 6).events.flat()).toEqual([]);
     expect(play(realm(0, 0), 1).events.flat()).toEqual([]);
-    expect(play(realm(0, -1), 1).events.flat()).toEqual([{ type: 'vassalRestless', lord: ME, vassal: ALLY, why: 'cold', left: 4 }]);
+    expect(play(realm(0, -1), 1).events.flat()).toEqual([{ type: 'vassalRestless', lord: ME, vassal: ALLY, why: 'cold', left: 6, isWarning: true }]);
   });
 
   test('the count starts again when the reason is gone', () => {
     const game = realm(0, -50);
-    const { s, events } = play(game, 9, (state, turn) => { if (turn === 3 || turn === 4) changeOpinion(game.w, state, ME, ALLY, turn === 3 ? 90 : -90); });
-    expect(events.map(([event]) => (event && 'left' in event ? event.left : null))).toEqual([4, 3, 2, 1, null, 4, 3, 2, 1]);
+    const { s, events } = play(game, 9, (state, turn) => { if (turn === 5 || turn === 6) changeOpinion(game.w, state, ME, ALLY, turn === 5 ? 90 : -90); });
+    expect(events.map(([event]) => (event && 'left' in event ? event.left : null))).toEqual([6, 5, 4, 3, 2, 1, null, 6, 5]);
     expect(lordOf(s, ALLY)).toBe(ME);
   });
 
   test('it leaves in peace, and whoever was buying it has lost the money', () => {
     const game = realm(12_000);
-    game.s.factions[ALLY]!.restless = 4;
+    game.s.factions[ALLY]!.restless = 6;
     const { s } = play(game, 1);
     expect([s.wars, truceBetween(s, ME, ALLY), hostile(s, ME, ALLY), s.opinions]).toEqual([[], true, false, {}]);
     expect(s.truces).toEqual([{ sides: [ME, ALLY], until: 6 }]);
@@ -196,7 +208,7 @@ describe('a vassal that wants to leave', () => {
     const game = realm(12_000, 10, {
       links: 'a-b b-c c-d d-e e-f', seas: 'bay', seaLinks: 'a-bay c-bay', factions: { me: 'a b', ally: 'c', old: 'd', x: 'e', far: 'f' }, alliances: ['me-old'],
     });
-    game.s.factions[ALLY]!.restless = 4;
+    game.s.factions[ALLY]!.restless = 6;
     // On my land, on that of my ally and at sea; and one of mine and one of my ally on its land.
     for (const at of ['b', 'd', 'bay']) game.corps('ally', at, 1000);
     game.corps('me', 'c', 700);
@@ -213,7 +225,7 @@ test('vassals that lose their lord are told of', () => {
   const setup = { links: 'a-b b-c c-d d-e', factions: { me: 'a', lord: 'b', one: 'c', two: 'd', far: 'e' }, vassals: ['lord-one', 'lord-two'] };
   const gone = [2, 3].map((vassal) => ({ type: 'vassalLeft', lord: 1, vassal, why: 'lordGone' }));
   const dead = testGame(setup).s;
-  dead.annexations = [{ by: 0, of: 1, left: 2, perTurn: 5 }];
+  dead.annexations = [{ by: 0, of: 1, left: 2, perTurn: 5, prices: {} }];
   expect(eliminate(dead, 1)).toEqual([{ type: 'annexStopped', by: 0, of: 1, why: 'lost' }, ...gone]);
   const obeying = testGame({ ...setup, alliances: ['me-lord'] });
   expect(swear(obeying.w, obeying.s, 0, 1, false).filter(({ type }) => type === 'vassalLeft')).toEqual(gone);

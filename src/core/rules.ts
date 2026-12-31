@@ -1,6 +1,6 @@
 import type { Graph } from './graph.ts';
 import type { Bundle, Difficulty, PackIssue } from './packs/types.ts';
-import type { Corps, CorpsKind, GameState, TurnEvent, Unit, War } from './state.ts';
+import type { Corps, CorpsKind, GameState, PactKind, TurnEvent, Unit, War } from './state.ts';
 
 export const RULE_FILES = ['combat', 'movement', 'supply', 'vision', 'recruit', 'economy', 'stability', 'peace', 'relations', 'setup', 'ai'] as const;
 /** "rules/<folder>/combat" -> the default export of that file */
@@ -18,6 +18,9 @@ export interface Income { tax: number; buildings: number; ports: number; trade: 
 export const totalOf = ({ tax, buildings, ports, trade, tribute }: Income): number => Math.round(tax + buildings + ports + trade + tribute);
 
 export type AllianceReason = 'friendly' | 'culture' | 'commonEnemy' | 'warOnFriend' | 'alliedWithHated' | 'weak' | 'boon';
+
+/** What speaks for or against joining another country. */
+export type SupportReason = 'base' | 'opinion' | 'culture' | 'religion' | 'stability' | 'people' | 'capital';
 
 /** One entry per file in a rules pack. Factions are indexes; powers are in men. */
 export interface Rules {
@@ -113,15 +116,26 @@ export interface Rules {
     moneyPerPoint(w: World): number;
     /** What it costs to make the loser a vassal, for a winner with that many points. */
     vassalPrice(w: World, points: number): number;
+    /** Chance that `other` agrees to a white peace. */
     ceasefireChance(w: World, s: GameState, proposer: number, other: number): number;
+    /** Chance that `other` agrees to terms worth `value` points to `by`, which is ahead by `lead` points. */
+    termsChance(w: World, s: GameState, by: number, other: number, value: number, lead: number): number;
   };
   relations: {
     /** Chance that `other` accepts an alliance with `asker`, and what it is made of. */
     allianceChance(w: World, s: GameState, asker: number, other: number): { chance: number; reasons: { reason: AllianceReason; value: number }[] };
+    /** Chance that `other` goes on with an alliance or a peace when `by` asks. */
+    renewChance(w: World, s: GameState, by: number, other: number, kind: PactKind): number;
     /** Chance that a weaker ally agrees to become the vassal of `lord`. */
     vassalChance(w: World, s: GameState, lord: number, other: number): number;
     /** What it costs `by` to annex a country, all turns together. */
     annexPrice(w: World, s: GameState, by: number, of: number): number;
+    /** Chance that a country agrees to let its provinces vote on joining `by`. */
+    agreeChance(w: World, s: GameState, by: number, of: number): number;
+    /** How many percent of a province of `of` are for joining `by`, whole, and what that is made of. Without any chance. */
+    support(w: World, s: GameState, by: number, of: number, province: number): { percent: number; reasons: { reason: SupportReason; value: number }[] };
+    /** What `points` more percent cost in a province of the given price, after `bought` in the same vote. */
+    persuadePrice(w: World, price: number, bought: number, points: number): number;
   };
   setup: {
     startingCorps(w: World, s: GameState): Corps[];
@@ -133,6 +147,8 @@ export interface Rules {
     /** Allies join attacks the player has ordered next to them. Runs after every player order, so it must not use random numbers. */
     joinPlayer(w: World, s: GameState): void;
     diplomacy(w: World, s: GameState): TurnEvent[];
+    /** Countries of the computer decide what to do about provinces that have just voted against joining them. The votes of the player are left alone. */
+    answerVotes(w: World, s: GameState): TurnEvent[];
     /** Raises new corps for the countries of the computer. */
     recruit(w: World, s: GameState): void;
     /** Lets those of the given factions that the computer plays spend money on buildings. */
@@ -155,10 +171,10 @@ export const RULE_FUNCTIONS: { [File in keyof Rules]: (keyof Rules[File] & strin
   recruit: ['available', 'infantry', 'needs', 'isOpen', 'units', 'engines', 'recovery', 'recoversTo'],
   economy: ['incomes', 'provinceIncome', 'wage', 'raiseCost', 'growth', 'desertion', 'safeMoney', 'inflation', 'assimilationCost'],
   stability: ['change', 'isRioting', 'foreignShare', 'rebels'],
-  peace: ['strengths', 'provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'vassalPrice', 'ceasefireChance'],
-  relations: ['allianceChance', 'vassalChance', 'annexPrice'],
+  peace: ['strengths', 'provincePoints', 'score', 'landPrice', 'menPerPoint', 'moneyPerPoint', 'vassalPrice', 'ceasefireChance', 'termsChance'],
+  relations: ['allianceChance', 'renewChance', 'vassalChance', 'annexPrice', 'agreeChance', 'support', 'persuadePrice'],
   setup: ['startingCorps', 'garrison', 'chieftainMen'],
-  ai: ['orders', 'joinPlayer', 'diplomacy', 'recruit', 'build', 'govern', 'savings', 'repairBudget'],
+  ai: ['orders', 'joinPlayer', 'diplomacy', 'answerVotes', 'recruit', 'build', 'govern', 'savings', 'repairBudget'],
 };
 
 /** Picks each rule file from the nearest pack that has it. `dirs` is the pack itself, then the packs it extends. */

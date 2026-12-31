@@ -16,7 +16,7 @@ const open = async () => {
   await changeState(started.page, (s) => {
     const none = { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 };
     s.wars = [{ sides: [0, 2], since: 1, stakes: [none, none] }];
-    s.alliances = [{ sides: [0, 1], until: 99 }];
+    s.alliances = [{ sides: [0, 1], until: 99, since: 1 }];
   });
   return started;
 };

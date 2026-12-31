@@ -78,6 +78,7 @@ export function SettingsScreen({ shortcuts, onChange, onBack }: Props) {
           <Title id="settings-stops" name={TEXT.settings.stops} help={TEXT.settings.stopsHelp} reset={TEXT.settings.allStops} onReset={() => onPreferences({ skipped: [] })} />
           <ul className="checks">
             <li><label className="check"><input type="checkbox" checked disabled />{TEXT.settings.offer}</label></li>
+            <li><label className="check"><input type="checkbox" checked disabled />{TEXT.settings.vote}</label></li>
             {OPTIONAL_SCENES.map(renderStop)}
           </ul>
         </section>

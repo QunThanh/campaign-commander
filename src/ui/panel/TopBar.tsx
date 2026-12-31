@@ -6,15 +6,15 @@ import { Icon } from '../art.tsx';
 import type { IconName } from '../icons.ts';
 import { useButtonKey } from '../keys.ts';
 import type { RunningClock } from '../runningClock.ts';
-import { moneyWords, numberWords, placeName, TEXT } from '../words.ts';
+import { moneyWords, numberWords, placeName, TEXT, ticketWords } from '../words.ts';
 import { FlagOf } from './parts.tsx';
 import { Today } from './TimeBar.tsx';
 
 interface Props { game: Game; clock: RunningClock | null; isEnding: boolean; onEndTurn: () => void; /** Opens the page of the own country, or closes it. */
   onCountry: () => void; onMenu: () => void }
 
-const Stat = ({ icon, name, value }: { icon: IconName; name: string; value: string }) => (
-  <span className="stat" tabIndex={0} role="img" aria-label={`${name}: ${value}`} data-tip={name}><Icon name={icon} />{value}</span>
+const Stat = ({ icon, name, value, note, isExtra = false }: { icon: IconName; name: string; value: string; note?: string; isExtra?: boolean }) => (
+  <span className={isExtra ? 'stat extra' : 'stat'} tabIndex={0} role="img" aria-label={[`${name}: ${value}`, ...(note ? [note] : [])].join('. ')} data-tip={note ? `${name}. ${note}` : name}><Icon name={icon} />{value}</span>
 );
 
 /** The treasury; pointing at it shows where the money comes from and goes. */
@@ -51,9 +51,10 @@ export function TopBar({ game, clock, isEnding, onEndTurn, onCountry, onMenu }: 
         <div className="stats">
           <Treasury books={booksOf(world, state, state.player)} />
           <Stat icon="treasure-map" name={TEXT.game.provinces} value={numberWords(provinces)} />
-          <Stat icon="three-friends" name={TEXT.game.people} value={numberWords(people)} />
+          <Stat icon="three-friends" name={TEXT.game.people} value={numberWords(people)} isExtra />
           <Stat icon="crossed-swords" name={TEXT.game.men} value={numberWords(own.reduce((sum, corps) => sum + menOf(corps), 0))} />
           <Stat icon="flying-flag" name={TEXT.game.corps} value={`${own.length}/${mostCorps(world, state, state.player)}`} />
+          <Stat icon="scroll-quill" name={TEXT.game.tickets} {...ticketWords(world, state)} />
         </div>
       </header>
       <div className="top-right">

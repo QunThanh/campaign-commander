@@ -3,11 +3,13 @@ import { allied, alliesOf, enemiesOf, lordOf, vassalsOf, warBetween } from '../.
 import type { Game } from '../../core/game.ts';
 import { mayDemand } from '../../core/peace.ts';
 import { effortProblem, isJustWar } from '../../core/relations.ts';
+import { endingWith, renewProblem } from '../../core/renewal.ts';
 import { standingOf } from '../../core/standing.ts';
 import type { Effort } from '../../core/state.ts';
 import { Banner } from '../art.tsx';
 import type { IconName } from '../icons.ts';
-import { ALLIANCE_REASON_WORDS, breakQuestion, hostilityWords, opinionWords, percentWords, PROBLEM_WORDS, placeName, realmLineWords, standingWords, TEXT, turnsLeftWords } from '../words.ts';
+import { ALLIANCE_REASON_WORDS, breakQuestion, countryProblemWords, hostilityWords, opinionWords, paymentWords, percentWords, placeName, realmLineWords, renewWords, standingWords, TEXT, turnsLeftWords } from '../words.ts';
+import { BallotRows } from './BallotRows.tsx';
 import { Bar } from './Bar.tsx';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { RealmActs } from './RealmActs.tsx';
@@ -20,9 +22,13 @@ interface Props {
   isLocked: boolean;
   onCommand: (command: Command) => void;
   onLeaving: (isAsked: boolean) => void;
+  onAnnex: () => void;
+  /** Wins over a province that has voted against joining. */
+  onOffer: (command: Command) => void;
   onRealm: (act: RealmAct) => void;
   onWar: (faction: number) => void;
   onDemand: (faction: number) => void;
+  onTerms: (faction: number) => void;
   onFaction: (faction: number) => void;
   onClose: () => void;
 }
@@ -31,7 +37,7 @@ const { country: LABEL } = TEXT;
 const signed = (value: number): string => `${value > 0 ? '+' : ''}${percentWords(value)}`;
 
 /** Another country; that of the player has a page of its own. */
-export function FactionPanel({ game, faction: index, isLeaving, isLocked, onCommand, onLeaving, onRealm, onWar, onDemand, onFaction, onClose }: Props) {
+export function FactionPanel({ game, faction: index, isLeaving, isLocked, onCommand, onLeaving, onAnnex, onOffer, onRealm, onWar, onDemand, onTerms, onFaction, onClose }: Props) {
   const { world, state, bundle } = game;
   const { player } = state;
   const faction = state.factions[index];
@@ -62,9 +68,11 @@ export function FactionPanel({ game, faction: index, isLeaving, isLocked, onComm
     );
   };
   const act = (name: string, icon: IconName, problem: Problem | null, note: string, onClick: () => void) =>
-    <Act key={name} name={name} icon={icon} note={problem ? PROBLEM_WORDS[problem] : note} isOff={isLocked || problem !== null} onClick={onClick} />;
+    <Act key={name} name={name} icon={icon} note={problem ? countryProblemWords(world, state, index, problem) : note} isOff={isLocked || problem !== null} onClick={onClick} />;
   const work = (name: string, icon: IconName, kind: Effort['kind'], perTurn: number) =>
     act(name, icon, effortProblem(world, state, player, index, kind), LABEL.effortNote(perTurn, relations.effortTurns), () => onCommand({ type: 'effort', on: index, kind }));
+  const isEnding = endingWith(state, player).some((one) => one.with === index);
+  const renewal = renewWords(game, index);
   const canDemand = war !== undefined && mayDemand(world, state, war, player);
 
   return (
@@ -91,6 +99,7 @@ export function FactionPanel({ game, faction: index, isLeaving, isLocked, onComm
         {isMine && <p className="muted">{LABEL.tribute(tribute)}</p>}
         {hostility && <p className="problem">{hostility}</p>}
         {lines.map(({ short, long, isBad }) => <p key={short} className={isBad ? 'problem' : 'muted'}>{long}</p>)}
+        <BallotRows game={game} of={index} isLocked={isLocked} onCommand={onOffer} />
         {isAlly && isLeaving && (
           <div className="question" role="alertdialog" aria-label={LABEL.leave}>
             <p>{breakQuestion(world, state, index)}</p>
@@ -101,9 +110,11 @@ export function FactionPanel({ game, faction: index, isLeaving, isLocked, onComm
           </div>
         )}
         <div className="buttons">
-          <RealmActs game={game} faction={index} isLocked={isLocked} onAsk={onRealm} />
-          {war && act(LABEL.ceasefire, 'dove', ceasefireProblem(state, index), LABEL.ceasefireNote(percentWords(world.rules.peace.ceasefireChance(world, state, player, index))), () => onCommand({ type: 'proposeCeasefire', to: index }))}
-          {war && <Act name={LABEL.demand} icon="crown" note={canDemand ? LABEL.demandNote : LABEL.demandAt(percentWords(peace.demandAt))} isOff={isLocked || !canDemand} onClick={() => onDemand(index)} />}
+          <RealmActs game={game} faction={index} isLocked={isLocked} onAnnex={onAnnex} onAsk={onRealm} />
+          {war && act(LABEL.ceasefire, 'dove', ceasefireProblem(state, index), LABEL.ceasefireNote(percentWords(world.rules.peace.ceasefireChance(world, state, player, index)), paymentWords(game, index)), () => onCommand({ type: 'proposeCeasefire', to: index }))}
+          {war && canDemand && act(LABEL.demand, 'crown', null, LABEL.demandNote, () => onDemand(index))}
+          {war && !canDemand && act(LABEL.terms, 'scroll-quill', ceasefireProblem(state, index), LABEL.termsNote(percentWords(peace.demandAt)), () => onTerms(index))}
+          {isEnding && act(renewal.name, 'shaking-hands', renewProblem(world, state, player, index), renewal.note, () => onCommand({ type: 'renew', with: index }))}
           {effort && <Act name={LABEL.stop} icon="cancel" note={LABEL.acting(effort.kind, turnsLeftWords(state, effort.until))} isOff={isLocked} onClick={() => onCommand({ type: 'stopEffort', on: index })} />}
           {!effort && !war && work(LABEL.improve, 'peace-dove', 'improve', relations.improve)}
           {!effort && !isAlly && !isMine && work(LABEL.provoke, 'flame', 'provoke', relations.provoke)}

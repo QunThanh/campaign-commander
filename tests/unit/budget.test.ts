@@ -87,6 +87,21 @@ describe('what a lord builds', () => {
     expect(plansOf(game)).toEqual([['d', 'farm'], ['b', 'medic']]);
   });
 
+  test('what it has promised first, from the money put aside for it', () => {
+    const game = board({ buildings: { b: ['barracks'] }, money: { lord: 2000 } });
+    const [b, d] = [game.p('b'), game.p('d')];
+    game.s.pledges[d] = { wishes: ['city', 'wall'], left: 9 };
+    expect(purseOf(game).money).toBe(0);
+    expect(buildingPlans(game.w, game.s, game.f('lord'), purseOf(game))).toEqual([{ province: d, building: 'city' }]);
+    game.s.buildings[d] = ['city'];
+    // 1,000 for the wall, and as much for something else.
+    expect(buildingPlans(game.w, game.s, game.f('lord'), purseOf(game)).slice(0, 2)).toEqual([{ province: d, building: 'wall' }, { province: game.p('c'), building: 'farm' }]);
+    game.s.pledges[d] = null;
+    game.s.pledges[b] = { wishes: ['city'], left: 9 };
+    game.s.factions[1]!.money = 1999;
+    expect(buildingPlans(game.w, game.s, game.f('lord'), purseOf(game))).toEqual([]);
+  });
+
   test('a port where it pays back soonest, and none without a coast', () => {
     // Its money comes back after 15 turns; a market brings 60 a turn for 1,200 where 20,000 people live.
     const sea = { seas: 'bay', seaLinks: 'd-bay', people: { b: 10_000, c: 10_000, d: 20_000 }, buildings: { b: ['barracks'], c: ['farm'], d: ['farm'] } };

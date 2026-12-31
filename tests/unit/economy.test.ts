@@ -403,7 +403,7 @@ describe('a turn', () => {
     // Half as much again while there is a war: 5,400. With peace the old limit is back.
     expect([kept(5200, undefined, ['me-y', 'x-y']), kept(6200, undefined, ['me-y', 'x-y']), kept(5200)]).toEqual([5200, 6100, 5020]);
     // What is still owed for a country that is being bought is not too much, even though these purchases end this turn.
-    expect(kept(13_400, ({ s }) => { s.annexations = [0, 1].map((by) => ({ by, of: 2, left: 8, perTurn: 500 })); })).toBe(12_800);
+    expect(kept(13_400, ({ s }) => { s.annexations = [0, 1].map((by) => ({ by, of: 2, left: 8, perTurn: 500, prices: {} })); })).toBe(12_800);
   });
 
   test('the safe amount goes by the land a country owns, and by any war it has to fight', () => {
@@ -416,7 +416,7 @@ describe('a turn', () => {
     s.owner[p('a2')] = 2;
     expect(safe().slice(0, 2)).toEqual([3000, 5400]);
     // Whoever is an ally of one side is in it as well.
-    s.alliances = [{ sides: [0, 1], until: 99 }];
+    s.alliances = [{ sides: [0, 1], until: 99, since: 1 }];
     expect(safe()[0]).toBe(4500);
   });
 

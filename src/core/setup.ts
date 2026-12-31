@@ -46,7 +46,7 @@ function placeChieftains(w: World, s: GameState): void {
     s.factions.push({
       id: `chieftain-${province?.id ?? seat}`, name: chieftains.name.replace('{province}', () => province?.name ?? ''),
       color: chieftains.colors[i % chieftains.colors.length] ?? '#cccccc', kind: 'chieftain', capital: seat, alive: true,
-      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']), money: 0, taxLevel: 'normal', taxed: { level: 'normal', turns: balance.economy.taxTurns }, isRebel: false, lord: null, restless: 0, debt: 0, isSinking: false,
+      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']), money: 0, tickets: 0, taxLevel: 'normal', taxed: { level: 'normal', turns: balance.economy.taxTurns }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false,
     });
     for (const at of land) s.owner[at] = s.factions.length;
     s.buildings[seat] = [...new Set([...(s.buildings[seat] ?? []), ...seatBuildings])];
@@ -58,7 +58,7 @@ function lordsOf({ bundle: { campaign, map, balance } }: World, owner: number[])
   return campaign.factions.map((faction, i) => {
     const capital = map.provinces.findIndex((province) => province.id === faction.capital);
     const first = owner.indexOf(i + 1);
-    return { id: faction.id, name: faction.name, color: faction.color, kind: 'major', capital: owner[capital] === i + 1 ? capital : Math.max(first, 0), alive: first >= 0, culture: faction.culture, money: balance.economy.startMoney, taxLevel: 'normal', taxed: { level: 'normal', turns: balance.economy.taxTurns }, isRebel: false, lord: null, restless: 0, debt: 0, isSinking: false };
+    return { id: faction.id, name: faction.name, color: faction.color, kind: 'major', capital: owner[capital] === i + 1 ? capital : Math.max(first, 0), alive: first >= 0, culture: faction.culture, money: balance.economy.startMoney, tickets: balance.tickets.start, taxLevel: 'normal', taxed: { level: 'normal', turns: balance.economy.taxTurns }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false };
   });
 }
 
@@ -90,8 +90,8 @@ export function startGame(world: World, options: StartOptions): GameState {
   const s: GameState = {
     turn: 1, random: options.seed >>> 0, difficulty: options.difficulty, player: playerIndex(world, factions, options.player), factions,
     owner, occupier: each(0), buildings: map.provinces.map((province) => [...(campaign.buildings[province.id] ?? [])]),
-    wall: each(0), repairing: each(false), autoRepair: false, militiaLost: each(0), works: each(null), stability: each(100), assimilation: each(null), garrison: each(0), people, peak: [...people], cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [],
-    ceasefireOffers: [], allianceAsked: {}, outcome: null, boons: (options.boons ?? []).filter((id) => Object.hasOwn(balance.boons, id)), story: [...(options.story ?? [])], history: { since: 1, first: [], changes: [] },
+    wall: each(0), repairing: each(false), autoRepair: false, militiaLost: each(0), works: each(null), stability: each(100), assimilation: each(null), garrison: each(0), people, peak: [...people], cultures: [], corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], consents: [], ballots: [], pledges: each(null), truces: [], refusals: [],
+    peaceOffers: [], renewals: [], allianceAsked: {}, outcome: null, boons: (options.boons ?? []).filter((id) => Object.hasOwn(balance.boons, id)), story: [...(options.story ?? [])], history: { since: 1, first: [], changes: [] },
   };
   placeChieftains(world, s);
   s.history.first = [...s.owner];

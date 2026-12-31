@@ -419,6 +419,17 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .demands span { flex: 1; }
 .demands small { display: block; color: var(--mute); font-size: 13px; }
 .demands small.problem { color: var(--bad); }
+.vote { display: flex; gap: 5px; }
+.vote label { flex: 1; }
+.vote .percent { flex: none; width: 66px; border: 1px solid var(--gold-dark); border-radius: 4px; background: var(--slot); color: var(--gold-light); font: 600 19px/1 var(--title); }
+.vote .percent:hover { background: var(--lifted); }
+.vote .percent.against { color: var(--bad); }
+.demands .facts { margin: 4px 12px 8px; }
+.ballot, .ballot ul, .ballot li { display: grid; gap: 6px; }
+.ballot ul { gap: 12px; }
+.ballot h3 span { color: var(--bad); font-size: 13.5px; font-weight: 400; }
+.ballot .offers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.event .ballot .act { justify-content: flex-start; min-height: 46px; font: 600 14px/1.25 "Be Vietnam Pro", sans-serif; text-align: left; }
 .demands strong { font: 600 19px/1 var(--title); }
 .facts { display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; font-size: 14px; }
 .facts dt { color: var(--mute); }
@@ -452,7 +463,7 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .time .days i { display: block; height: 100%; background: var(--gold); transform: scaleX(0); transform-origin: 0 50%; }
 
 /* What stopped the time: a moving picture, what it means, and what can be done at once. */
-.veil { display: grid; place-items: center; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 106px 12px 14px; border: 0; background: radial-gradient(ellipse at center, #070b11b0, #070b1166 75%); color: inherit; animation: fade .2s ease-out; }
+.veil { display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 106px 12px 14px; border: 0; background: radial-gradient(ellipse at center, #070b11b0, #070b1166 75%); color: inherit; animation: fade .2s ease-out; }
 .veil::backdrop { background: none; }
 @keyframes fade { from { opacity: 0; } }
 .event { position: relative; display: flex; flex-direction: column; width: min(620px, 100%); max-height: 100%; border: 3px solid; border-image: var(--leaf) 1; background: var(--grain), linear-gradient(#212833, #131820); box-shadow: 0 22px 60px #000d, 0 0 0 1px #000; animation: arrive .28s cubic-bezier(.2, .8, .3, 1); }
@@ -527,7 +538,7 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .corner.right { right: 2px; bottom: 2px; transform: rotate(180deg); }
 .corner.left { left: 2px; bottom: 2px; transform: rotate(270deg); }
 
-@media (max-width: 1180px) {
+@media (max-width: 1420px) {
   .top-left { gap: 10px; padding-right: 28px; }
   .stats { gap: 4px; }
   .stat { gap: 4px; padding: 0 7px 0 4px; font-size: 18px; }
@@ -535,8 +546,9 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
   .top-right { gap: 4px; padding-left: 24px; padding-right: 126px; }
   .turn { font-size: 20px; }
 }
-/* The flag tells the country as well, and late in a game the numbers need the room. */
-@media (max-width: 1080px) { .home > span { display: none; } .turn { font-size: 16px; } .turn span + span { font-size: 14px; } }
+/* The flag tells the country as well, its page the people, and late in a game the numbers need the room. */
+@media (max-width: 1200px) { .home > span { display: none; } .turn { font-size: 16px; } .turn span + span { font-size: 14px; } }
+@media (max-width: 1080px) { .stat.extra { display: none; } }
 /* Where a notice in the middle would lie on an open panel, it stands beside it, below the button that ends the turn. */
 @container (max-width: 1450px) {
   .hud:has(> .panel) .notices { left: calc(var(--rail) + var(--details)); }

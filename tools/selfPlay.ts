@@ -7,19 +7,20 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { fsSource } from '../electron/packFiles.ts';
 import { bombardTargets } from '../src/core/bombard.ts';
 import { assimilateEverywhere } from '../src/core/assimilation.ts';
-import { annexOffer } from '../src/core/annex.ts';
+import { annexOffer, annexProblem } from '../src/core/annex.ts';
 import { allianceProblem, applyCommand, realmCommand, realmProblem, type Command } from '../src/core/commands.ts';
 import { alliesOf, enemiesOf, warBetween } from '../src/core/diplomacy.ts';
 import { buildGraph } from '../src/core/graph.ts';
-import { booksOf as treasuryOf } from '../src/core/economy.ts';
+import { booksOf as treasuryOf, wagesOf } from '../src/core/economy.ts';
 import { rankOf } from '../src/core/experience.ts';
 import { attackable, heldByFriend, routeOf } from '../src/core/march.ts';
 import { loadBundle } from '../src/core/packs/bundle.ts';
 import { hasMaxCorps, roomIn } from '../src/core/recruit.ts';
 import { loadCatalog } from '../src/core/packs/catalog.ts';
 import { DIFFICULTIES, type Difficulty } from '../src/core/packs/types.ts';
-import { canDeclareWar, demandProblem, type Demand } from '../src/core/peace.ts';
+import { canDeclareWar, demandProblem, provincesOf, type Demand } from '../src/core/peace.ts';
 import { borderingFactions, isFriend, isHated } from '../src/core/relations.ts';
+import { endingWith, renewProblem } from '../src/core/renewal.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
 import { holderOf, isSea, menOf, type Corps, type CorpsKind, type GameState, type TurnEvent, type War } from '../src/core/state.ts';
@@ -27,7 +28,7 @@ import { boonsOf, chooseForMe, drawStories } from '../src/core/story.ts';
 import { runTurn } from '../src/core/turn.ts';
 import { bestDemand, taxFor } from '../packs/rules/co-ban/ai.ts';
 import { affordable, buildingPlans, purses, RESERVE_TURNS, type Purse } from '../packs/rules/co-ban/lib/budget.ts';
-import { courted } from '../packs/rules/co-ban/lib/court.ts';
+import { answerTo, canWin, courted, openVotes } from '../packs/rules/co-ban/lib/court.ts';
 import { strengthOf } from '../packs/rules/co-ban/peace.ts';
 import { loadRuleModules } from './lib/ruleModules.ts';
 
@@ -69,6 +70,8 @@ const WORTH_A_CORPS = 2500;
 const SIEGE_MEN = 2500;
 /** It does not call up fewer men than this to fill up a corps. */
 const WORTH_FILLING = 300;
+/** Tickets it keeps for more important things than feelings. */
+const KEPT_TICKETS = 1;
 
 const neighboursOf = (w: World, province: number): number[] => w.graph.neighbours[province] ?? [];
 
@@ -116,13 +119,18 @@ class Player {
   court(): void {
     const { player } = this.s;
     const isImproving = this.s.efforts.some(({ from, kind }) => from === player && kind === 'improve');
-    const target = isImproving ? undefined : this.friendToBe();
+    const target = isImproving || !this.hasSpareTicket() ? undefined : this.friendToBe();
     if (target !== undefined) this.send({ type: 'effort', on: target, kind: 'improve' });
     this.s.factions.forEach((faction, other) => {
       const isWeaker = () => strengthOf(this.w, this.s, other) < strengthOf(this.w, this.s, player);
       if (faction.kind === 'major' && allianceProblem(this.w, this.s, other) === null && isWeaker()) this.send({ type: 'offerAlliance', to: other });
       if (realmProblem(this.w, this.s, 'askVassal', other) === null && enemiesOf(this.s, other).length === 0) this.send(realmCommand('askVassal', other));
-      if (realmProblem(this.w, this.s, 'annex', other) === null && annexOffer(this.w, this.s, player, other).missing === 0) this.send(realmCommand('annex', other));
+      const provinces = provincesOf(this.s, other);
+      if (annexProblem(this.w, this.s, player, other) !== null) return;
+      const { total, turns, missing } = annexOffer(this.w, this.s, player, other, provinces);
+      const { money, income, wages } = this.purse();
+      const left = money + turns * (income - wages) - total - wages * RESERVE_TURNS;
+      if (missing === 0 && canWin(this.w, this.s, player, other, left)) this.send({ type: 'annex', of: other, provinces });
     });
   }
 
@@ -137,10 +145,40 @@ class Player {
       .sort((a, b) => strengthOf(w, s, b) - strengthOf(w, s, a) || a - b)[0];
   }
 
-  /** A country without an army left asks every enemy for a ceasefire. */
+  /** Whether it has more tickets than it keeps back. */
+  hasSpareTicket(): boolean {
+    return (this.s.factions[this.s.player]?.tickets ?? 0) > KEPT_TICKETS;
+  }
+
+  /** Wins over provinces that have voted against it, as the computer would in its place. */
+  answerVotes(): void {
+    const { player } = this.s;
+    const wages = wagesOf(this.w, this.s)[player] ?? 0;
+    for (const { of } of this.s.ballots.filter(({ by }) => by === player)) {
+      const now = () => this.s.ballots.find((ballot) => ballot.by === player && ballot.of === of);
+      const first = now();
+      for (const vote of first ? openVotes(this.w, this.s, first) : []) {
+        const ballot = now();
+        const type = ballot && answerTo(this.w, this.s, ballot, vote, wages);
+        if (type) this.send({ type, province: vote.province });
+      }
+    }
+  }
+
+  /** Goes on with its alliances, and with a peace when that costs nothing. */
+  renew(): void {
+    const { player } = this.s;
+    for (const { kind, with: other } of endingWith(this.s, player)) {
+      const isOffered = this.s.renewals.some(({ by }) => by === other);
+      if ((kind === 'alliance' || isOffered) && renewProblem(this.w, this.s, player, other) === null) this.send({ type: 'renew', with: other });
+    }
+  }
+
+  /** A country without an army left takes any peace, and asks every enemy for a white one while it has tickets. */
   giveUp(): void {
     const men = this.s.corps.filter((corps) => corps.faction === this.s.player).reduce((sum, corps) => sum + menOf(corps), 0);
     if (men >= FIT_FOR_BATTLE) return;
+    for (const { from } of [...this.s.peaceOffers]) this.send({ type: 'answerCeasefire', from, accept: true });
     for (const enemy of enemiesOf(this.s, this.s.player)) this.send({ type: 'proposeCeasefire', to: enemy });
   }
 
@@ -156,7 +194,10 @@ class Player {
   /** Works towards a reason for the next wars while the current one goes on. */
   provoke(): void {
     const isSpared = (on: number) => isHated(this.w, this.s, this.s.player, on) || (HAS_COURT && isFriend(this.w, this.s, this.s.player, on));
-    for (const on of this.prey()) if (!isSpared(on)) this.send({ type: 'effort', on, kind: 'provoke' });
+    const isBusy = this.s.efforts.some(({ from, kind }) => from === this.s.player && kind === 'provoke');
+    if (isBusy || !this.hasSpareTicket()) return;
+    // One at a time: tickets are few.
+    this.prey().some((on) => !isSpared(on) && this.send({ type: 'effort', on, kind: 'provoke' }));
   }
 
   /** One war at a time, unless its army cannot reach the enemy; only with a reason, against the weakest first. */
@@ -327,6 +368,10 @@ class Player {
     this.makePeace();
     if (this.s.outcome) return;
     this.giveUp();
+    if (HAS_COURT) {
+      this.answerVotes();
+      this.renew();
+    }
     this.pickEnemy();
     if (HAS_COURT) this.court();
     if (this.s.outcome) return;
@@ -371,12 +416,34 @@ function broken(w: World, s: GameState): string | null {
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; largest: Largest[] }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; talks: Record<TalkCount, Sides>; largest: Largest[] }
 
 interface Sides { player: number; computer: number }
 /** Countries that became vassals, that were annexed, purchases that failed, and vassals that left. */
 const REALM_COUNTS = ['sworn', 'annexed', 'annexStopped', 'vassalLeft'] as const;
 type RealmCount = (typeof REALM_COUNTS)[number];
+/** What the tickets were used for and what came of it. `ticketTurns` counts lords every turn, `tickets` what they had left then. */
+const TALK_COUNTS = ['tickets', 'ticketTurns', 'joined', 'against', 'paid', 'pledged', 'pledgeBroken', 'leftStrong', 'leftCold', 'ceasefire', 'settled', 'renewed'] as const;
+type TalkCount = (typeof TALK_COUNTS)[number];
+
+/** What an event adds to the counts, for whom. A peace of the player counts as the player's. */
+function talksOf(event: TurnEvent, player: number): [TalkCount, number, number][] {
+  const isOf = (...sides: number[]) => (sides.includes(player) ? player : (sides[0] ?? -1));
+  switch (event.type) {
+    case 'voted': return [['joined', event.by, event.joined.length], ['against', event.by, event.against.length]];
+    case 'persuaded': return [[event.how, event.by, 1]];
+    case 'pledgeBroken': return [['pledgeBroken', event.by, 1]];
+    case 'vassalLeft': {
+      if (event.why === 'strong') return [['leftStrong', event.lord, 1]];
+      return event.why === 'cold' ? [['leftCold', event.lord, 1]] : [];
+    }
+    // Wars that end because a country obeys somebody now are no peace that was asked for.
+    case 'ceasefire': return [['ceasefire', isOf(...event.sides), 1]];
+    case 'settled': return [['settled', isOf(event.by, event.with), 1]];
+    case 'renewed': return event.accepted ? [['renewed', isOf(event.by, event.with), 1]] : [];
+    default: return [];
+  }
+}
 /** The share of the map that the largest country of the computer holds. */
 interface Largest { turn: number; share: number }
 const LARGEST_TURNS = [100, 200];
@@ -436,6 +503,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   let [landings, seaFights, longestIdle] = [0, 0, 0];
   const afloat = new Map<number, number>();
   const realm: Result['realm'] = { sworn: { player: 0, computer: 0 }, annexed: { player: 0, computer: 0 }, annexStopped: { player: 0, computer: 0 }, vassalLeft: { player: 0, computer: 0 } };
+  const talks = Object.fromEntries(TALK_COUNTS.map((count) => [count, { player: 0, computer: 0 }])) as Result['talks'];
   const largest: Largest[] = [];
   while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
     const { turn } = game.s;
@@ -446,7 +514,14 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (game.s.owner.join() !== owners) lastChange = turn;
     if (BOOK_TURNS.includes(game.s.turn)) books.push(...booksOf(w, game.s));
     if (LARGEST_TURNS.includes(game.s.turn)) largest.push({ turn: game.s.turn, share: largestShare(game.s) });
+    for (const { kind, alive, lord, tickets, id } of game.s.factions) {
+      if (kind !== 'major' || !alive || lord !== null) continue;
+      const side = id === player ? 'player' : 'computer';
+      talks.tickets[side] += tickets;
+      talks.ticketTurns[side]++;
+    }
     for (const event of game.events) {
+      for (const [count, faction, amount] of talksOf(event, game.s.player)) talks[count][faction === game.s.player ? 'player' : 'computer'] += amount;
       if (event.type === 'sworn' || event.type === 'vassalLeft') realm[event.type][event.lord === game.s.player ? 'player' : 'computer']++;
       if (event.type === 'annexed' || event.type === 'annexStopped') realm[event.type][event.by === game.s.player ? 'player' : 'computer']++;
       if (event.type === 'deserted') deserted[event.faction === game.s.player ? 'player' : 'computer'] += event.men;
@@ -477,7 +552,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, largest, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, talks, largest, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -554,6 +629,20 @@ function printRealm(difficulty: Difficulty, results: Result[]): void {
   console.log(`| ${[NAMES[difficulty], ...counts, ...sizes].join(' | ')} |`);
 }
 
+/** How the tickets were used in a game, by the computer and by the player. */
+function printTalks(difficulty: Difficulty, results: Result[]): void {
+  const both = (cell: (side: keyof Sides) => string) => `${cell('computer')} / ${cell('player')}`;
+  const sum = (count: TalkCount, side: keyof Sides) => results.reduce((all, { talks }) => all + talks[count][side], 0);
+  const share = (part: number, all: number) => (all > 0 ? part / all : NaN);
+  const perGame = (count: TalkCount) => both((side) => mean(results.map(({ talks }) => talks[count][side])));
+  const cells = [
+    both((side) => share(sum('tickets', side), sum('ticketTurns', side)).toFixed(1)),
+    both((side) => { const [yes, no] = [sum('joined', side), sum('against', side)]; return yes + no > 0 ? `${Math.round(share(yes, yes + no) * 100)}%` : '-'; }),
+    ...(['paid', 'pledged', 'pledgeBroken', 'leftStrong', 'leftCold', 'ceasefire', 'settled', 'renewed'] as const).map(perGame),
+  ];
+  console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
+}
+
 /** Games won by every lord, over all difficulties: some begin with far less than others. */
 function printLords(names: string[], results: Result[]): void {
   const cells = names.map((name, i) => {
@@ -581,6 +670,8 @@ async function printTable(): Promise<void> {
   for (const { difficulty, results } of all) printBooks(difficulty, results);
   console.log(`\n| Mỗi ván (máy / người chơi${HAS_COURT ? ', có thu phục' : ', không thu phục'}) | Thành chư hầu | Nhập xong | Nhập hỏng | Chư hầu bỏ đi | ${LARGEST_TURNS.map((turn) => `Nước máy lớn nhất lượt ${turn}`).join(' | ')} |\n|---|---|---|---|---|---|---|`);
   for (const { difficulty, results } of all) printRealm(difficulty, results);
+  console.log('\n| Mỗi ván (máy / người chơi) | Phiếu dư | Tỉnh thuận ngay | Thêm tiền | Hứa xây | Thất hứa | Chư hầu bỏ vì mạnh | vì bất mãn | Hòa trắng | Hòa đàm phán | Gia hạn |\n|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const { difficulty, results } of all) printTalks(difficulty, results);
   for (const { difficulty, results } of all) {
     for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
   }

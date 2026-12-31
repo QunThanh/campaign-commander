@@ -1,17 +1,21 @@
 import { alliesOf, hostile, vassalsOf, warBetween, warsBehind } from './diplomacy.ts';
-import { finishAnnexations, payAnnexations } from './annex.ts';
+import { payAnnexations } from './annex.ts';
 import { advanceVassals } from './vassals.ts';
 import { advanceAssimilation } from './assimilation.ts';
 import { ascending, assaults, clashes, destroy, dropOrder, loseForGood, type Turn } from './battle.ts';
 import { bombard, leaveTaken, retreatEngines } from './bombard.ts';
 import { balanceBooks, growPeople } from './economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nextStop, routeOf } from './march.ts';
-import { eliminate, refuseCeasefire, settle } from './peace.ts';
+import { eliminate, settle } from './peace.ts';
+import { advancePledges } from './pledges.ts';
 import { secede } from './rebels.ts';
 import { recoverCorps } from './recruit.ts';
 import { advanceRelations, expireAlliances } from './relations.ts';
 import type { World } from './rules.ts';
+import { refuseCeasefire } from './settlement.ts';
 import { advanceStability, warnOfUnrest } from './stability.ts';
+import { advanceTickets } from './tickets.ts';
+import { holdVotes } from './vote.ts';
 import { advanceWorks, needsRepair, repairStep } from './works.ts';
 import { addUnit, FULL_WALL, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
 
@@ -165,8 +169,11 @@ function tellOfEnemies(s: GameState, before: ReadonlySet<number>): TurnEvent[] {
 function play(t: Turn): void {
   const { w, s, events } = t;
   const before = enemiesOfPlayer(s);
+  // The turn in which a province could be won over has passed.
+  s.ballots = [];
+  s.renewals = [];
   // Not answering is an answer.
-  for (const proposer of [...s.ceasefireOffers]) refuseCeasefire(w, s, proposer, s.player);
+  for (const { from } of [...s.peaceOffers]) refuseCeasefire(w, s, from, s.player);
   for (const corps of [...s.corps]) march(t, corps);
   clashes(t);
   bombard(t);
@@ -181,15 +188,17 @@ function play(t: Turn): void {
   recruit(t);
   advanceWorks(t);
   advanceAssimilation(t);
-  secede(t, advanceStability(t));
+  const angry = advanceStability(t);
+  secede(t, [...new Set([...angry, ...advancePledges(t)])]);
   repair(t);
   removeLost(t);
-  events.push(...finishAnnexations(s));
+  events.push(...holdVotes(w, s), ...w.rules.ai.answerVotes(w, s));
   settle(w, s);
   events.push(...w.rules.ai.diplomacy(w, s));
   events.push(...advanceRelations(w, s));
   events.push(...advanceVassals(w, s));
   s.turn++;
+  advanceTickets(w, s);
   expirePacts(s);
   const ended = expireAlliances(w, s);
   if (ended.length > 0) settle(w, s);

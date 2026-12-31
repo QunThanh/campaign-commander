@@ -64,5 +64,11 @@ const peace: Rules['peace'] = {
     const chance = asks + answers > 0 ? asks / (asks + answers) : 0.5;
     return Math.min(ceasefireMax, Math.max(ceasefireMin, chance));
   },
+
+  termsChance(w, s, by, other, value, lead) {
+    const { ceasefireMin, ceasefireMax, chancePerPoint } = w.bundle.balance.peace;
+    const chance = peace.ceasefireChance(w, s, by, other) - chancePerPoint * (value - lead);
+    return Math.min(ceasefireMax, Math.max(ceasefireMin, chance));
+  },
 };
 export default peace;

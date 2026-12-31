@@ -3,16 +3,17 @@ import { enemiesOf, friendly, friendsOf, hostile, lordOf, warBetween } from '../
 import { bombardTargets } from '../../../src/core/bombard.ts';
 import { sendHome, taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
-import { canDeclareWar, declareWar, demandProblem, priceOf, proposeCeasefire, signPeace, type Demand } from '../../../src/core/peace.ts';
+import { canDeclareWar, declareWar, demandProblem, priceOf, provincesOf, signPeace, type Demand } from '../../../src/core/peace.ts';
 import { random, randomIndex } from '../../../src/core/random.ts';
 import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/core/recruit.ts';
 import { borderingFactions, isFriend, isHated, startEffort } from '../../../src/core/relations.ts';
 import type { TaxLevel } from '../../../src/core/packs/types.ts';
 import { totalOf, type Rules, type World } from '../../../src/core/rules.ts';
-import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type TurnEvent, type War } from '../../../src/core/state.ts';
+import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type CorpsKind, type Effort, type GameState, type Order, type Terms, type TurnEvent, type War } from '../../../src/core/state.ts';
+import { heldFrom, leadOf, proposeCeasefire, proposeTerms } from '../../../src/core/settlement.ts';
 import { construct } from '../../../src/core/works.ts';
 import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, spendable, wageOfNew, type Purse } from './lib/budget.ts';
-import { court, courted } from './lib/court.ts';
+import { answerVotes, court, courted, renewPacts } from './lib/court.ts';
 import { embarks, fleetRoom, landingFor, portsOf, seaOrder } from './lib/fleet.ts';
 import { meansOf, strengthOf } from './peace.ts';
 
@@ -32,8 +33,12 @@ const WAR_CHANCE = 0.18;
 /** A country this many times weaker than the player thinks about giving up. */
 const HOPELESS = 2;
 const CEASEFIRE_CHANCE = 0.25;
-/** Turns two countries of the computer fight before either asks for a ceasefire. */
+/** Chance on a given turn that it offers the player peace, or asks another country for land. */
+const OFFER_CHANCE = 0.1;
+/** Turns a war has to last before a country of the computer talks of peace. */
 const FOUGHT_ENOUGH = 10;
+/** Points it has to be ahead by before it asks for land. */
+const WORTH_ASKING = 3;
 
 /** Men the computer must be able to call up and pay in a province before it makes a corps of them. It takes all it can feed. */
 const WORTH_A_CORPS = 1000;
@@ -124,10 +129,10 @@ function fillUp(w: World, s: GameState, money: readonly Purse[], fits: (faction:
     if (!purse || room < WORTH_FILLING || !fits(faction) || !isHome(s, faction, at)) continue;
     const men = affordable(w, s, purse, at, 'infantry', WAGE_SHARE, room);
     if (men < WORTH_FILLING) continue;
-    const wage = wageOfNew(w, s, at, 'infantry', men);
+    const [wage, before] = [wageOfNew(w, s, at, 'infantry', men), s.factions[faction]?.money ?? 0];
     if (reinforce(w, s, corps, 'infantry', men) !== null) continue;
     purse.wages += wage;
-    purse.money = spendable(s, faction);
+    purse.money -= before - (s.factions[faction]?.money ?? 0);
   }
 }
 
@@ -312,18 +317,57 @@ function demandLand(w: World, s: GameState): TurnEvent[] {
   return events;
 }
 
-/** Against the player only the hopeless ask. Between two of the computer the weaker one does, or they would fight for ever. */
+/**
+ * The land `by` asks for, out of what it occupies, or gives when it is `isGivingIn`, out of what the other side occupies:
+ * the best provinces, worth no more than one side is ahead of the other. Null when there is nothing to ask for or to give.
+ */
+export function bestTerms(w: World, s: GameState, war: War, by: number, isGivingIn: boolean): Terms | null {
+  const other = war.sides[0] === by ? war.sides[1] : war.sides[0];
+  const lead = leadOf(w, s, war, by);
+  if (!isGivingIn && lead < WORTH_ASKING) return null;
+  const [taker, loser, limit] = isGivingIn ? [other, by, -lead] : [by, other, lead];
+  const price = (province: number) => w.rules.peace.landPrice(w, war, loser, province);
+  const chosen: number[] = [];
+  const most = provincesOf(s, loser).length - 1;
+  let left = limit + ROUNDING;
+  for (const province of heldFrom(s, taker, loser).sort((a, b) => price(b) - price(a) || a - b)) {
+    if (price(province) > left || chosen.length >= most) continue;
+    chosen.push(province);
+    left -= price(province);
+  }
+  if (chosen.length === 0) return null;
+  return { take: isGivingIn ? [] : chosen, give: isGivingIn ? chosen : [], money: 0 };
+}
+
+/** Gives as much land as it is behind, and asks for a white peace when there is none to give. */
+function yieldTo(w: World, s: GameState, war: War, by: number, other: number): TurnEvent[] {
+  const terms = bestTerms(w, s, war, by, true);
+  return terms ? proposeTerms(w, s, by, other, terms) : proposeCeasefire(w, s, by, other);
+}
+
+/** Whoever is ahead asks for land. Against the player only the hopeless give in. Between two of the computer the weaker one does, or they would fight for ever. */
 function giveUp(w: World, s: GameState): TurnEvent[] {
   const strength = meansOf(w, s, s.player);
   const toPlayer = enemiesOf(s, s.player).flatMap((enemy) => {
-    if (strength < HOPELESS * meansOf(w, s, enemy) || random(s) >= CEASEFIRE_CHANCE) return [];
-    return proposeCeasefire(w, s, enemy, s.player);
+    const war = warBetween(s, enemy, s.player);
+    if (!war || s.turn - war.since < FOUGHT_ENOUGH || random(s) >= OFFER_CHANCE) return [];
+    const wish = bestTerms(w, s, war, enemy, false);
+    if (wish) return proposeTerms(w, s, enemy, s.player, wish);
+    return strength < HOPELESS * meansOf(w, s, enemy) ? [] : yieldTo(w, s, war, enemy, s.player);
   });
   const others = s.wars.filter(({ sides, since }) => !sides.includes(s.player) && s.turn - since >= FOUGHT_ENOUGH);
-  return [...toPlayer, ...others.flatMap(({ sides: [a, b] }) => {
-    if (random(s) >= CEASEFIRE_CHANCE) return [];
+  return [...toPlayer, ...others.flatMap((war) => {
+    const [a, b] = war.sides;
     const [weaker, stronger] = meansOf(w, s, a) <= meansOf(w, s, b) ? [a, b] : [b, a];
-    return proposeCeasefire(w, s, weaker, stronger);
+    const [begs, asks] = [random(s) < CEASEFIRE_CHANCE, random(s) < OFFER_CHANCE];
+    if (asks) {
+      const wish = bestTerms(w, s, war, stronger, false);
+      const events = wish ? proposeTerms(w, s, stronger, weaker, wish) : [];
+      if (events.length > 0) return events;
+    }
+    if (!begs) return [];
+    const wish = bestTerms(w, s, war, weaker, false);
+    return wish ? proposeTerms(w, s, weaker, stronger, wish) : yieldTo(w, s, war, weaker, stronger);
   })];
 }
 
@@ -340,11 +384,15 @@ function pickWar(w: World, s: GameState): TurnEvent[] {
   return declareWar(w, s, by, s.player);
 }
 
+/** Tickets a lord keeps for more important things than feelings. */
+const KEPT_TICKETS = 1;
+
 /** Lords make friends of those who can help or harm them, and enemies of those whose land they want. */
 function relate(w: World, s: GameState): void {
   s.factions.forEach((faction, i) => {
     // Vassals leave that to their lord.
     if (faction.kind !== 'major' || !faction.alive || i === s.player || faction.lord !== null) return;
+    if (faction.tickets <= KEPT_TICKETS) return;
     const running = s.efforts.filter(({ from }) => from === i);
     const wants = (kind: Effort['kind'], chance: number) => !running.some((effort) => effort.kind === kind) && random(s) < chance;
     const [provokes, improves] = [wants('provoke', PROVOKE_CHANCE), wants('improve', IMPROVE_CHANCE)];
@@ -356,7 +404,7 @@ function relate(w: World, s: GameState): void {
       const target = prey[randomIndex(s, prey.length)];
       if (target !== undefined) startEffort(w, s, i, target, 'provoke');
     }
-    if (improves) {
+    if (improves && faction.tickets > KEPT_TICKETS) {
       const useful = neighbours.filter((other) => !isHated(w, s, i, other) && (strengthOf(w, s, other) > strengthOf(w, s, i) || enemiesOf(s, other).some((enemy) => isHated(w, s, i, enemy))));
       const wanted = [...new Set([...useful, ...courted(w, s, i, around)])].sort((a, b) => a - b);
       const target = wanted[randomIndex(s, wanted.length)];
@@ -444,11 +492,11 @@ const ai: Rules['ai'] = {
         const purse = money[faction];
         const plan = purse && has < most ? newCorpsFor(w, s, faction, province, purse) : null;
         if (!purse || !plan) continue;
-        const wage = wageOfNew(w, s, province, plan.kind, plan.men);
+        const [wage, before] = [wageOfNew(w, s, province, plan.kind, plan.men), s.factions[faction]?.money ?? 0];
         if (raiseCorps(w, s, faction, province, plan.kind, plan.men) !== null) continue;
         corps.set(faction, has + 1);
         purse.wages += wage;
-        purse.money = spendable(s, faction);
+        purse.money -= before - (s.factions[faction]?.money ?? 0);
       }
     });
   },
@@ -481,7 +529,7 @@ const ai: Rules['ai'] = {
       if (!country) continue;
       const level = taxFor(isAtWar.has(lord), lowest.get(lord) ?? Infinity);
       if (taxWait(w, s, lord, level) === 0) country.taxLevel = level;
-      let spare = spendable(s, lord) - (wages[lord] ?? 0) * RESERVE_TURNS;
+      let spare = spendable(w, s, lord) - (wages[lord] ?? 0) * RESERVE_TURNS;
       for (const province of foreign.get(lord) ?? []) {
         spare -= w.rules.economy.assimilationCost(w, s, province);
         if (spare >= 0) assimilate(w, s, lord, province);
@@ -494,8 +542,10 @@ const ai: Rules['ai'] = {
 
   repairBudget: (w, s) => purses(w, s).map(({ money, wages }) => Math.max(0, money - wages * RESERVE_TURNS)),
 
+  answerVotes,
+
   diplomacy(w, s) {
-    const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s), ...court(w, s)];
+    const events = [...demandLand(w, s), ...giveUp(w, s), ...pickWar(w, s), ...renewPacts(w, s), ...court(w, s)];
     relate(w, s);
     return events;
   },

@@ -1,6 +1,5 @@
-import { friendly, hostile, recentlyRefused, truceBetween, vassalsOf, warBetween } from './diplomacy.ts';
+import { friendly, hostile, truceBetween, vassalsOf, warBetween } from './diplomacy.ts';
 import { attackable, canCapture, heldByFriend } from './march.ts';
-import { random } from './random.ts';
 import { changeOpinion, judgeWar, opinionOf, pairOf, stopAnnexations, stopEfforts } from './relations.ts';
 import type { World } from './rules.ts';
 import { isWeaker, swear } from './vassals.ts';
@@ -13,7 +12,7 @@ export type DemandProblem = 'badTarget' | 'notWeaker' | 'landLeft' | 'progress' 
 /** Rounding errors in prices must not cost anybody a province. */
 const TOLERANCE = 1e-9;
 
-const provincesOf = (s: GameState, faction: number): number[] => s.owner.flatMap((owner, province) => (owner === faction + 1 ? [province] : []));
+export const provincesOf = (s: GameState, faction: number): number[] => s.owner.flatMap((owner, province) => (owner === faction + 1 ? [province] : []));
 const corpsOf = (s: GameState, faction: number): Corps[] => s.corps.filter((corps) => corps.faction === faction);
 const totalMen = (corps: Corps[]): number => corps.reduce((sum, one) => sum + menOf(one), 0);
 
@@ -78,9 +77,11 @@ export function settle(w: World, s: GameState): void {
 export function eliminate(s: GameState, faction: number): TurnEvent[] {
   const events = [...stopAnnexations(s, faction, 'lost'), ...vassalsOf(s, faction).map((vassal): TurnEvent => ({ type: 'vassalLeft', lord: faction, vassal, why: 'lordGone' }))];
   const lost = s.factions[faction];
-  if (lost) Object.assign(lost, { alive: false, lord: null, restless: 0 });
-  for (const vassal of s.factions) if (vassal.lord === faction) Object.assign(vassal, { lord: null, restless: 0 });
+  if (lost) Object.assign(lost, { alive: false, lord: null, sworn: 0, restless: 0 });
+  for (const vassal of s.factions) if (vassal.lord === faction) Object.assign(vassal, { lord: null, sworn: 0, restless: 0 });
   s.annexations = s.annexations.filter(({ by }) => by !== faction);
+  const isLeft = ({ by, of }: { by: number; of: number }) => by !== faction && of !== faction;
+  [s.consents, s.ballots] = [s.consents.filter(isLeft), s.ballots.filter(isLeft)];
   for (const corps of corpsOf(s, faction)) removeCorps(s, corps);
   const without = <T extends { sides: [number, number] }>(list: T[]): T[] => list.filter(({ sides }) => !sides.includes(faction));
   s.wars = without(s.wars);
@@ -89,7 +90,8 @@ export function eliminate(s: GameState, faction: number): TurnEvent[] {
   s.alliances = without(s.alliances);
   s.efforts = s.efforts.filter(({ from, to }) => from !== faction && to !== faction);
   s.opinions = Object.fromEntries(Object.entries(s.opinions).filter(([key]) => !pairOf(key).includes(faction)));
-  s.ceasefireOffers = s.ceasefireOffers.filter((other) => other !== faction);
+  s.peaceOffers = s.peaceOffers.filter(({ from }) => from !== faction);
+  s.renewals = s.renewals.filter(({ by }) => by !== faction);
   delete s.allianceAsked[faction];
   s.occupier.forEach((holder, province) => {
     if (holder === faction + 1) changeHands(s, province, { occupier: 0 });
@@ -112,6 +114,8 @@ export function canDeclareWar(s: GameState, a: number, b: number): boolean {
 
 /** Writes down a war and what both countries are worth now. What others think of it is not looked at. */
 export function startWar(w: World, s: GameState, a: number, b: number): void {
+  const isBetween = ({ by, of }: { by: number; of: number }) => (by === a && of === b) || (by === b && of === a);
+  [s.consents, s.ballots] = [s.consents.filter((one) => !isBetween(one)), s.ballots.filter((one) => !isBetween(one))];
   s.wars.push({ sides: [a, b], since: s.turn, stakes: [stakeOf(w, s, a), stakeOf(w, s, b)] });
 }
 
@@ -130,7 +134,7 @@ export function declareWar(w: World, s: GameState, a: number, b: number): TurnEv
 export function endWar(w: World, s: GameState, a: number, b: number): void {
   s.wars = s.wars.filter(({ sides }) => !(sides.includes(a) && sides.includes(b)));
   s.truces.push({ sides: [a, b], until: s.turn + w.bundle.balance.peace.truceTurns });
-  s.ceasefireOffers = s.ceasefireOffers.filter((other) => !(a === s.player && other === b) && !(b === s.player && other === a));
+  s.peaceOffers = s.peaceOffers.filter(({ from }) => !(a === s.player && from === b) && !(b === s.player && from === a));
 }
 
 // ---------- Peace with demands ----------
@@ -210,7 +214,8 @@ function takeMen(s: GameState, faction: number, men: number): Pick<Corps, 'units
   return { units: taken, homes: joinedHomes(...groups) };
 }
 
-function moveCapital(w: World, s: GameState, faction: number): void {
+/** Gives a country that has lost its capital the best province it has left. */
+export function moveCapital(w: World, s: GameState, faction: number): void {
   const country = s.factions[faction];
   if (!country || s.owner[country.capital] === faction + 1) return;
   const points = (province: number) => w.rules.peace.provincePoints(w, s, province, false);
@@ -272,31 +277,4 @@ export function wouldOutgrow(w: World, s: GameState, war: War, winner: number, d
   signPeace(w, after, same, winner, demand);
   const strengths = w.rules.peace.strengths(w, after);
   return (strengths[loser] ?? 0) > (strengths[winner] ?? 0);
-}
-
-// ---------- Ceasefires ----------
-
-/** Ends a war without demands: everything goes back. */
-export function acceptCeasefire(w: World, s: GameState, a: number, b: number): TurnEvent[] {
-  endWar(w, s, a, b);
-  settle(w, s);
-  return [{ type: 'ceasefire', sides: [a, b] }];
-}
-
-export function refuseCeasefire(w: World, s: GameState, proposer: number, other: number): TurnEvent[] {
-  s.ceasefireOffers = s.ceasefireOffers.filter((faction) => faction !== proposer);
-  s.refusals.push({ sides: [proposer, other], until: s.turn + w.bundle.balance.peace.ceasefireRetry });
-  return [{ type: 'ceasefireOffered', by: proposer, to: other, refused: true }];
-}
-
-/** The computer answers by chance; the player finds the offer in `ceasefireOffers`. */
-export function proposeCeasefire(w: World, s: GameState, proposer: number, other: number): TurnEvent[] {
-  if (!warBetween(s, proposer, other) || recentlyRefused(s, proposer, other)) return [];
-  if (other === s.player) {
-    if (s.ceasefireOffers.includes(proposer)) return [];
-    s.ceasefireOffers.push(proposer);
-    return [{ type: 'ceasefireOffered', by: proposer, to: other, refused: false }];
-  }
-  if (random(s) < w.rules.peace.ceasefireChance(w, s, proposer, other)) return acceptCeasefire(w, s, proposer, other);
-  return refuseCeasefire(w, s, proposer, other);
 }

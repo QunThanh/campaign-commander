@@ -18,17 +18,21 @@ beforeAll(async () => {
   busy = startGame(w, { player: 'dinh-bo-linh', difficulty: 'hard', seed: 5 });
   busy = applyCommand(w, busy, { type: 'declareWar', on: 4 }).state;
   for (let turn = 0; turn < 8; turn++) busy = runTurn(w, attackSomething(busy)).state;
-  busy.alliances.push({ sides: [0, 7], until: 30 });
+  busy.alliances.push({ sides: [0, 7], until: 30, since: 3 });
   busy.opinions['0-3'] = -45;
   busy.efforts.push({ from: 0, to: 3, kind: 'provoke', until: 40 });
   busy.truces.push({ sides: [0, 6], until: 30 });
-  busy.refusals.push({ sides: [4, 0], until: 25 });
-  busy.ceasefireOffers.push(4);
+  busy.refusals.push({ sides: [4, 0], until: 25 }, { sides: [0, 6], until: 26, isRenewal: true });
+  busy.peaceOffers.push({ from: 4, terms: null }, { from: 6, terms: { take: [2], give: [3, 5], money: -250 } });
+  busy.renewals.push({ by: 4, kind: 'truce' });
   busy.allianceAsked[7] = 3;
   busy.corps[0]!.wins = 3.25;
-  Object.assign(busy.factions[2]!, { money: 4321, taxLevel: 'high', taxed: { level: 'high', turns: 3 } });
-  Object.assign(busy.factions[3]!, { lord: 0, restless: 3, money: -1234, debt: 4, isSinking: true });
-  busy.annexations.push({ by: 0, of: 3, left: 5, perTurn: 1125 });
+  Object.assign(busy.factions[2]!, { money: 4321, tickets: 3, taxLevel: 'high', taxed: { level: 'high', turns: 3 } });
+  Object.assign(busy.factions[3]!, { lord: 0, sworn: 4, restless: 3, money: -1234, debt: 4, isSinking: true });
+  busy.annexations.push({ by: 0, of: 3, left: 5, perTurn: 1125, prices: { 3: 4000.5, 8: 1624.5 } });
+  busy.consents.push({ by: 0, of: 3, prices: { 3: 4000.5, 8: 1624.5 } }, { by: 0, of: 5 });
+  busy.ballots.push({ by: 0, of: 3, bought: 8, open: [{ province: 5, percent: 43, price: 1800.5, wishes: ['cho', 'thanh'] }] });
+  busy.pledges[1] = { wishes: ['thanh', 'tuong'], left: 9 };
   busy.stability[1] = 37.25;
   busy.assimilation[1] = { left: 12, from: { 'mien-nui': 0.4 } };
   busy.works[1] = { building: 'thanh', left: 3, turns: 4, paid: 2000 };
@@ -75,11 +79,44 @@ test('a campaign without cultures can be saved and opened', () => {
 test('a game saved before there were vassals has none', () => {
   const { state, problem } = fromSave(w.bundle, edited((file) => {
     delete file.annexations;
-    for (const faction of file.factions) { delete faction.lord; delete faction.restless; }
+    delete file.consents;
+    for (const faction of file.factions) { delete faction.lord; delete faction.restless; delete faction.sworn; }
   }));
   expect(problem).toBeNull();
   expect(state?.factions.every(({ lord, restless }) => lord === null && restless === 0)).toBe(true);
   expect(state?.annexations).toEqual([]);
+});
+
+test('who has asked to go on is only read when it makes sense', () => {
+  expect(fromSave(w.bundle, edited((file) => { delete file.renewals; })).state?.renewals).toEqual([]);
+  expect(fromSave(w.bundle, edited((file) => { file.renewals[0].kind = 'war'; })).problem).toBe('broken');
+});
+
+test('offers of peace made before terms existed ask for a white peace', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => { file.ceasefireOffers = file.peaceOffers.map(({ from }: any) => from); delete file.peaceOffers; }));
+  expect([problem, state?.peaceOffers]).toEqual([null, [{ from: 4, terms: null }, { from: 6, terms: null }]]);
+  expect(fromSave(w.bundle, edited((file) => { file.peaceOffers[1].terms.take = ['khong-co']; })).problem).toBe('packs');
+  expect(fromSave(w.bundle, edited((file) => { file.peaceOffers[1].terms.money = 1.5; })).problem).toBe('broken');
+});
+
+test('a vote that waits for an answer is opened as it was, and older games have neither votes nor promises', () => {
+  const { state, problem } = fromSave(w.bundle, toSave(w.bundle, busy));
+  expect([problem, state?.ballots, state?.pledges]).toEqual([null, busy.ballots, busy.pledges]);
+  const old = fromSave(w.bundle, edited((file) => { delete file.ballots; for (const row of Object.values<any>(file.provinces)) delete row.pledge; }));
+  expect([old.problem, old.state?.ballots, old.state?.pledges]).toEqual([null, [], busy.owner.map(() => null)]);
+  const wrong: ((file: any) => void)[] = [
+    (file) => (file.ballots[0].by = 'khong-co'), (file) => (file.ballots[0].open[0].percent = -1), (file) => (file.ballots[0].open[0].wishes = 5), (file) => (Object.values<any>(file.provinces)[1].pledge.left = 0),
+  ];
+  wrong.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'broken']));
+});
+
+test('a purchase begun when a country was bought as a whole goes on for all it has, and nobody is asked again', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => { delete file.consents; delete file.annexations[0].prices; }));
+  expect(problem).toBeNull();
+  const theirs = busy.owner.flatMap((owner, province) => (owner === 4 ? [province] : []));
+  expect(theirs.length).toBeGreaterThan(0);
+  expect(state?.annexations).toEqual([{ by: 0, of: 3, left: 5, perTurn: 1125, prices: Object.fromEntries(theirs.map((province) => [province, 5625 / theirs.length])) }]);
+  expect(state?.consents).toEqual([{ by: 0, of: 3 }]);
 });
 
 test('a game saved before engines hurt the men behind a wall has all its militia, repairs nothing by itself and nobody is in debt', () => {
@@ -91,10 +128,25 @@ test('a game saved before engines hurt the men behind a wall has all its militia
   expect(fromSave(w.bundle, edited((file) => (file.provinces['hoa-lu'].militiaLost = 1.5))).problem).toBe('broken');
 });
 
+test('a game saved before alliances and vassals had a beginning counts from what it knows', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => { for (const pact of file.alliances) delete pact.since; for (const faction of file.factions) delete faction.sworn; }));
+  expect(problem).toBeNull();
+  // Allied for 35 turns, up to turn 36.
+  expect(state?.alliances.at(-1)).toEqual({ sides: [0, 7], until: 30, since: -5 });
+  expect(state?.factions.map(({ sworn }) => sworn)).toEqual(busy.factions.map(() => 0));
+});
+
+test('a game saved before there were tickets gives everybody those of the first day', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => { for (const faction of file.factions) delete faction.tickets; }));
+  expect(problem).toBeNull();
+  expect(state?.factions.every(({ tickets }) => tickets === 2)).toBe(true);
+  expect(fromSave(w.bundle, edited((file) => (file.factions[0].tickets = -1))).problem).toBe('broken');
+});
+
 test('a country cannot obey itself, a vassal or somebody unknown', () => {
   const wrong: ((file: any) => void)[] = [
     (file) => (file.factions[3].lord = file.factions[3].id), (file) => (file.factions[5].lord = file.factions[3].id), (file) => (file.factions[3].lord = 'khong-co'),
-    (file) => (file.factions[3].restless = -1), (file) => (file.annexations[0].left = 0), (file) => (file.annexations[0].of = file.annexations[0].by), (file) => (file.annexations[0].perTurn = 0.5),
+    (file) => (file.factions[3].restless = -1), (file) => (file.annexations[0].left = -1), (file) => (file.annexations[0].prices = { 'hoa-lu': -5 }), (file) => (file.consents[0].of = 'khong-co'), (file) => (file.consents[0].prices = { 'hoa-lu': -5 }), (file) => (file.annexations[0].of = file.annexations[0].by), (file) => (file.annexations[0].perTurn = 0.5),
   ];
   wrong.forEach((change, i) => expect([i, fromSave(w.bundle, edited(change)).problem]).toEqual([i, 'broken']));
 });
@@ -250,7 +302,7 @@ describe('files that cannot be opened', () => {
 
   test('every part is needed', () => {
     // Older games do not have these.
-    const added = ['annexations', 'boons', 'story', 'history', 'autoRepair'];
+    const added = ['annexations', 'renewals', 'consents', 'ballots', 'boons', 'story', 'history', 'autoRepair'];
     for (const key of Object.keys(JSON.parse(toSave(w.bundle, busy))).filter((one) => !added.includes(one))) {
       expect([key, fromSave(w.bundle, edited((file) => delete file[key])).problem]).toEqual([key, 'broken']);
     }

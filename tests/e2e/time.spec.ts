@@ -139,7 +139,7 @@ for (const [key, does] of [['Space', 'runs on'], ['Escape', 'still stands']] as 
     await page.keyboard.press('Space');
     await expect(popup(page)).toBeVisible();
     // Whatever else they may do in that turn is not what this is about.
-    await changeState(page, (s) => { s.ceasefireOffers = []; s.wars = []; s.truces = [{ sides: [0, 1], until: 90 }]; });
+    await changeState(page, (s) => { s.peaceOffers = []; s.wars = []; s.truces = [{ sides: [0, 1], until: 90 }]; });
     await stopReady(page);
     expect(await turnOf(page)).toBe(2);
     await expect(popup(page).getByRole('button', { name: 'Đóng, vẫn dừng' })).toBeVisible();
@@ -161,7 +161,7 @@ for (const [key, does] of [['Space', 'runs on'], ['Escape', 'still stands']] as 
 test('an offer has to be answered before time goes on', async () => {
   const { page, close } = await open();
   await attacked(page);
-  await changeState(page, (s) => { s.corps[1]!.order = null; s.ceasefireOffers = [1]; });
+  await changeState(page, (s) => { s.corps[1]!.order = null; s.peaceOffers = [{ from: 1, terms: null }]; });
   await expect(popup(page)).toBeVisible();
   await stopReady(page);
   await page.keyboard.press('Space');
@@ -208,7 +208,7 @@ test('a peace they agree to while the time runs stops it', async () => {
   });
   await openList(page, 'Ngoại giao');
   await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).first().click();
-  await button(page, 'Ngưng chiến').click();
+  await button(page, 'Hòa trắng').click();
   await expect(popup(page)).toBeVisible();
   await stopReady(page);
   await page.keyboard.press('Escape');

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { hostile, lordOf, truceBetween, warBetween } from '../../src/core/diplomacy.ts';
-import { connectedOf, declareWar, demandProblem, eliminate, priceOf, proposeCeasefire, settle, signPeace, type Demand } from '../../src/core/peace.ts';
+import { connectedOf, declareWar, demandProblem, eliminate, priceOf, settle, signPeace, type Demand } from '../../src/core/peace.ts';
+import { proposeCeasefire } from '../../src/core/settlement.ts';
 import { opinionOf } from '../../src/core/relations.ts';
 import { menOf, type War } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
@@ -262,12 +263,12 @@ describe('signing peace', () => {
     s.occupier[p('far')] = 2;
     s.truces.push({ sides: [2, 1], until: 9 });
     s.refusals.push({ sides: [1, 0], until: 9 });
-    s.ceasefireOffers = [1];
+    s.peaceOffers = [{ from: 1, terms: null }];
     s.allianceAsked[1] = 1;
     s.occupier[p('c')] = 1;
     const events = sign(['a', 'b', 'cap', 'c']);
     expect(s.factions[f('enemy')]?.alive).toBe(false);
-    expect([s.wars, s.truces, s.refusals, s.ceasefireOffers, s.allianceAsked]).toEqual([[], [], [], [], {}]);
+    expect([s.wars, s.truces, s.refusals, s.peaceOffers, s.allianceAsked]).toEqual([[], [], [], [], {}]);
     expect(s.corps.filter((c) => c.faction === 1)).toEqual([]);
     expect(s.occupier).toEqual(s.occupier.map(() => 0));
     expect(events.map((e) => e.type)).toEqual(['peace', 'eliminated']);
@@ -325,7 +326,7 @@ describe('ceasefires', () => {
         expect([s.wars, s.occupier[p('b')], truceBetween(s, 0, 1)]).toEqual([[], 0, true]);
         continue;
       }
-      expect(events).toEqual([{ type: 'ceasefireOffered', by: 0, to: 1, refused: true }]);
+      expect(events).toEqual([{ type: 'ceasefireOffered', by: 0, to: 1, refused: true, terms: null }]);
       expect(warBetween(s, 0, 1)).toBeDefined();
       const dice = s.random;
       expect(proposeCeasefire(w, s, 0, 1)).toEqual([]);
@@ -341,11 +342,11 @@ describe('ceasefires', () => {
   test('the player is asked instead of a roll of the dice, and silence counts as a no', () => {
     const { w, s } = game(5, 5);
     const dice = s.random;
-    expect(proposeCeasefire(w, s, 1, 0)).toEqual([{ type: 'ceasefireOffered', by: 1, to: 0, refused: false }]);
+    expect(proposeCeasefire(w, s, 1, 0)).toEqual([{ type: 'ceasefireOffered', by: 1, to: 0, refused: false, terms: null }]);
     expect(proposeCeasefire(w, s, 1, 0)).toEqual([]);
-    expect([s.ceasefireOffers, s.random]).toEqual([[1], dice]);
+    expect([s.peaceOffers, s.random]).toEqual([[{ from: 1, terms: null }], dice]);
     const { state } = runTurn(w, s);
-    expect(state.ceasefireOffers).toEqual([]);
+    expect(state.peaceOffers).toEqual([]);
     expect(proposeCeasefire(w, state, 1, 0)).toEqual([]);
   });
 

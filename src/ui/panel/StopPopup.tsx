@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import type { Command } from '../../core/commands.ts';
 import type { Game } from '../../core/game.ts';
 import { lordOf } from '../../core/diplomacy.ts';
 import { EventPicture } from '../art.tsx';
@@ -7,6 +8,7 @@ import { useSettled } from '../settled.ts';
 import { needsAnswer, stopActs, type Deed, type Stop } from '../stops.ts';
 import { STOP_GRACE, type Stops } from '../useStops.ts';
 import { keyWords, stopActWords, stopWords, TEXT } from '../words.ts';
+import { BallotRows } from './BallotRows.tsx';
 import { Corners, FlagOf } from './parts.tsx';
 
 /** The picture of an event under the flags of the two countries. Where nobody else has a part in it, land without a lord lends its colour. */
@@ -32,6 +34,9 @@ interface Props {
   problem: string;
   /** Whether the days can go on once the last one is closed. */
   canRun: boolean;
+  isLocked: boolean;
+  /** Wins over a province that has voted against joining. */
+  onOffer: (command: Command) => void;
   onDeed: (deed: Deed) => void;
   onRun: () => void;
 }
@@ -45,7 +50,7 @@ export function StopPopup(props: Props) {
   return <Popup key={`${game.state.turn}/${stops.at}/${current.scene}/${current.other}`} {...props} stop={current} />;
 }
 
-function Popup({ game, stops, stop, problem, canRun, onDeed, onRun }: Props & { stop: Stop }) {
+function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, onRun }: Props & { stop: Stop }) {
   const { state, world } = game;
   const { other } = stop;
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -106,6 +111,7 @@ function Popup({ game, stops, stop, problem, canRun, onDeed, onRun }: Props & { 
           <p>{text}</p>
           {problem && <p className="problem" role="alert">{problem}</p>}
           {figures.length > 0 && <dl className="figures">{figures.map(({ name, value, isBad }) => <div key={name}><dt>{name}</dt><dd className={isBad ? 'bad' : undefined}>{value}</dd></div>)}</dl>}
+          {stop.scene === 'vote' && other !== null && <BallotRows game={game} of={other} isLocked={isLocked} onCommand={onOffer} />}
         </div>
         {acts.length > 0 && (
           <div className="acts">

@@ -54,7 +54,7 @@ export const SUPPLY_NUMBERS = [
 ] as const;
 export const PEACE_NUMBERS = [
   'capitalBase', 'provinceBase', 'perBuilding', 'maxBuildings', 'menPerPoint', 'capitalProgress', 'demandAt', 'normalPriceUpTo', 'truceTurns',
-  'ceasefireMin', 'ceasefireMax', 'ceasefireRetry',
+  'ceasefireMin', 'ceasefireMax', 'ceasefireRetry', 'chancePerPoint',
 ] as const;
 export const DIFFICULTY_NUMBERS = ['garrison', 'chieftainMen', 'power'] as const;
 export const CHIEFTAIN_NUMBERS = ['minProvinces', 'maxProvinces', 'share'] as const;
@@ -70,7 +70,7 @@ export const ECONOMY_NUMBERS = [
 /** Points of friendliness, from -100 to 100, and lengths in turns. */
 export const RELATION_NUMBERS = [
   'start', 'friend', 'ally', 'hatred', 'driftTurns', 'effortTurns', 'maxEfforts', 'improve', 'provoke', 'warTarget', 'warFriends', 'warHaters', 'unjustWar',
-  'landTaken', 'allianceTurns', 'allianceKept', 'allianceBroken', 'allianceBrokenOthers', 'breakTruce', 'allianceRetry',
+  'landTaken', 'allianceTurns', 'allianceKept', 'allianceBroken', 'allianceBrokenOthers', 'breakTruce', 'allianceRetry', 'renewBase', 'renewPerPoint', 'renewAsk',
 ] as const;
 /** What makes a country more or less willing to become an ally. */
 export const ALLIANCE_NUMBERS = [
@@ -82,7 +82,18 @@ export const ALLIANCE_NUMBERS = [
  */
 export const VASSAL_NUMBERS = [
   'chanceFactor', 'chanceMin', 'chanceMax', 'retry', 'peaceShare', 'tribute', 'restlessTurns', 'annexTurns', 'annexAt', 'annexPerPoint', 'annexIncomeShare',
+  'annexIncomeTurns', 'allyTurns', 'strengthAt', 'serveTurns', 'warnAgain', 'agreeBase', 'agreePerPoint', 'agreeMax',
 ] as const;
+/**
+ * Votes on joining another country, in percent: what each part counts for at most or for each point of it; above `passAt` a province joins.
+ * Then what one more percent costs, as a share of the price of the province: `stepPrice` more after every `step` of them, up to `stepMost` times,
+ * and no province more than `maxAdded`. Then promises: turns on top of those the buildings take, how many of them there can be, and when to remind.
+ */
+export const VOTE_NUMBERS = [
+  'base', 'perOpinion', 'culture', 'religion', 'stabilityFrom', 'perStability', 'peoplePerPoint', 'peopleMax', 'capital', 'passAt', 'step', 'stepPrice', 'stepMost', 'maxAdded', 'spareTurns', 'maxWishes', 'warnTurns',
+] as const;
+/** How many tickets a country begins with and can keep, and after how many turns there is another one. */
+export const TICKET_NUMBERS = ['start', 'most', 'every'] as const;
 /** What an advantage of the player changes. */
 export const BOON_KINDS = [
   'money', 'tax', 'wage', 'raise', 'build', 'attack', 'defence', 'cavalry', 'siege', 'joint', 'guard', 'veteran', 'recovery', 'hunger', 'opinion', 'pact', 'annex', 'stability', 'growth',
@@ -156,6 +167,8 @@ export interface Balance {
   relations: Numbers<typeof RELATION_NUMBERS>;
   alliance: Numbers<typeof ALLIANCE_NUMBERS>;
   vassals: Numbers<typeof VASSAL_NUMBERS>;
+  tickets: Numbers<typeof TICKET_NUMBERS>;
+  vote: Numbers<typeof VOTE_NUMBERS>;
   /** By id. The stories before a campaign give them to the player. */
   boons: Record<string, Boon>;
 }
@@ -195,8 +208,8 @@ export interface SymbolStyle {
 }
 
 export interface Culture { id: string; name: string }
-/** `culture` is '' in campaigns without cultures. */
-export interface Faction { id: string; name: string; color: string; capital: string; culture: string }
+/** `culture` is '' in campaigns without cultures, and `religion` in those without religions. */
+export interface Faction { id: string; name: string; color: string; capital: string; culture: string; religion: string }
 /** Powers that are not in the list of factions: small ones placed at random on unowned land, or rebels. `name` holds one "{province}". */
 export interface Chieftains { name: string; colors: string[] }
 /** The day a campaign begins, and how many days a turn stands for. Every month has 30 days. */
@@ -215,6 +228,10 @@ export interface Campaign {
   /** province id -> culture id, for every province of a campaign with cultures */
   /** One culture, or the share of each. */
   provinceCultures: Record<string, string | Record<string, number>>;
+  /** Empty when religions play no part. */
+  religions: Culture[];
+  /** In the form of `provinceCultures`. What people believe stays as it is, so the state has no copy of it. */
+  provinceReligions: Record<string, string | Record<string, number>>;
   regionColors: Record<string, string>;
   /** Shown as the owner of provinces nobody holds. */
   unownedName: string;

@@ -406,9 +406,14 @@ test('large numbers of a late game fit beside the button that ends the turn, in 
     s.corps.filter(({ faction }) => faction === s.player).forEach((corps) => { corps.units[0]!.men = 160_000; });
   });
   await expect(panel(page).getByRole('img', { name: /^Tiền: 123\.456/ })).toBeVisible();
-  const stats = (await page.locator('.stats').boundingBox())!;
-  const right = (await page.locator('.top-right').boundingBox())!;
-  expect(stats.x + stats.width).toBeLessThan(right.x);
+  // Also right before and after the widths at which the bar changes.
+  for (const width of [960, 1080, 1081, 1200, 1201, 1280, 1420, 1421]) {
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, 600), width);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+    const stats = (await page.locator('.stats').boundingBox())!;
+    const right = (await page.locator('.top-right').boundingBox())!;
+    expect(Math.round(right.x - stats.x - stats.width), `room at ${width}`).toBeGreaterThan(0);
+  }
   await app.close();
 });
 

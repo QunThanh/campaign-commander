@@ -4,7 +4,7 @@ import type { IconName } from '../icons.ts';
 import { realmQuestion, TEXT } from '../words.ts';
 import { Act, Ask } from './parts.tsx';
 
-export const REALM_ICONS: Record<RealmAct, IconName> = { askVassal: 'crown', releaseVassal: 'walking-boot', annex: 'scroll-quill', stopAnnex: 'cancel' };
+export const REALM_ICONS: Record<RealmAct, IconName> = { askVassal: 'crown', releaseVassal: 'walking-boot', stopAnnex: 'cancel' };
 
 interface Props { game: Game; act: RealmAct; on: number; isLocked: boolean; onYes: () => void; onNo: () => void }
 

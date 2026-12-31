@@ -57,14 +57,26 @@ export interface Faction {
   lord: number | null;
   /** For how many turns on end a vassal has had a reason to leave its lord. */
   restless: number;
+  /** The turn it became the vassal of its lord, or 0 without a lord and when that is not known. */
+  sworn: number;
   /** Turns in a row that ended with less than no money. */
   debt: number;
   /** Whether it owed more after the last turn than before. */
   isSinking: boolean;
+  /** What it has left to begin something with other countries. */
+  tickets: number;
 }
 
-/** A country buys another one, turn by turn: `left` payments of `perTurn` are still to come. */
-export interface Annexation { by: number; of: number; left: number; perTurn: number }
+/** A country buys provinces of another one, turn by turn: `left` payments of `perTurn` are still to come, then they vote. `prices`: what each of them costs, by province. */
+export interface Annexation { by: number; of: number; left: number; perTurn: number; prices: Record<number, number> }
+/** `of` has agreed to let its land vote on joining `by`, and need not be asked again. */
+export interface Consent { by: number; of: number; /** What each province cost when they agreed: that stays its price. Missing in older games. */ prices?: Record<number, number> }
+/** A province that has voted against joining `by`: how many percent were for it, its price, and what its people would join for. */
+export interface OpenProvince { province: number; percent: number; price: number; wishes: string[] }
+/** A vote of this turn that `by` can still turn around. `bought`: percents paid for so far, in all provinces together. */
+export interface Ballot { by: number; of: number; bought: number; open: OpenProvince[] }
+/** Buildings the owner of a province has promised to its people, and the turns left for all of them. */
+export interface Pledge { wishes: string[]; left: number }
 /** Why it ended early: no money, no friendliness, no longer a vassal, taken by somebody else, or given up. */
 export type AnnexStop = 'money' | 'cold' | 'left' | 'lost' | 'cancelled';
 
@@ -81,11 +93,22 @@ export interface War { sides: [number, number]; since: number; stakes: [Stake, S
 /** A country works on its relations with another, up to and including the turn before `until`. */
 export interface Effort { from: number; to: number; kind: 'improve' | 'provoke'; until: number }
 export interface Pact { sides: [number, number]; until: number }
+/** `isRenewal`: they were asked to go on with an alliance or a peace; all other questions are alike. */
+export interface Refusal extends Pact { isRenewal?: true }
+/** `since`: the turn it began; making it longer changes nothing about that. */
+export interface Alliance extends Pact { since: number }
 
 /** `owner` as in the state. Land joins when its country is annexed; everything else is taken. */
 export interface OwnerChange { turn: number; province: number; owner: number; how: 'taken' | 'joined' }
 /** Who owned what on turn `since`, and every change after it. */
 export interface History { since: number; first: number[]; changes: OwnerChange[] }
+
+/** What a country wants for peace, as seen by itself: provinces it takes and gives, and money it gets, or pays when below 0. */
+export interface Terms { take: number[]; give: number[]; money: number }
+/** What can go on when its time is over. */
+export type PactKind = 'alliance' | 'truce';
+/** Without `terms` a white peace is offered. */
+export interface PeaceOffer { from: number; terms: Terms | null }
 
 /** Plain data. Provinces and factions are indexes; only save files use their ids. */
 export interface GameState {
@@ -119,17 +142,24 @@ export interface GameState {
   corps: Corps[];
   nextCorpsId: number;
   wars: War[];
-  alliances: Pact[];
+  alliances: Alliance[];
   /** Friendliness of two countries, "lower index-higher index" -> -100 to 100. Pairs left out are as on the first day. */
   opinions: Record<string, number>;
   efforts: Effort[];
   /** The oldest comes first and is paid first. */
   annexations: Annexation[];
+  consents: Consent[];
+  /** Gone when the turn ends. */
+  ballots: Ballot[];
+  /** By province. */
+  pledges: (Pledge | null)[];
   truces: Pact[];
-  /** Ceasefires turned down: [who asked, who refused], and until when not to ask again. */
-  refusals: Pact[];
-  /** Factions waiting for the player's answer this turn. */
-  ceasefireOffers: number[];
+  /** What was turned down: [who asked, who refused], and until when not to ask again. */
+  refusals: Refusal[];
+  /** Offers of peace waiting for the player's answer this turn, one of each country. */
+  peaceOffers: PeaceOffer[];
+  /** Countries of the computer that would go on with what they and the player agreed, in its last turn. */
+  renewals: { by: number; kind: PactKind }[];
   /** Faction -> turn it turned down an alliance with the player. */
   allianceAsked: Record<number, number>;
   outcome: 'won' | 'lost' | null;
@@ -180,21 +210,34 @@ export type TurnEvent =
   | { type: 'allianceEnded'; sides: [number, number]; by: number | null }
   | { type: 'effortEnded'; by: number; on: number; kind: Effort['kind'] }
   | { type: 'allied'; by: number; with: number; accepted: boolean }
+  /** Somebody asked to go on with an alliance or a peace that was about to end. */
+  | { type: 'renewed'; by: number; with: number; kind: PactKind; accepted: boolean }
   /** A country obeys another one now; `left` are the allies it had to leave. */
   | { type: 'sworn'; lord: number; vassal: number; isForced: boolean; left: number[] }
   | { type: 'vassalRefused'; lord: number; by: number }
   /** Let go by its lord, or gone because it was `strong` enough or its feelings too `cold`. */
   | { type: 'vassalLeft'; lord: number; vassal: number; why: 'released' | 'strong' | 'cold' | 'lordGone' }
   /** It will leave its lord in `left` turns if nothing changes. */
-  | { type: 'vassalRestless'; lord: number; vassal: number; why: 'strong' | 'cold'; left: number }
+  | { type: 'vassalRestless'; lord: number; vassal: number; why: 'strong' | 'cold'; left: number; isWarning: boolean }
   /** A country without a war of its own with the player is its enemy now, through the war between `ours` and `theirs`. */
   | { type: 'becameEnemy'; faction: number; ours: number; theirs: number }
-  | { type: 'annexStarted'; by: number; of: number }
+  | { type: 'annexStarted' | 'annexRefused'; by: number; of: number }
   | { type: 'annexStopped'; by: number; of: number; why: AnnexStop }
-  /** A country has been bought: its land and its men belong to `by`, and it is gone. */
+  /** Provinces of `of` have voted on joining `by`. */
+  | { type: 'voted'; by: number; of: number; joined: number[]; against: number[] }
+  /** A province that was against it has joined after all, for money or for a promise. */
+  | { type: 'persuaded'; by: number; of: number; province: number; how: 'paid' | 'pledged' }
+  | { type: 'pledgeKept'; province: number }
+  /** `by` is who had promised; the province may have left it since. */
+  | { type: 'pledgeBroken'; province: number; by: number }
+  | { type: 'pledgeDue'; province: number; left: number }
   | { type: 'annexed'; by: number; of: number; provinces: number[]; men: number }
-  | { type: 'ceasefireOffered'; by: number; to: number; refused: boolean }
-  | { type: 'ceasefire'; sides: [number, number] }
+  /** Without `terms` it is a white peace. */
+  | { type: 'ceasefireOffered'; by: number; to: number; refused: boolean; terms: Terms | null }
+  /** A white peace: all land went back, and `payer` paid for having lost more of it. */
+  | { type: 'ceasefire'; sides: [number, number]; payer: number | null; money: number }
+  /** A negotiated peace, as seen by `by`: what it took, what it gave, and the money it got, or paid when below 0. */
+  | { type: 'settled'; by: number; with: number; take: number[]; give: number[]; money: number }
   | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number; vassal?: boolean }
   | { type: 'eliminated'; faction: number }
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
@@ -218,6 +261,7 @@ export function changeHands(s: GameState, province: number, to: { owner?: number
   s.owner[province] = to.owner ?? s.owner[province] ?? 0;
   s.occupier[province] = to.occupier ?? s.occupier[province] ?? 0;
   if (holderOf(s, province) !== holder) [s.works[province], s.militiaLost[province]] = [null, 0];
+  if (s.owner[province] !== owner) s.pledges[province] = null;
   if (s.owner[province] !== owner) s.history.changes.push({ turn: s.turn, province, owner: s.owner[province], how: to.how ?? 'taken' });
   if (holderOf(s, province) !== holder || s.owner[province] !== owner) s.assimilation[province] = null;
 }

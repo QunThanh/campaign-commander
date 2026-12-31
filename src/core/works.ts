@@ -8,7 +8,7 @@ import { FULL_WALL, holderOf, type GameState, type Work } from './state.ts';
 export type WorkProblem = 'notYours' | 'notBuildable' | 'alreadyBuilt' | 'busyBuilding' | 'needsBuilding' | 'noMoney' | 'notBuilding';
 
 /** Some buildings need the sea. */
-const canStand = ({ bundle, graph }: World, province: number, building: string): boolean =>
+export const canStand = ({ bundle, graph }: World, province: number, building: string): boolean =>
   !bundle.balance.construction[building]?.coast || (graph.coasts[province] ?? []).length > 0;
 
 /** Whether a country owns land at the sea. */

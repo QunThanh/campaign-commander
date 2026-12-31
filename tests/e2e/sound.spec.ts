@@ -53,7 +53,7 @@ test('a declaration of war is heard with its pop-up', async () => {
 
 test('an offer that is put aside and looked at again is heard only once', async () => {
   const { page, close } = await open();
-  await changeState(page, (s) => { s.ceasefireOffers = [s.player === 0 ? 1 : 0]; });
+  await changeState(page, (s) => { s.peaceOffers = [{ from: s.player === 0 ? 1 : 0, terms: null }]; });
   await expect(popup(page)).toBeVisible();
   await stopReady(page);
   await page.keyboard.press('Escape');

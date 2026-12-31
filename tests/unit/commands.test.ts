@@ -117,9 +117,9 @@ describe('diplomacy', () => {
     expect(done(game, { type: 'proposeCeasefire', to: f('enemy') }).events).toHaveLength(1);
     s.refusals.push({ sides: [0, f('enemy')], until: 3 });
     expect(problemOf(game, { type: 'proposeCeasefire', to: f('enemy') })).toBe('tooSoon');
-    s.ceasefireOffers = [f('enemy')];
-    expect(done(game, { type: 'answerCeasefire', from: f('enemy'), accept: true }).state).toMatchObject({ wars: [], ceasefireOffers: [] });
-    expect(done(game, { type: 'answerCeasefire', from: f('enemy'), accept: false }).state).toMatchObject({ wars: [{}], ceasefireOffers: [] });
+    s.peaceOffers = [{ from: f('enemy'), terms: null }];
+    expect(done(game, { type: 'answerCeasefire', from: f('enemy'), accept: true }).state).toMatchObject({ wars: [], peaceOffers: [] });
+    expect(done(game, { type: 'answerCeasefire', from: f('enemy'), accept: false }).state).toMatchObject({ wars: [{}], peaceOffers: [] });
   });
 
   test('demanding peace uses the rules of peace and can win the game', () => {

@@ -1,9 +1,11 @@
 import { allied, alliesOf, groupsAtWar, headOf, lordOf, truceBetween, warBetween, warsBehind } from './diplomacy.ts';
 import type { World } from './rules.ts';
+import { random } from './random.ts';
+import { hasTicket, spendTicket } from './tickets.ts';
 import type { AnnexStop, Effort, GameState, TurnEvent } from './state.ts';
 
 const LIMIT = 100;
-export type EffortProblem = 'badTarget' | 'atWar' | 'alreadyAllied' | 'ownVassal' | 'alreadyActing' | 'maxEfforts';
+export type EffortProblem = 'badTarget' | 'atWar' | 'alreadyAllied' | 'ownVassal' | 'alreadyActing' | 'maxEfforts' | 'noTicket';
 
 /** Two countries share one number, whoever is named first. */
 export const pairKey = (a: number, b: number): string => `${Math.min(a, b)}-${Math.max(a, b)}`;
@@ -54,13 +56,15 @@ export function effortProblem(w: World, s: GameState, from: number, to: number, 
   if (kind === 'provoke' && lordOf(s, to) === from) return 'ownVassal';
   const running = s.efforts.filter((effort) => effort.from === from);
   if (running.some((effort) => effort.to === to)) return 'alreadyActing';
-  return running.length >= w.bundle.balance.relations.maxEfforts ? 'maxEfforts' : null;
+  if (running.length >= w.bundle.balance.relations.maxEfforts) return 'maxEfforts';
+  return hasTicket(s, from) ? null : 'noTicket';
 }
 
 /** Starts an action when nothing stands in the way. */
 export function startEffort(w: World, s: GameState, from: number, to: number, kind: Effort['kind']): EffortProblem | null {
   const problem = effortProblem(w, s, from, to, kind);
   if (problem) return problem;
+  spendTicket(s, from);
   s.efforts.push({ from, to, kind, until: s.turn + w.bundle.balance.relations.effortTurns });
   return null;
 }
@@ -116,7 +120,7 @@ export function judgeWar(w: World, s: GameState, by: number, on: number): boolea
   return just;
 }
 
-export type PactProblem = 'badTarget' | 'atWar' | 'ownVassal' | 'isVassal' | 'alreadyAllied' | 'maxAllies' | 'theyAreFull' | 'tooCold';
+export type PactProblem = 'badTarget' | 'atWar' | 'ownVassal' | 'isVassal' | 'alreadyAllied' | 'maxAllies' | 'theyAreFull' | 'tooCold' | 'noTicket';
 /** Why a country cannot offer another one an alliance, or null. */
 export function pactProblem(w: World, s: GameState, by: number, to: number): PactProblem | null {
   const { relations, maxAllies } = w.bundle.balance;
@@ -127,12 +131,21 @@ export function pactProblem(w: World, s: GameState, by: number, to: number): Pac
   if (allied(s, by, to)) return 'alreadyAllied';
   if (alliesOf(s, by).length >= maxAllies) return 'maxAllies';
   if (alliesOf(s, to).length >= maxAllies) return 'theyAreFull';
-  return opinionOf(w, s, by, to) < relations.ally ? 'tooCold' : null;
+  if (opinionOf(w, s, by, to) < relations.ally) return 'tooCold';
+  return hasTicket(s, by) ? null : 'noTicket';
 }
 
 export function ally(w: World, s: GameState, a: number, b: number): void {
-  s.alliances.push({ sides: [a, b], until: s.turn + w.bundle.balance.relations.allianceTurns });
+  s.alliances.push({ sides: [a, b], until: s.turn + w.bundle.balance.relations.allianceTurns, since: s.turn });
   stopEfforts(s, a, b, 'provoke');
+}
+
+/** Asks another country for an alliance, which answers by chance. The caller has checked pactProblem(). */
+export function offerPact(w: World, s: GameState, by: number, to: number): boolean {
+  spendTicket(s, by);
+  const isAccepted = random(s) < w.rules.relations.allianceChance(w, s, by, to).chance;
+  if (isAccepted) ally(w, s, by, to);
+  return isAccepted;
 }
 
 /** What everybody thinks of a country that has let another one down. */

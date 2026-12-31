@@ -35,7 +35,9 @@ describe('news without a pop-up', () => {
     expect(silent.map((event) => newsSound(ME, [event]))).toEqual(silent.map(() => null));
   });
   test('a ceasefire is left to its pop-up', () => {
-    expect(newsSound(ME, [{ type: 'ceasefire', sides: [ME, 1] }])).toBeNull();
+    expect(newsSound(ME, [{ type: 'renewed', by: ME, with: 1, kind: 'truce', accepted: true }])).toBe('ally');
+    expect(newsSound(ME, [{ type: 'renewed', by: ME, with: 1, kind: 'truce', accepted: false }])).toBeNull();
+    expect(newsSound(ME, [{ type: 'ceasefire', sides: [ME, 1], payer: null, money: 0 }])).toBeNull();
   });
 });
 

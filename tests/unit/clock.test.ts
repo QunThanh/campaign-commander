@@ -25,9 +25,9 @@ describe('what stops the time', () => {
   test.each<TurnEvent>([
     { type: 'warDeclared', by: foe, on: me, just: true },
     { type: 'becameEnemy', faction: foe, ours: me, theirs: other },
-    { type: 'allianceEnded', sides: [foe, me], by: null },
-    { type: 'ceasefireOffered', by: foe, to: me, refused: false },
-    { type: 'ceasefire', sides: [foe, me] },
+    { type: 'allianceEnded', sides: [foe, me], by: foe },
+    { type: 'ceasefireOffered', by: foe, to: me, refused: false, terms: null },
+    { type: 'ceasefire', sides: [foe, me], payer: null, money: 0 },
     { type: 'peace', winner: foe, loser: me, provinces: [], men: 0, money: 0 },
     { type: 'assault', province: a, attacker: foe, defender: me, won: false, ...fight },
     { type: 'assault', province: a, attacker: foe, defender: me, won: true, ...fight },
@@ -41,17 +41,23 @@ describe('what stops the time', () => {
     { type: 'riot', province: a },
     { type: 'seceded', province: a, faction: other, from: [me], provinces: [a] },
     { type: 'unrest', provinces: [a], to: 'riot' },
-    { type: 'vassalRestless', lord: me, vassal: foe, why: 'cold', left: 4 },
+    { type: 'vassalRestless', lord: me, vassal: foe, why: 'cold', left: 4, isWarning: true },
     { type: 'vassalLeft', lord: me, vassal: foe, why: 'cold' },
     { type: 'annexStopped', by: me, of: foe, why: 'money' },
+    { type: 'voted', by: me, of: foe, joined: [b], against: [] },
+    { type: 'settled', by: foe, with: me, take: [], give: [], money: 0 },
+    { type: 'pledgeDue', province: a, left: 3 },
+    { type: 'pledgeBroken', province: b, by: me },
     { type: 'gameOver', outcome: 'lost' },
   ])('$type that has to do with the player', (event) => expect(stops(event)).toEqual([event]));
 
   test.each<TurnEvent>([
     { type: 'warDeclared', by: foe, on: other, just: true },
     { type: 'allianceEnded', sides: [foe, other], by: foe },
-    { type: 'ceasefireOffered', by: foe, to: other, refused: true },
-    { type: 'ceasefire', sides: [foe, other] },
+    // It was told a turn ahead.
+    { type: 'allianceEnded', sides: [foe, me], by: null },
+    { type: 'ceasefireOffered', by: foe, to: other, refused: true, terms: null },
+    { type: 'ceasefire', sides: [foe, other], payer: null, money: 0 },
     { type: 'peace', winner: foe, loser: other, provinces: [], men: 0, money: 0 },
     { type: 'assault', province: c, attacker: other, defender: foe, won: false, ...fight, factions: [foe, other] },
     { type: 'captured', province: c, by: other, from: foe },
@@ -63,14 +69,18 @@ describe('what stops the time', () => {
     { type: 'deserted', faction: foe, men: 10 },
     { type: 'riot', province: c },
     { type: 'seceded', province: c, faction: other, from: [foe], provinces: [c] },
-    { type: 'vassalRestless', lord: foe, vassal: other, why: 'cold', left: 4 },
+    { type: 'vassalRestless', lord: foe, vassal: other, why: 'cold', left: 4, isWarning: true },
     { type: 'vassalLeft', lord: foe, vassal: other, why: 'cold' },
     { type: 'annexStopped', by: foe, of: other, why: 'money' },
+    { type: 'voted', by: foe, of: other, joined: [b], against: [] },
+    { type: 'settled', by: foe, with: other, take: [], give: [], money: 0 },
+    { type: 'pledgeDue', province: p('c'), left: 3 },
+    { type: 'pledgeBroken', province: b, by: foe },
   ])('$type among others does not', (event) => expect(stops(event)).toEqual([]));
 
   test.each<TurnEvent>([
     { type: 'warDeclared', by: me, on: foe, just: true },
-    { type: 'ceasefireOffered', by: me, to: foe, refused: true },
+    { type: 'ceasefireOffered', by: me, to: foe, refused: true, terms: null },
     { type: 'peace', winner: me, loser: foe, provinces: [], men: 0, money: 0 },
     { type: 'assault', province: c, attacker: me, defender: foe, won: false, ...fight },
     { type: 'captured', province: c, by: me, from: foe },
@@ -81,6 +91,8 @@ describe('what stops the time', () => {
     { type: 'marched', corps: 1, faction: me, from: a, to: b },
     { type: 'vassalLeft', lord: me, vassal: foe, why: 'released' },
     { type: 'annexStopped', by: me, of: foe, why: 'cancelled' },
+    // Told by the ballot in the state.
+    { type: 'voted', by: me, of: foe, joined: [], against: [b] },
   ])('$type that the player brought about does not', (event) => expect(stops(event)).toEqual([]));
 
   test('unrest stops it again only when another province is restless', () => {
@@ -94,11 +106,14 @@ describe('what stops the time', () => {
 
   test('what goes on from turn to turn stops it once', () => {
     const unpaid: TurnEvent = { type: 'deserted', faction: me, men: 10 };
-    const restless = (vassal: number, left: number): TurnEvent => ({ type: 'vassalRestless', lord: me, vassal, why: 'cold', left });
     expect(stops(unpaid, [{ type: 'deserted', faction: me, men: 20 }])).toEqual([]);
     expect(stops(unpaid, [{ type: 'deserted', faction: foe, men: 20 }])).toEqual([unpaid]);
     expect(stops({ type: 'indebted', faction: me, turns: 2, limit: 5 })).toEqual([]);
-    expect(stops(restless(foe, 3), [restless(foe, 4)])).toEqual([]);
-    expect(stops(restless(other, 4), [restless(foe, 4)])).toEqual([restless(other, 4)]);
+  });
+
+  test('a vassal that wants to leave stops it as often as it warns', () => {
+    const restless = (left: number, isWarning: boolean): TurnEvent => ({ type: 'vassalRestless', lord: me, vassal: foe, why: 'cold', left, isWarning });
+    expect(stops(restless(5, false), [restless(6, true)])).toEqual([]);
+    expect(stops(restless(2, true), [restless(3, false)])).toEqual([restless(2, true)]);
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { realmCommand, type Command } from '../core/commands.ts';
 import { Game } from '../core/game.ts';
+import { provincesOf as landOf } from '../core/peace.ts';
 import type { World } from '../core/rules.ts';
 import { toSave } from '../core/save.ts';
 import { holderOf, isSea, type GameState, type TurnEvent } from '../core/state.ts';
@@ -14,12 +15,13 @@ import { NOTHING_WATCHED } from '../render/battle/play.ts';
 import { battleKind } from '../render/battle/pictures.ts';
 import { fightsOf } from '../render/fights.ts';
 import type { Marks } from '../render/mapLayer.ts';
-import { toggleProvince, viewDraft, type Draft } from './demand.ts';
+import { toggleProvince, toggleTerm, viewDraft, viewTerms, type Draft, type TermsDraft } from './demand.ts';
 import { Ending } from './ending/Ending.tsx';
 import { groupOrder, groupTargets, nextIdle, sendAll } from './group.ts';
 import { ShortcutGate, useHintKey, useShortcut } from './keys.ts';
 import { LAYOUT } from './layout.ts';
 import { MapStage, type MapHandle, type Picked } from './MapStage.tsx';
+import { AnnexTable } from './panel/AnnexTable.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
 import { CorpsPanel } from './panel/CorpsPanel.tsx';
 import { CountryPage } from './panel/CountryPage.tsx';
@@ -40,17 +42,18 @@ import { SailQuestion } from './panel/SailQuestion.tsx';
 import { SceneCover } from './panel/SceneCover.tsx';
 import { SeaPanel } from './panel/SeaPanel.tsx';
 import { StopPopup, WaitingStop } from './panel/StopPopup.tsx';
+import { TermsTable } from './panel/TermsTable.tsx';
 import { TimeBar } from './panel/TimeBar.tsx';
 import { TopBar } from './panel/TopBar.tsx';
 import { WarsPanel } from './panel/WarsPanel.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
 import { RunningClock } from './runningClock.ts';
 import { PreferencesContext } from './preferences.ts';
-import { NOTHING_SELECTED, select, shownList, type Selection } from './selection.ts';
+import { NOTHING_SELECTED, select, shownList, type AnnexDraft, type Selection } from './selection.ts';
 import { useSettled } from './settled.ts';
 import { SoundContext } from './soundBox.ts';
 import { EFFECTS, newsSound, sceneCues, stopSound } from './soundOf.ts';
-import { gatherStops, needsAnswer, wantedStops, type Deed } from './stops.ts';
+import { gatherStops, isFromState, wantedStops, type Deed } from './stops.ts';
 import { TurnLog } from './turnLog.ts';
 import { createTurnRunner, spawnTurnWorker } from './turnRunner.ts';
 import { useAftermath } from './useAftermath.ts';
@@ -127,27 +130,32 @@ export function GameScreen({ world, start, onExit }: Props) {
 
   const { state, revision } = game;
   const { isHeld, isWatching, hold, release, begin, skip } = useAftermath();
-  const pile = useStops(game);
+  const pile = useStops(game, preferences.skipped);
   // Offers are read from the state, which is there before its battles have been watched.
   const stops = isHeld ? { ...pile, current: null, isShown: false } : pile;
   const { show: showStops, add: addStops } = stops;
-  const { action, confirmWar, confirmSail, draft, faction, realm } = selection;
+  const { action, annex, confirmWar, confirmSail, draft, faction, realm, terms } = selection;
   const corps = state.corps.filter(({ id }) => selection.corps.includes(id));
   const isOwn = corps.length > 0 && corps.every((one) => one.faction === state.player);
-  const isDrafting = draft !== null;
+  /** Provinces are picked on the map for a table that lies open. */
+  const isDrafting = draft !== null || annex !== null || terms !== null;
   const sailing = confirmSail && isOwn ? sailQuestion(world, state, corps, confirmSail.action, confirmSail.to) : null;
   const isLocked = isEnding || state.outcome !== null;
 
   const demand = useMemo(() => (draft ? viewDraft(world, game.state, draft) : null), [draft, game, revision, world]);
+  const talks = useMemo(() => (terms ? viewTerms(world, game.state, terms) : null), [game, revision, terms, world]);
   const targets = useMemo<ReadonlySet<number>>(() => {
     if (demand) return demand.addable;
+    if (talks) return new Set([...talks.takeable, ...talks.giveable]);
+    if (annex) return new Set(landOf(game.state, annex.of));
     if (!action || action === 'merge') return new Set();
     return groupTargets(world, game.state, game.state.corps.filter(({ id }) => selection.corps.includes(id)), action);
     // The state is replaced on every change, which `revision` counts.
-  }, [action, demand, game, revision, selection.corps, world]);
+  }, [action, annex, demand, game, revision, selection.corps, talks, world]);
   const marks = useMemo<Marks>(() => ({
-    selected: draft ? null : selection.province, targets, tone: draft || action === 'move' ? 'move' : 'attack', chosen: draft ? new Set(draft.provinces) : undefined, country: draft ? null : faction,
-  }), [action, draft, faction, selection.province, targets]);
+    selected: isDrafting ? null : selection.province, targets, tone: isDrafting || action === 'move' ? 'move' : 'attack', country: isDrafting ? null : faction,
+    chosen: isDrafting ? new Set((draft ?? annex)?.provinces ?? [...(talks?.terms.take ?? []), ...(talks?.terms.give ?? [])]) : undefined,
+  }), [action, annex, draft, faction, isDrafting, selection.province, talks, targets]);
 
   /** Carries out what it can, and says why the rest was refused. Returns whether anything was done. */
   const run = useCallback((commands: readonly Command[]): boolean => {
@@ -158,10 +166,11 @@ export function GameScreen({ world, start, onExit }: Props) {
     save();
     const news = game.events.slice(known);
     onNews(news);
-    if (!commands.some(({ type }) => type === 'proposeCeasefire')) return true;
-    // They answer at once. Whoever accepts an offer of theirs knows already that there is peace.
-    addStops(gatherStops(game.state, news.filter(({ type }) => type === 'ceasefire')));
-    setProblem(news.flatMap((event) => (event.type === 'ceasefireOffered' ? (eventWords(game, event) ?? []) : [])).join(' '));
+    // They answer at once, and whoever says no is heard where it was asked.
+    const answers = news.flatMap((event) => ((event.type === 'ceasefireOffered' && event.by === game.state.player) || event.type === 'annexRefused' || (event.type === 'renewed' && !event.accepted) ? (eventWords(game, event) ?? []) : []));
+    if (answers.length > 0) setProblem(answers.join(' '));
+    // Whoever accepts an offer of theirs knows already that there is peace.
+    if (commands.some(({ type }) => type === 'proposeCeasefire' || type === 'negotiate')) addStops(gatherStops(game.state, news.filter(({ type }) => type === 'ceasefire' || type === 'settled')));
     return true;
   }, [addStops, game, onNews, save]);
   const onCommands = useCallback((commands: readonly Command[]) => {
@@ -187,6 +196,16 @@ export function GameScreen({ world, start, onExit }: Props) {
     send({ type: 'draft', draft: next });
   }, []);
 
+  const onAnnex = useCallback((next: AnnexDraft | null) => {
+    setProblem('');
+    send({ type: 'annex', annex: next });
+  }, []);
+
+  const onTerms = useCallback((next: TermsDraft) => {
+    setProblem('');
+    send({ type: 'terms', terms: next });
+  }, []);
+
   const onBox = useCallback((found: number[]) => {
     setProblem('');
     send({ type: 'boxed', corps: found, state: game.state });
@@ -194,6 +213,15 @@ export function GameScreen({ world, start, onExit }: Props) {
   const onPick = useCallback(({ province, corps: card, isAdding }: Picked) => {
     if (draft) {
       if (province !== null && (draft.provinces.includes(province) || targets.has(province))) onDraft(toggleProvince(world, game.state, draft, province));
+      return;
+    }
+    if (terms) {
+      if (province !== null && targets.has(province)) onTerms(toggleTerm(game.state, terms, province));
+      return;
+    }
+    if (annex) {
+      if (province === null || !targets.has(province)) return;
+      onAnnex({ of: annex.of, provinces: annex.provinces.includes(province) ? annex.provinces.filter((one) => one !== province) : [...annex.provinces, province] });
       return;
     }
     if (isAdding) {
@@ -212,7 +240,7 @@ export function GameScreen({ world, start, onExit }: Props) {
       return;
     }
     sendCorps(action, province);
-  }, [action, draft, game, onDraft, selection.corps, sendCorps, targets, world]);
+  }, [action, annex, draft, game, onAnnex, onDraft, onTerms, selection.corps, sendCorps, targets, terms, world]);
 
   const onShow = useCallback((province: number) => {
     setProblem('');
@@ -308,8 +336,8 @@ export function GameScreen({ world, start, onExit }: Props) {
     const { turn } = game.state;
     if (heardRef.current.turn !== turn) heardRef.current = { turn, stops: new Set(), hasRung: false };
     const heard = heardRef.current;
-    // Offers are read from the state anew after every change.
-    const id = needsAnswer(shownStop) ? shownStop.other : shownStop;
+    // Offers and votes are read from the state anew after every change.
+    const id = isFromState(shownStop) ? `${shownStop.scene}/${shownStop.other}` : shownStop;
     if (heard.stops.has(id)) return;
     heard.stops.add(id);
     const sound = stopSound(shownStop, heard.hasRung);
@@ -386,6 +414,12 @@ export function GameScreen({ world, start, onExit }: Props) {
     send({ type: 'country', page: 'tax' });
   };
 
+  /** Wins over a province in the pop-up of its vote, which stays until none is left. */
+  const onOffer = (command: Command) => {
+    const of = stops.current?.other;
+    if (run([command]) && !game.state.ballots.some((ballot) => ballot.by === game.state.player && ballot.of === of)) stops.next();
+  };
+
   const onLeave = useCallback(async () => {
     clock?.stop();
     setIsMenuOpen(false);
@@ -427,6 +461,8 @@ export function GameScreen({ world, start, onExit }: Props) {
         />
       );
     }
+    if (terms && talks) return <TermsTable key={terms.to} game={game} draft={terms} view={talks} isLocked={isLocked} onDraft={onTerms} onOffer={() => onCommand({ type: 'negotiate', to: terms.to, terms: talks.terms })} onCancel={onEscape} />;
+    if (annex) return <AnnexTable key={annex.of} game={game} annex={annex} isLocked={isLocked} onAnnex={onAnnex} onAsk={() => onCommand({ type: 'annex', of: annex.of, provinces: [...annex.provinces] })} onCancel={onEscape} />;
     const onCancelling = (province: number | null) => send({ type: 'askCancel', province });
     const onCloseCountry = () => send({ type: 'closeFaction' });
     if (faction === state.player) {
@@ -441,8 +477,9 @@ export function GameScreen({ world, start, onExit }: Props) {
       return (
         <FactionPanel
           game={game} faction={faction} isLeaving={selection.leaving === faction} isLocked={isLocked} onCommand={onCommand} onLeaving={(isAsked) => send({ type: 'askLeave', faction: isAsked ? faction : null })} onFaction={onFaction} onClose={onCloseCountry}
+          onAnnex={() => onAnnex({ of: faction, provinces: landOf(state, faction) })} onOffer={(command) => run([command])}
           onRealm={(act) => { setProblem(''); send({ type: 'askRealm', act, on: faction }); }}
-          onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0, money: 0, vassal: false })}
+          onWar={(on) => send({ type: 'askWar', on, attack: null })} onDemand={(from) => onDraft({ from, provinces: [], men: 0, money: 0, vassal: false })} onTerms={(to) => onTerms({ to, take: [], give: [], asked: 0, offered: 0 })}
         />
       );
     }
@@ -495,7 +532,7 @@ export function GameScreen({ world, start, onExit }: Props) {
             {!confirmWar && !sailing && isOwn && action && <OrderHint game={game} corps={corps} action={action} targets={targets.size} onCommands={onCommands} onCancel={() => onAction(null)} />}
           </div>
         </div>
-        {!isLeaving && !isMenuOpen && <StopPopup game={game} stops={{ ...stops, next: onNextStop }} problem={problem} canRun={clock !== null} onDeed={onDeed} onRun={() => clock?.toggle()} />}
+        {!isLeaving && !isMenuOpen && <StopPopup game={game} stops={{ ...stops, next: onNextStop }} problem={problem} canRun={clock !== null} isLocked={isLocked} onOffer={onOffer} onDeed={onDeed} onRun={() => clock?.toggle()} />}
         {isWatching && <SceneCover onSkip={skip} />}
         {state.outcome && ending && !isHeld && <Ending game={game} isSeen={ending === 'page'} onMap={onMap} onExit={onEndExit} />}
       </main>

@@ -87,7 +87,7 @@ test('strain matches the mockup on random positions', async () => {
     s.corps = s.corps.filter((c) => c.faction < LORDS.length);
     const war = (enemy: number) => ({ sides: [0, enemy] as [number, number], since: 1, stakes: [{ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 }, { land: {}, capital: 0, landPoints: 0, men: 0, killed: 0 }] as never });
     s.wars = [war(4), war(5)];
-    s.alliances = [{ sides: [0, 2], until: 999 }];
+    s.alliances = [{ sides: [0, 2], until: 999, since: 1 }];
     s.owner = s.owner.map((owner) => (owner > LORDS.length ? 0 : random(dice) < 0.2 ? [1, 3, 5, 6][randomIndex(dice, 4)]! : owner));
     for (const c of s.corps) if ([0, 2, 4, 5].includes(c.faction)) { c.at = randomIndex(dice, 52); c.cutOffTurns = randomIndex(dice, 6); }
     // The mockup supplies a lost capital from the largest area as well, but only knows the original seats.

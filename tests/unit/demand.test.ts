@@ -1,8 +1,8 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { demandProblem } from '../../src/core/peace.ts';
 import { warBetween } from '../../src/core/diplomacy.ts';
 import { declareWar } from '../../src/core/peace.ts';
-import { toggleProvince, viewDraft, type Draft } from '../../src/ui/demand.ts';
+import { termsOf, toggleProvince, toggleTerm, viewDraft, viewTerms, type Draft, type TermsDraft } from '../../src/ui/demand.ts';
 import { testGame } from '../helpers/world.ts';
 
 /** I hold most of the enemy's land and have beaten its army, which is progress enough. Land lies in a row: home, near, mid, end, seat. */
@@ -91,4 +91,43 @@ test('it is told when a vassal would be stronger as soon as land goes back', () 
   expect(viewDraft(g.w, g.s, { ...asked, vassal: false })?.outgrows).toBe(false);
   g.corps('me', 'a', 30_000);
   expect(viewDraft(g.w, g.s, asked)?.outgrows).toBe(false);
+});
+
+describe('terms of a peace before the war is won', () => {
+  /** I hold far and seat is theirs; they hold near. */
+  const even = () => {
+    const g = testGame({ links: 'home-near near-far far-end end-seat', factions: { me: 'home near', enemy: 'seat far end' }, money: { me: 5000, enemy: 5000 }, tickets: { me: 1 } });
+    declareWar(g.w, g.s, 0, 1);
+    g.s.occupier[g.p('far')] = 1;
+    g.s.occupier[g.p('near')] = 2;
+    return g;
+  };
+  const wish = (more: Partial<TermsDraft> = {}): TermsDraft => ({ to: 1, take: [], give: [], asked: 0, offered: 0, ...more });
+
+  test('only land that one side holds of the other can be asked for or given', () => {
+    const { w, s, p } = even();
+    expect(viewTerms(w, s, wish())).toMatchObject({ takeable: [p('far')], giveable: [p('near')], value: 0, lead: 0, problem: null });
+    expect(viewTerms(w, s, wish({ take: [p('far')] }))).toMatchObject({ value: 2, chance: expect.closeTo(w.rules.peace.ceasefireChance(w, s, 0, 1) - 0.06, 9) });
+    expect(toggleTerm(s, wish(), p('far'))).toEqual(wish({ take: [p('far')] }));
+    expect(toggleTerm(s, wish({ take: [p('far')], give: [p('near')] }), p('near'))).toEqual(wish({ take: [p('far')] }));
+    expect(toggleTerm(s, wish(), p('end'))).toEqual(wish());
+  });
+
+  test('money asked for and money offered are one sum', () => {
+    const { w, s } = even();
+    expect(termsOf(s, wish({ asked: 900, offered: 300 }))).toEqual({ take: [], give: [], money: 600 });
+    expect(termsOf(s, wish({ offered: 300 })).money).toBe(-300);
+    expect(viewTerms(w, s, wish({ asked: 5001 }))?.problem).toBe('money');
+    expect(viewTerms(w, s, wish({ asked: 0.5 }))?.problem).toBe('badMoney');
+    // A minus in one field is not an offer in the other.
+    expect(viewTerms(w, s, wish({ asked: -5 }))?.problem).toBe('badMoney');
+  });
+
+  test('land that is no longer held falls out, and nothing is left once the war is over', () => {
+    const { w, s, p } = even();
+    s.occupier[p('far')] = 0;
+    expect(termsOf(s, wish({ take: [p('far')], give: [p('near')] }))).toEqual({ take: [], give: [p('near')], money: 0 });
+    s.wars = [];
+    expect(viewTerms(w, s, wish())).toBeNull();
+  });
 });

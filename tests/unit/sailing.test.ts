@@ -12,26 +12,30 @@ import { landOnly, LUOC_DO, realWorlds, SU_CHEP } from '../helpers/realWorld.ts'
 import { testGame, type Setup, type TestGame } from '../helpers/world.ts';
 
 /**
- * Fingerprints of games over 40 turns, taken with the rules of 2026-12-27 (inflation, debt, paid repairs, sieges that wear down the defenders).
+ * Fingerprints of games over 40 turns, taken with the rules of 2026-12-27 (inflation, debt, paid repairs, sieges that wear down the defenders),
+ * and with peace as it is made since 2026-12-31 (payments for occupied land, terms).
  * They tell when a change that was not meant to touch the rules does. Take them anew only after a change of the rules that was wanted.
  */
 const BEFORE: [string, number, string][] = [
-  [SU_CHEP, 1, '1ba15068aa8d277a404bdf5f75705ec5a2f0ddb2e480c352eb2a91865c4e3735'],
+  [SU_CHEP, 1, 'd0b5edddf0228b253f9340b4f5b535abe45f04f008ba0af7b8f408e310ec3073'],
   [SU_CHEP, 2, '5d1d8c2a676a0aa4e4f7a930f8f438d0c64eaff267ceaedbb05258f00c631d9a'],
-  [SU_CHEP, 3, '020719e263cd12f8aeb0dacc2d59982c5079894d9c4b8a245f7cf09669db5bbf'],
-  [LUOC_DO, 1, '3b5d7dd45ad79f5a2ccd028c489e404d1650846b1a4469d75e4b9edf51955e53'],
+  [SU_CHEP, 3, 'b98ba3ed29ab0bc97f7c0cfad022a248b1aa39c39fcb6795af21b7236c1da76f'],
+  [LUOC_DO, 1, '53b20ed8a3164db8a943abc76b87a6f8d8862d30090e9617f772e8d8f4e01d50'],
   [LUOC_DO, 2, '7939e757b284b4410f300a1173a501eecf63ead6654b77353c4d13d92b5166ba'],
   [LUOC_DO, 3, '47660a77a857c58952695daa635db547bb5709bc0bddfa965c52eab1fd31ee18'],
 ];
 /** A saved game without what came after the fingerprints were taken. */
 const withoutLater = (text: string): string => {
-  const { annexations: _, boons: _boons, story: _story, history: _history, ...file } = JSON.parse(text);
-  return JSON.stringify({ ...file, factions: file.factions.map(({ lord: _lord, restless: _restless, ...rest }: any) => rest) });
+  const { annexations: _, consents: _consents, ballots: _ballots, boons: _boons, story: _story, history: _history, renewals: _renewals, ...file } = JSON.parse(text);
+  const provinces = Object.fromEntries(Object.entries<any>(file.provinces).map(([id, { pledge: _pledge, ...row }]) => [id, row]));
+  // Offers had no terms then, and another name.
+  const rows = Object.fromEntries(Object.entries<any>(file).map(([key, value]) => (key === 'peaceOffers' ? ['ceasefireOffers', value.map(({ from }: any) => from)] : [key, value])));
+  return JSON.stringify({ ...rows, provinces, factions: file.factions.map(({ lord: _lord, restless: _restless, tickets: _tickets, sworn: _sworn, ...rest }: any) => rest) });
 };
-/** Rules under which nobody can win anybody over, as it was then: no alliances, and prices nobody can pay. */
+/** Rules under which nobody can win anybody over, as it was then: no alliances, and prices nobody can pay. Tickets never run out. */
 const withoutCourt = (w: World): World => {
   const { balance } = w.bundle;
-  return { ...w, bundle: { ...w.bundle, balance: { ...balance, maxAllies: 0, vassals: { ...balance.vassals, annexAt: -101, annexPerPoint: 1e12 } } } };
+  return { ...w, bundle: { ...w.bundle, balance: { ...balance, maxAllies: 0, tickets: { ...balance.tickets, start: 1e6 }, vassals: { ...balance.vassals, annexAt: -101, annexPerPoint: 1e12 } } } };
 };
 test('a map without a sea plays exactly as before', async () => {
   const worlds = await realWorlds();

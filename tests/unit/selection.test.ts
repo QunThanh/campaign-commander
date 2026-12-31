@@ -156,6 +156,19 @@ test('demands for peace are dropped before anything else, and with the war itsel
   expect(select(drafting, { type: 'stateChanged', world, state: g.s })).toEqual(some({ faction: 1 }));
 });
 
+test('terms of a peace are dropped like demands, and hide the list', () => {
+  const g = testGame({ links: 'a-b', factions: { me: 'a', other: 'b' }, wars: ['me-other'] });
+  const terms = { to: 1, take: [], give: [], asked: 0, offered: 0 };
+  const talking = select(some({ faction: 1, list: 'wars' }), { type: 'terms', terms });
+  expect(talking).toEqual(some({ faction: 1, list: 'wars', terms }));
+  expect(shownList({ ...talking, faction: null })).toBeNull();
+  for (const type of ['escape', 'done'] as const) expect(select(talking, { type })).toEqual(some({ faction: 1, list: 'wars' }));
+  expect(select(talking, { type: 'openFaction', faction: 1 }).terms).toBeNull();
+  expect(select(talking, { type: 'stateChanged', world, state: g.s })).toBe(talking);
+  g.s.wars = [];
+  expect(select(talking, { type: 'stateChanged', world, state: g.s }).terms).toBeNull();
+});
+
 describe('several corps', () => {
   const army = () => {
     const g = testGame({ links: 'a-b b-c', factions: { me: 'a b', other: 'c' }, alliances: ['me-other'] });
@@ -217,7 +230,7 @@ test('disbanding is asked about one own corps, and forgotten with it', () => {
 
 test('leaving an alliance is asked about until something else is opened or the alliance is over', () => {
   const { s } = game();
-  s.alliances = [{ sides: [0, 1], until: 30 }];
+  s.alliances = [{ sides: [0, 1], until: 30, since: 1 }];
   const asked = select(some({ faction: 1 }), { type: 'askLeave', faction: 1 });
   expect(asked).toEqual(some({ faction: 1, leaving: 1 }));
   expect(select(asked, { type: 'stateChanged', world, state: s })).toBe(asked);
@@ -297,8 +310,7 @@ describe('the question about a vassal or a purchase', () => {
       ['askVassal', 2, () => {}, ({ s }) => { s.alliances = []; }],
       ['askVassal', 2, () => {}, (g) => { g.corps('ally', 'c', 90_000); }],
       ['releaseVassal', 1, () => {}, ({ s }) => { s.factions[1]!.lord = null; }],
-      ['annex', 1, ({ w, s }) => changeOpinion(w, s, 0, 1, 50), ({ w, s }) => changeOpinion(w, s, 0, 1, -1)],
-      ['stopAnnex', 1, ({ s }) => { s.annexations = [{ by: 0, of: 1, left: 3, perTurn: 5 }]; }, ({ s }) => { s.annexations = []; }],
+      ['stopAnnex', 1, ({ s }) => { s.annexations = [{ by: 0, of: 1, left: 3, perTurn: 5, prices: {} }]; }, ({ s }) => { s.annexations = []; }],
       ['releaseVassal', 1, () => {}, ({ s }) => { s.factions[1]!.alive = false; }],
     ];
     for (const [act, on, prepare, spoil] of cases) {
@@ -311,5 +323,20 @@ describe('the question about a vassal or a purchase', () => {
       spoil(g);
       expect([act, after().realm]).toEqual([act, null]);
     }
+  });
+
+  test('the provinces to annex are chosen in a table that goes before the panel of the country', () => {
+    const g = board();
+    changeOpinion(g.w, g.s, 0, 1, 50);
+    const annex = { of: 1, provinces: [1] };
+    const open = select(some({ faction: 1, realm: { act: 'releaseVassal', on: 1 } }), { type: 'annex', annex });
+    expect(open).toEqual(some({ faction: 1, annex }));
+    expect(select(open, { type: 'escape' })).toEqual(some({ faction: 1 }));
+    expect(select(open, { type: 'done' })).toEqual(some({ faction: 1 }));
+    expect(select(open, { type: 'openFaction', faction: 2 })).toEqual(some({ faction: 2 }));
+    const after = () => select(open, { type: 'stateChanged', world: g.w, state: g.s });
+    expect(after()).toBe(open);
+    changeOpinion(g.w, g.s, 0, 1, -1);
+    expect(after()).toEqual(some({ faction: 1 }));
   });
 });

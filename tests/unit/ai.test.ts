@@ -5,9 +5,10 @@ import { booksOf } from '../../src/core/economy.ts';
 import { declareWar, demandProblem } from '../../src/core/peace.ts';
 import type { World } from '../../src/core/rules.ts';
 import { startGame } from '../../src/core/setup.ts';
+import { termsProblem } from '../../src/core/settlement.ts';
 import { menOf, type Corps, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
-import { bestDemand, taxFor } from '../../packs/rules/co-ban/ai.ts';
+import { bestDemand, bestTerms, taxFor } from '../../packs/rules/co-ban/ai.ts';
 import { realWorlds, SU_CHEP } from '../helpers/realWorld.ts';
 import { shippedRules, testGame, type Setup } from '../helpers/world.ts';
 
@@ -226,15 +227,82 @@ describe('diplomacy of the computer', () => {
     expect(warBetween(s, 0, 1)).toBeDefined();
   });
 
-  test('half as strong as the player, it may ask for a ceasefire', () => {
-    const asks = (men: number) => {
+  test('half as strong as the player, it may ask for a ceasefire after ten turns', () => {
+    const asks = (men: number, turns = 10) => {
       const { w, s, corps } = play({ links: 'a-b', factions: { me: 'a', enemy: 'b' }, money: { me: 0, enemy: 0 } });
       corps('me', 'a', men);
       declareWar(w, s, 0, 1);
-      return overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).map((e) => e.type));
+      s.turn += turns;
+      return overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).map((e) => e.type), 100);
     };
+    expect(asks(10_000, 9)).toEqual(new Set(['[]']));
     expect(asks(10_000)).toEqual(new Set(['[]', '["ceasefireOffered"]']));
     expect(asks(9000)).toEqual(new Set(['[]']));
+  });
+
+  /** One and two are lords; `one` holds land of two worth 4, 3 and 3 points when it is asked for. */
+  const front = (names: [string, string], taken: string) => {
+    const [one, two] = names;
+    const made = play({
+      links: 'one-a a-b b-c c-two two-far far-me', factions: names.includes('me') ? { me: one === 'me' ? 'one' : 'two a b c far', foe: one === 'me' ? 'two a b c far' : 'one' } : { me: 'me', [one]: 'one', [two]: 'two a b c far' },
+      buildings: { a: ['farm', 'tower'], b: ['farm'], c: ['farm'] }, money: { me: 0, foe: 0 }, tickets: { me: 2, [one]: 2, [two]: 2 },
+    });
+    declareWar(made.w, made.s, made.f(one), made.f(two));
+    for (const id of taken.split(' ').filter(Boolean)) made.s.occupier[made.p(id)] = made.f(one) + 1;
+    made.s.turn += 10;
+    return made;
+  };
+  /** Points come from land and from men killed; the loser of the board has lost none. */
+  const setLead = ({ w, s }: ReturnType<typeof front>, by: number, lead: number) => {
+    w.rules = { ...w.rules, peace: { ...w.rules.peace, score: (_w, _s, _war, side) => ({ progress: 0.3, points: side === by ? lead + 2 : 2 }) } };
+    return s.wars[0]!;
+  };
+
+  test('ahead by three points it asks for land it holds, as much as it is ahead, and never for more', () => {
+    const game = front(['foe', 'me'], 'a b c');
+    const { w, s, p, f } = game;
+    const wish = (lead: number) => bestTerms(w, s, setLead(game, f('foe'), lead), f('foe'), false);
+    expect([wish(2), wish(3), wish(7), wish(10), wish(99)]).toEqual([null, [p('b')], [p('a'), p('b')], [p('a'), p('b'), p('c')], [p('a'), p('b'), p('c')]].map((take) => take && { take, give: [], money: 0 }));
+    const offered = (change: () => void) => { setLead(game, f('foe'), 7); change(); return overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy), 100); };
+    const offer = JSON.stringify([{ type: 'ceasefireOffered', by: f('foe'), to: f('me'), refused: false, terms: { take: [p('a'), p('b')], give: [], money: 0 } }]);
+    expect(offered(() => {})).toEqual(new Set(['[]', offer]));
+    expect(offered(() => { s.factions[f('foe')]!.tickets = 0; })).toEqual(new Set(['[]']));
+    s.factions[f('foe')]!.tickets = 2;
+    expect(offered(() => { s.turn -= 1; })).toEqual(new Set(['[]']));
+  });
+
+  test('hopeless, it offers land the player holds, as much as the player is ahead; without any a white peace', () => {
+    const offers = (taken: string, lead: number) => {
+      const game = front(['me', 'foe'], taken);
+      const { w, s, f, corps } = game;
+      corps('me', 'one', 90_000);
+      setLead(game, f('me'), lead);
+      return [game, overSeeds(s, (copy) => { w.rules.ai.diplomacy(w, copy); return copy.peaceOffers.map(({ terms }) => terms); }, 100)] as const;
+    };
+    const [{ p }, some] = offers('a b c', 7);
+    expect(some).toEqual(new Set(['[]', JSON.stringify([{ take: [], give: [p('a'), p('b')], money: 0 }])]));
+    expect(offers('', 7)[1]).toEqual(new Set(['[]', '[null]']));
+    expect(offers('a b c', 0)[1]).toEqual(new Set(['[]', '[null]']));
+  });
+
+  test('it never asks for the last province of a country', () => {
+    const game = play({ links: 'one-a', factions: { me: 'one', foe: 'a' } });
+    declareWar(game.w, game.s, 0, 1);
+    game.s.occupier[game.p('a')] = 1;
+    game.w.rules = { ...game.w.rules, peace: { ...game.w.rules.peace, score: () => ({ progress: 0.3, points: 50 }), landPrice: () => 1 } };
+    game.w.rules.peace.score = (_w, _s, _war, side) => ({ progress: 0.3, points: side === 0 ? 50 : 0 });
+    expect([bestTerms(game.w, game.s, game.s.wars[0]!, 0, false), bestTerms(game.w, game.s, game.s.wars[0]!, 1, true)]).toEqual([null, null]);
+  });
+
+  test('two countries of the computer negotiate by the same rules', () => {
+    const game = front(['foe', 'other'], 'a b c');
+    const { w, s, p, f } = game;
+    const war = setLead(game, f('foe'), 7);
+    expect(termsProblem(w, s, f('foe'), f('other'), bestTerms(w, s, war, f('foe'), false)!)).toBeNull();
+    const heard = [...overSeeds(s, (copy) => w.rules.ai.diplomacy(w, copy).map((event) => ('take' in event ? [event.type, event.by, event.take, event.give] : [event.type])), 200)];
+    // Whoever is ahead asks for it, and whoever is weaker offers it.
+    expect(heard).toContain(JSON.stringify([['settled', f('foe'), [p('a'), p('b')], []]]));
+    expect(heard.some((one) => one.includes('ceasefireOffered'))).toBe(true);
   });
 
   test('two countries of the computer may end their war as well, and only the weaker one asks', () => {
@@ -253,9 +321,9 @@ describe('diplomacy of the computer', () => {
         return events;
       }, 100);
     };
-    const [made, refused] = [{ type: 'ceasefire', sides: [1, 2] }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true }];
+    const [made, refused] = [{ type: 'ceasefire', sides: [1, 2], payer: null, money: 0 }, { type: 'ceasefireOffered', by: 1, to: 2, refused: true, terms: null }];
     expect(talks(1000, 5000)).toEqual(new Set(['[]', JSON.stringify([made]), JSON.stringify([refused])]));
-    expect(talks(5000, 1000)).toEqual(new Set(['[]', JSON.stringify([{ type: 'ceasefire', sides: [2, 1] }]), JSON.stringify([{ type: 'ceasefireOffered', by: 2, to: 1, refused: true }])]));
+    expect(talks(5000, 1000)).toEqual(new Set(['[]', JSON.stringify([{ type: 'ceasefire', sides: [2, 1], payer: null, money: 0 }]), JSON.stringify([{ type: 'ceasefireOffered', by: 2, to: 1, refused: true, terms: null }])]));
     // Two that are equal do not fight for ever either.
     expect(talks(5000, 5000).size).toBe(3);
   });
@@ -273,7 +341,7 @@ describe('diplomacy of the computer', () => {
     expect(declared((s) => (s.opinions['0-1'] = -59))).toEqual(none);
     expect(declared((s) => (s.turn = 3))).toEqual(none);
     expect(declared((s) => s.truces.push({ sides: [0, 1], until: 20 }))).toEqual(none);
-    expect(declared((s) => s.alliances.push({ sides: [0, 1], until: 99 }))).toEqual(none);
+    expect(declared((s) => s.alliances.push({ sides: [0, 1], until: 99, since: 1 }))).toEqual(none);
   });
 });
 
@@ -285,7 +353,7 @@ describe('whole games', () => {
     let checked = 0;
     for (let seed = 0; seed < 4; seed++) {
       let s = startGame(w, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
-      s.alliances.push({ sides: [0, 2], until: 99 });
+      s.alliances.push({ sides: [0, 2], until: 99, since: 1 });
       for (const enemy of [4, 1]) declareWar(w, s, 0, enemy);
       for (let turn = 0; turn < 40 && !s.outcome; turn++) {
         const mine = s.corps.find((c) => c.faction === 0 && !c.engaged);

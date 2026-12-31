@@ -21,6 +21,12 @@ const twoCultures = (campaign: any, inA: unknown): void => {
   campaign.provinceCultures = { a: inA, b: 'xuoi', c: 'nui', d: 'xuoi' };
 };
 
+const twoReligions = (campaign: any): void => {
+  campaign.religions = [{ id: 'sun', name: 'Sun' }, { id: 'moon', name: 'Moon' }];
+  for (const faction of campaign.factions) faction.religion = 'sun';
+  campaign.provinceReligions = { a: { sun: 0.3, moon: 0.7 }, b: 'sun', c: 'moon', d: 'sun' };
+};
+
 /** The tiny map with the sea to its right cut into two zones. */
 const withSea = (files: Files, change: (map: any) => void = () => {}): Files => {
   const changed = editJson(files, MAP, (m) => {
@@ -89,6 +95,11 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['unknown culture', 'campaign.json', 'factions[1].culture', (f) => editJson(f, CAMPAIGN, (c) => { c.cultures = [{ id: 'xuoi', name: 'Xuôi' }]; c.factions.forEach((f: any) => (f.culture = 'xuoi')); c.provinceCultures = { a: 'xuoi', b: 'xuoi', c: 'xuoi', d: 'xuoi' }; c.factions[1].culture = 'z'; })],
   ['province without a culture', 'campaign.json', 'provinceCultures', (f) => editJson(f, CAMPAIGN, (c) => { c.cultures = [{ id: 'xuoi', name: 'Xuôi' }]; c.factions.forEach((f: any) => (f.culture = 'xuoi')); c.provinceCultures = { a: 'xuoi', b: 'xuoi', c: 'xuoi', d: 'xuoi' }; delete c.provinceCultures.b; })],
   ['shares of cultures that do not add up', 'campaign.json', 'provinceCultures.a', (f) => editJson(f, CAMPAIGN, (c) => twoCultures(c, { nui: 0.3, xuoi: 0.6 }))],
+  ['a country of an unknown religion', 'campaign.json', 'factions[0].religion', (f) => editJson(f, CAMPAIGN, (c) => { twoReligions(c); c.factions[0].religion = 'z'; })],
+  ['an unknown religion', 'campaign.json', 'provinceReligions.a', (f) => editJson(f, CAMPAIGN, (c) => { twoReligions(c); c.provinceReligions.a = 'z'; })],
+  ['a share of an unknown religion', 'campaign.json', 'provinceReligions.a.z', (f) => editJson(f, CAMPAIGN, (c) => { twoReligions(c); c.provinceReligions.a = { z: 0.5, sun: 0.5 }; })],
+  ['a province without a religion', 'campaign.json', 'provinceReligions', (f) => editJson(f, CAMPAIGN, (c) => { twoReligions(c); delete c.provinceReligions.a; })],
+  ['a religion of an unknown province', 'campaign.json', 'provinceReligions.z', (f) => editJson(f, CAMPAIGN, (c) => { twoReligions(c); c.provinceReligions.z = 'sun'; })],
   ['a share of an unknown culture', 'campaign.json', 'provinceCultures.a.z', (f) => editJson(f, CAMPAIGN, (c) => twoCultures(c, { z: 0.3, xuoi: 0.7 }))],
   ['missing owners', 'campaign.json', 'owners', (f) => editJson(f, CAMPAIGN, (c) => delete c.owners)],
   ['chieftain name without the province', 'campaign.json', 'chieftains.name', (f) => editJson(f, CAMPAIGN, (c) => (c.chieftains = { name: 'Hào trưởng', colors: ['#ccddee'] }))],
@@ -98,6 +109,10 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['no rebel colours', 'campaign.json', 'rebels.colors', (f) => editJson(f, CAMPAIGN, (c) => (c.rebels = { name: 'Nghĩa quân {province}', colors: [] }))],
   ['missing number', 'balance.json', 'supply.totalMax', (f) => editJson(f, BALANCE, (b) => delete b.supply.totalMax)],
   ['no tribute of vassals', 'balance.json', 'vassals.tribute', (f) => editJson(f, BALANCE, (b) => delete b.vassals.tribute)],
+  ['no first tickets', 'balance.json', 'tickets.start', (f) => editJson(f, BALANCE, (b) => delete b.tickets.start)],
+  ['tickets all the time', 'balance.json', 'tickets.every', (f) => editJson(f, BALANCE, (b) => (b.tickets.every = 0))],
+  ['votes without steps', 'balance.json', 'vote.step', (f) => editJson(f, BALANCE, (b) => (b.vote.step = 0))],
+  ['half a wish', 'balance.json', 'vote.maxWishes', (f) => editJson(f, BALANCE, (b) => (b.vote.maxWishes = 1.5))],
   ['annexing in no time', 'balance.json', 'vassals.annexTurns', (f) => editJson(f, BALANCE, (b) => (b.vassals.annexTurns = 0))],
   ['vassals that leave at once', 'balance.json', 'vassals.restlessTurns', (f) => editJson(f, BALANCE, (b) => (b.vassals.restlessTurns = 0.5))],
   ['mistyped number', 'balance.json', 'difficulty.hard.garrison', (f) => editJson(f, BALANCE, (b) => (b.difficulty.hard.garrison = '1500'))],
@@ -259,6 +274,15 @@ test('an unknown campaign returns an error instead of throwing', async () => {
   const { bundle, issues } = await loadBundle(source, await loadCatalog(source), 'khong-co');
   expect(bundle).toBeNull();
   expect(issues).toHaveLength(1);
+});
+
+test('a campaign may tell what its countries and provinces believe', async () => {
+  const { bundle, issues } = await load(editJson(tinyPacks(), CAMPAIGN, twoReligions));
+  expect(issues).toEqual([]);
+  expect(bundle?.campaign).toMatchObject({ religions: [{ id: 'sun', name: 'Sun' }, { id: 'moon', name: 'Moon' }], provinceReligions: { a: { sun: 0.3, moon: 0.7 }, b: 'sun', c: 'moon', d: 'sun' } });
+  expect(bundle?.campaign.factions.map(({ religion }) => religion)).toEqual(['sun', 'sun']);
+  const without = (await load(tinyPacks())).bundle?.campaign;
+  expect([without?.religions, without?.provinceReligions, without?.factions[0]?.religion]).toEqual([[], {}, '']);
 });
 
 test('a province may have several cultures', async () => {

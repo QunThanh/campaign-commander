@@ -15,18 +15,20 @@ function stabilityStep(w: World, s: GameState, province: number, isPaused = fals
 }
 
 /** Capitals riot, but never break away. */
-const canSecede = (s: GameState, province: number): boolean => s.factions[(s.owner[province] ?? 0) - 1]?.capital !== province;
+export const canSecede = (s: GameState, province: number): boolean => s.factions[(s.owner[province] ?? 0) - 1]?.capital !== province;
 
 /** Whether one more country fits on the map; rebels who are gone make room. */
 const hasRoom = ({ factions }: GameState): boolean => factions.length < MAX_FACTIONS || factions.some(({ isRebel, alive }) => isRebel && !alive);
+
+/** Whether a province could found a country now. */
+export const mayLeave = (w: World, s: GameState, province: number): boolean => w.bundle.campaign.rebels !== null && canSecede(s, province) && hasRoom(s);
 
 /** Turns until each happens if nothing changes, or null when it never does. A riot that is on already is not to come. */
 export function forecast(w: World, s: GameState, province: number): { riot: number | null; secession: number | null } {
   const now = s.stability[province] ?? MOST;
   const step = stabilityStep(w, s, province);
   const turnsTo = (value: number) => (step < 0 && now > value ? Math.ceil(rounded(now - value) / -step) : null);
-  const mayLeave = w.bundle.campaign.rebels !== null && canSecede(s, province) && hasRoom(s);
-  return { riot: turnsTo(w.bundle.balance.stability.riotAt), secession: mayLeave ? turnsTo(0) : null };
+  return { riot: turnsTo(w.bundle.balance.stability.riotAt), secession: mayLeave(w, s, province) ? turnsTo(0) : null };
 }
 
 /** How many provinces of a country would become less content every turn at a level of taxes. */

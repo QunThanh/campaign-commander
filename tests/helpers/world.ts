@@ -66,7 +66,7 @@ export const shippedRules = (): Rules => {
 };
 
 /** A computer that does nothing, so tests about the turn see only the orders they give. */
-const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], recruit: () => {}, build: () => {}, govern: () => {}, savings: () => Infinity, repairBudget: (_w, s) => s.factions.map(({ money }) => money) };
+const IDLE: Rules['ai'] = { orders: () => {}, joinPlayer: () => {}, diplomacy: () => [], answerVotes: () => [], recruit: () => {}, build: () => {}, govern: () => {}, savings: () => Infinity, repairBudget: (_w, s) => s.factions.map(({ money }) => money) };
 
 export interface Setup {
   /** "a-b b-c": provinces are created in order of appearance, 10 km apart on a line. */
@@ -86,6 +86,8 @@ export interface Setup {
   cultures?: Record<string, Record<string, number>>;
   /** Money of the lords; more than they can spend where nothing is given. */
   money?: Record<string, number>;
+  /** Diplomacy tickets; more than anybody can spend where nothing is given. */
+  tickets?: Record<string, number>;
   wars?: string[];
   alliances?: string[];
   /** "lord-vassal" */
@@ -132,8 +134,8 @@ export function testGame(setup: Setup): TestGame {
   const f = (id: string) => names.indexOf(id);
   const lands = names.map((name) => (setup.factions[name] ?? '').split(/\s+/).filter(Boolean));
   const factions: Faction[] = names.map((id, i) => ({
-    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, restless: 0, debt: 0, isSinking: false,
-    money: setup.chieftains?.includes(id) ? 0 : (setup.money?.[id] ?? 1_000_000),
+    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false,
+    money: setup.chieftains?.includes(id) ? 0 : (setup.money?.[id] ?? 1_000_000), tickets: setup.tickets?.[id] ?? 99,
   }));
   const owner = map.provinces.map((province) => lands.findIndex((list) => list.includes(province.id)) + 1);
   const buildings = map.provinces.map((province) => [...(setup.buildings?.[province.id] ?? [])]);
@@ -143,8 +145,8 @@ export function testGame(setup: Setup): TestGame {
     manifest: { id: 'test', type: 'campaigns', name: 'Test', format: 1 },
     campaign: {
       map: 'm', rules: 'r', units: 'u', symbols: 's', era: 'now', calendar: null, stories: null, defaultFaction: names[0] ?? '', regionColors: {}, unownedName: 'Nobody', chieftains: null, rebels: { name: 'Rebels {province}', colors: ['#aa0000', '#00aa00', '#0000aa'] }, owners,
-      cultures: [{ id: 'one', name: 'One' }, { id: 'other', name: 'Other' }], provinceCultures: Object.fromEntries(map.provinces.map(({ id }) => [id, 'one'])),
-      factions: factions.map(({ id, name, color, capital, culture }) => ({ id, name, color, culture, capital: map.provinces[capital]?.id ?? '' })),
+      cultures: [{ id: 'one', name: 'One' }, { id: 'other', name: 'Other' }], provinceCultures: Object.fromEntries(map.provinces.map(({ id }) => [id, 'one'])), religions: [], provinceReligions: {},
+      factions: factions.map(({ id, name, color, capital, culture }) => ({ id, name, color, culture, religion: '', capital: map.provinces[capital]?.id ?? '' })),
       buildings: Object.fromEntries(map.provinces.map((province, i) => [province.id, buildings[i] ?? []])),
       population: Object.fromEntries(map.provinces.map(({ id }, i) => [id, people[i] ?? 0])),
     },
@@ -162,11 +164,11 @@ export function testGame(setup: Setup): TestGame {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
     wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), autoRepair: false, militiaLost: owner.map(() => 0), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
     people: [...people], peak: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
-    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], truces: [], refusals: [], ceasefireOffers: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
+    corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], consents: [], ballots: [], pledges: owner.map(() => null), truces: [], refusals: [], peaceOffers: [], renewals: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
   };
   const pair = (text: string): [number, number] => { const [a = '', b = ''] = text.split('-'); return [f(a), f(b)]; };
   s.wars = (setup.wars ?? []).map((text) => ({ sides: pair(text), since: 1, stakes: [emptyStake(), emptyStake()] }));
-  s.alliances = (setup.alliances ?? []).map((text) => ({ sides: pair(text), until: 999 }));
+  s.alliances = (setup.alliances ?? []).map((text) => ({ sides: pair(text), until: 999, since: -99 }));
 
   for (const [lord, vassal] of (setup.vassals ?? []).map(pair)) {
     const country = factions[vassal];

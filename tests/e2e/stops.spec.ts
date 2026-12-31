@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { tinyPacks, type Files } from '../helpers/tinyPacks.ts';
+import { random } from '../../src/core/random.ts';
+import { editJson, tinyPacks, type Files } from '../helpers/tinyPacks.ts';
 import { changeState, clickMap, closeStops, leaveGame, mapReady, nextStop, openList, stateOf, stopReady, viewOf, worldToPage } from './helpers.ts';
 import { newUserData, openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
@@ -46,7 +47,7 @@ const lose = async (page: Page) => {
 /** Whatever the other side may do in that turn: only an offer of peace is left to answer. */
 const offered = async (page: Page) => {
   await attacked(page);
-  await changeState(page, (s) => { s.ceasefireOffers = [1]; });
+  await changeState(page, (s) => { s.peaceOffers = [{ from: 1, terms: null }]; });
   await expect(popup(page)).toBeVisible();
 };
 
@@ -57,7 +58,7 @@ test('a province that was lost: who, what it cost, and it can be taken back at o
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.sides .flag')).toHaveCount(2);
   await expect(dialog.locator('.figures')).toContainText('Quân đoàn 1, 3.000');
-  await expect(dialog.getByRole('button')).toHaveText([/Phe Đỏ/, /Phe Xanh/, /Đánh lấy lạiQuân đoàn 1 tiến công Tỉnh C/, /Xin ngưng chiếnKhả năng họ nhận: \d+%/, 'Đóng']);
+  await expect(dialog.getByRole('button')).toHaveText([/Phe Đỏ/, /Phe Xanh/, /Đánh lấy lạiQuân đoàn 1 tiến công Tỉnh C/, /Xin hòa trắngKhả năng họ nhận: \d+%/, 'Đóng']);
   // The packs of this test have no pictures, and nothing is said about it.
   await expect(dialog.locator('.picture img')).toHaveCount(0);
   await stopReady(page);
@@ -73,9 +74,9 @@ test('several things of one turn are gone through one by one, what needs an answ
   await changeState(page, (s) => { s.factions[0]!.money = 0; s.corps[0]!.units[0]!.men = 40_000; });
   await endTurn(page);
   await expect(popup(page)).toContainText('Việc 1 trong 2');
-  await changeState(page, (s) => { s.ceasefireOffers = [1]; });
+  await changeState(page, (s) => { s.peaceOffers = [{ from: 1, terms: null }]; });
   const title = popup(page).getByRole('heading');
-  await expect(title).toHaveText('Phe Xanh xin ngưng chiến');
+  await expect(title).toHaveText('Phe Xanh xin hòa trắng');
   await expect(popup(page)).toContainText('Việc 1 trong 3');
   await stopReady(page);
   await page.keyboard.press('2');
@@ -102,7 +103,7 @@ test('an offer of peace waits until it is answered, but can be put aside to look
   await expect(popup(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(popup(page)).toHaveCount(0);
-  await expect(waiting(page)).toContainText('Phe Xanh xin ngưng chiến');
+  await expect(waiting(page)).toContainText('Phe Xanh xin hòa trắng');
   await clickMap(page, await worldToPage(page, 18, 8));
   await expect(panel(page, 'Tỉnh')).toContainText('Tỉnh B');
   await waiting(page).click();
@@ -117,9 +118,20 @@ test('an offer of peace waits until it is answered, but can be put aside to look
   await page.keyboard.press('1');
   await expect(popup(page)).toHaveCount(0);
   await expect(waiting(page)).toHaveCount(0);
-  const { wars, ceasefireOffers, turn } = await stateOf(page);
+  const { wars, peaceOffers, turn } = await stateOf(page);
   // Whoever accepts knows that there is peace: it is not told again.
-  expect([wars, ceasefireOffers, turn]).toEqual([[], [], 1]);
+  expect([wars, peaceOffers, turn]).toEqual([[], [], 1]);
+  await close();
+});
+
+test('whoever refuses an offer is not told about it as if something had gone wrong', async () => {
+  const { page, close } = await open();
+  await offered(page);
+  await stopReady(page);
+  await popup(page).getByRole('button', { name: /^Vẫn đánh/ }).click();
+  await expect(popup(page)).toHaveCount(0);
+  expect((await stateOf(page)).peaceOffers).toEqual([]);
+  await expect(page.locator('.problem, .notice.bad')).toHaveCount(0);
   await close();
 });
 
@@ -135,7 +147,7 @@ test('an offer is still there after the app was left, and to end the turn is to 
   await leaveGame(page);
   await button(page, /^Chơi tiếp, lượt 1/).click();
   await mapReady(page);
-  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh xin ngưng chiến' })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh xin hòa trắng' })).toBeVisible();
   await stopReady(page);
   await page.keyboard.press('Escape');
   await page.keyboard.press('n');
@@ -157,14 +169,14 @@ test('a peace the player asked for is told when they agree, and when they do not
     }, chance);
     if (!await panel(page, 'Ngoại giao').isVisible()) await openList(page, 'Ngoại giao');
     await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).first().click();
-    await button(page, 'Ngưng chiến').click();
+    await button(page, 'Hòa trắng').click();
   };
   await ask('no');
   await expect(popup(page)).toHaveCount(0);
   expect((await stateOf(page)).refusals).toHaveLength(1);
   await button(page, 'Đóng').click();
   await ask('yes');
-  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh nhận ngưng chiến' })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: 'Phe Xanh nhận hòa trắng' })).toBeVisible();
   await expect(popup(page)).toContainText('Hòa ước giữ');
   await close();
 });
@@ -174,9 +186,9 @@ test('whoever is turned down from a pop-up is told so', async () => {
   await lose(page);
   await changeState(page, (s) => { s.random = 3; s.corps.find(({ faction }) => faction === 1)!.units[0]!.men = 900_000; });
   await stopReady(page);
-  await button(page, /^Xin ngưng chiến/).click();
+  await button(page, /^Xin hòa trắng/).click();
   await expect(popup(page)).toHaveCount(0);
-  await expect(page.getByRole('alert')).toHaveText('Phe Xanh từ chối ngưng chiến với bạn.');
+  await expect(page.getByRole('alert')).toHaveText('Phe Xanh từ chối hòa trắng với bạn.');
   await close();
 });
 
@@ -212,7 +224,7 @@ test('a corps that is gone leads to the province where most men can be called up
   await endTurn(page);
   await expect(popup(page)).toBeVisible();
   // They may ask for peace right away, which would come first.
-  await changeState(page, (s) => { s.ceasefireOffers = []; });
+  await changeState(page, (s) => { s.peaceOffers = []; });
   const heading = popup(page).getByRole('heading');
   while (!/tan rã/.test(await heading.innerText())) await nextStop(page);
   await stopReady(page);
@@ -307,5 +319,55 @@ test('why an action was refused is said on the pop-up, and goes away with it', a
   await expect(popup(page).getByRole('alert')).toHaveText('Đang tính lượt, đợi một chút nhé.');
   await closeStops(page);
   await expect(page.locator('.problem, .notice.bad')).toHaveCount(0);
+  await close();
+});
+
+test('an alliance that ends after this turn is asked about, and goes on', async () => {
+  // Without a third country everybody left would be an ally, and the game would be won.
+  const { page, close } = await open((files) => Object.assign(files, editJson(files, 'campaigns/thu/campaign.json', (campaign) => {
+    campaign.factions.push({ id: 'luc', name: 'Phe Lục', color: '#66cc66', capital: 'c' });
+    campaign.owners.c = 'luc';
+  })));
+  await changeState(page, (s) => {
+    s.wars = [];
+    s.turn = 30;
+    s.alliances = [{ sides: [0, 1], until: 32, since: 1 }];
+    s.opinions = { '0-1': 100 };
+    // It asks for itself only when it has a ticket.
+    s.factions[1]!.tickets = 0;
+    s.factions[0]!.tickets = 1;
+  });
+  await expect(popup(page)).toHaveCount(0);
+  await endTurn(page);
+  const dialog = page.getByRole('alertdialog', { name: 'Liên minh với Phe Xanh hết hạn sau lượt này', exact: true });
+  await expect(dialog).toBeVisible();
+  // A roll of the dice that any chance passes.
+  let seed = 0;
+  while (random({ random: seed }) >= 0.05) seed++;
+  await changeState(page, (s, given) => { s.random = given; }, seed);
+  await expect(dialog.getByRole('button', { name: /^Tái liên minh/ })).toContainText(/1 phiếu · nhận lời \d+%/);
+  await stopReady(page);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/gia-han.png` });
+  await dialog.getByRole('button', { name: /^Tái liên minh/ }).click();
+  await expect(popup(page)).toHaveCount(0);
+  expect((await stateOf(page)).alliances).toEqual([{ sides: [0, 1], until: 67, since: 1 }]);
+  await openList(page, 'Ngoại giao');
+  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).click();
+  await expect(panel(page, 'Nước')).toContainText('Hai bên liên minh, còn 36 lượt.');
+  await close();
+});
+
+test('what ends can be left to end, and is not asked about again in that turn', async () => {
+  const { page, close } = await open();
+  await changeState(page, (s) => { s.wars = []; s.alliances = []; s.turn = 31; s.truces = [{ sides: [0, 1], until: 32 }]; s.factions[0]!.tickets = 0; });
+  await expect(popup(page)).toContainText('Hòa bình với Phe Xanh hết hạn sau lượt này');
+  await expect(popup(page)).toContainText('Chưa gia hạn được: Hết phiếu ngoại giao.');
+  await stopReady(page);
+  await page.keyboard.press('Escape');
+  await expect(popup(page)).toHaveCount(0);
+  await changeState(page, (s) => { s.factions[0]!.money = 5; });
+  await expect(popup(page)).toHaveCount(0);
+  await endTurn(page);
+  await expect.poll(async () => (await stateOf(page)).truces).toEqual([]);
   await close();
 });

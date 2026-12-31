@@ -26,9 +26,13 @@ export const friendsOf = (s: GameState, faction: number): number[] => s.factions
 const inTruce = (s: GameState, a: number, b: number): boolean => s.truces.some((pact) => pact.until > s.turn && isPair(pact.sides, a, b));
 /** A truce with a lord covers its vassals. */
 export const truceBetween = (s: GameState, a: number, b: number): boolean => s.truces.length > 0 && (inTruce(s, a, b) || inTruce(s, headOf(s, a), headOf(s, b)));
-/** True while `other` does not want to hear about a ceasefire from `proposer` again. */
+/** True while `other` does not want to hear from `proposer` again. */
 export const recentlyRefused = (s: GameState, proposer: number, other: number): boolean =>
   s.refusals.some(({ sides, until }) => until > s.turn && sides[0] === proposer && sides[1] === other);
+
+/** The same for going on with an alliance or a peace: whoever has refused something else can still be asked for that. */
+export const renewalRefused = (s: GameState, proposer: number, other: number): boolean =>
+  s.refusals.some(({ sides, until, isRenewal }) => isRenewal === true && until > s.turn && sides[0] === proposer && sides[1] === other);
 
 export const alliesOf = (s: GameState, faction: number): number[] =>
   s.alliances.flatMap(({ sides: [a, b] }) => (a === faction ? [b] : b === faction ? [a] : []));

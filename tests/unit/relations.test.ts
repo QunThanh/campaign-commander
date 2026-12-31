@@ -188,7 +188,7 @@ describe('alliances', () => {
       if (answer?.type !== 'allied') throw new Error('no answer');
       answers.add(answer.accepted);
       expect(allied(state, ME, NEAR)).toBe(answer.accepted);
-      if (answer.accepted) { expect(state.alliances).toEqual([{ sides: [ME, NEAR], until: 36 }]); continue; }
+      if (answer.accepted) { expect(state.alliances).toEqual([{ sides: [ME, NEAR], until: 36, since: 1 }]); continue; }
       const later = (turn: number) => applyCommand(game.w, { ...state, turn }, { type: 'offerAlliance', to: NEAR }).problem;
       expect([later(1), later(5), later(6)]).toEqual(['tooSoon', 'tooSoon', null]);
     }
@@ -197,7 +197,7 @@ describe('alliances', () => {
 
   test('last 35 turns, then end by themselves with 10 points, and the corps go home', () => {
     const game = board({ wars: ['me-foe'], links: 'me-near near-foe foe-far' });
-    game.s.alliances = [{ sides: [ME, NEAR], until: 36 }];
+    game.s.alliances = [{ sides: [ME, NEAR], until: 36, since: 1 }];
     set(game, ME, NEAR, 60);
     const guest = game.corps('me', 'near', 3000);
     game.s.turn = 34;
@@ -213,7 +213,7 @@ describe('alliances', () => {
 
   test('a siege fought together stops for the one who no longer has a war there', () => {
     const game = board({ wars: ['me-foe'], links: 'me-foe near-foe foe-far' });
-    game.s.alliances = [{ sides: [ME, NEAR], until: 2 }];
+    game.s.alliances = [{ sides: [ME, NEAR], until: 2, since: 1 }];
     game.corps('foe', 'foe', 9000);
     const friend = game.corps('near', 'near', 2000, { order: { type: 'attack', to: game.p('foe') } });
     const { s } = after(game, 1);

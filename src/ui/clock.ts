@@ -25,9 +25,11 @@ type Rules = { [T in TurnEvent['type']]?: (event: EventOf<T>, me: number, s: Gam
 const RULES: Rules = {
   warDeclared: ({ on }, me) => on === me,
   becameEnemy: () => true,
-  allianceEnded: ({ sides }, me) => sides.includes(me),
+  // One that has run its time was asked about a turn ahead.
+  allianceEnded: ({ sides, by }, me) => by !== null && sides.includes(me),
   ceasefireOffered: ({ to, refused }, me) => to === me && !refused,
   ceasefire: ({ sides }, me) => sides.includes(me),
+  settled: ({ by, with: other }, me) => by === me || other === me,
   peace: ({ loser }, me) => loser === me,
   assault: ({ defender }, me) => defender === me,
   captured: ({ from }, me) => from === me,
@@ -43,9 +45,13 @@ const RULES: Rules = {
     const known = new Set(before('unrest').flatMap((old) => (old.to === to ? old.provinces : [])));
     return provinces.some((province) => !known.has(province));
   },
-  vassalRestless: ({ lord, vassal }, me, _, before) => lord === me && !before('vassalRestless').some((old) => old.lord === me && old.vassal === vassal),
+  vassalRestless: ({ lord, isWarning }, me) => lord === me && isWarning,
   vassalLeft: ({ lord, why }, me) => lord === me && why !== 'released',
   annexStopped: ({ by, why }, me) => by === me && why !== 'cancelled',
+  // What is left open of a vote is read from the state.
+  voted: ({ by, against }, me) => by === me && against.length === 0,
+  pledgeDue: ({ province }, me, s) => s.owner[province] === me + 1,
+  pledgeBroken: ({ by }, me) => by === me,
   gameOver: () => true,
 };
 

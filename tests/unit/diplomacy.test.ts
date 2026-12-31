@@ -42,7 +42,7 @@ test('a truce keeps two countries apart even when an ally is still at war', () =
 
 test('an ally of both sides is hostile to neither', () => {
   const { s, f } = game();
-  s.alliances.push({ sides: [f('ally'), f('enemy')], until: 9 });
+  s.alliances.push({ sides: [f('ally'), f('enemy')], until: 9, since: 1 });
   expect(hostile(s, f('ally'), f('enemy'))).toBe(false);
   expect(hostile(s, f('me'), f('enemy'))).toBe(true);
 });
@@ -157,7 +157,7 @@ test('without vassals nothing has changed', () => {
       const sides: [number, number] = random(dice) < 0.5 ? [a, b] : [b, a];
       const kind = randomIndex(dice, 6);
       if (kind === 0) s.wars.push({ sides, since: 1, stakes: [] as never });
-      if (kind === 1) s.alliances.splice(randomIndex(dice, s.alliances.length + 1), 0, { sides, until: 9 });
+      if (kind === 1) s.alliances.splice(randomIndex(dice, s.alliances.length + 1), 0, { sides, until: 9, since: 0 });
       if (kind === 2) s.truces.push({ sides, until: 9 });
     }
     for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) {
@@ -206,7 +206,7 @@ describe('enemies through the wars of others', () => {
   test('the player hears of everybody who turns against it because of others', () => {
     const { w, s } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', x: 'b', y: 'c', z: 'd' }, wars: ['me-x'], alliances: ['x-z'] });
     // The computer allies in its part of the turn.
-    const rules = { ...w.rules, ai: { ...w.rules.ai, diplomacy: (_: unknown, state: typeof s) => { state.alliances.push({ sides: [1, 2], until: 90 }); return []; } } };
+    const rules = { ...w.rules, ai: { ...w.rules.ai, diplomacy: (_: unknown, state: typeof s) => { state.alliances.push({ sides: [1, 2], until: 90, since: 0 }); return []; } } };
     const told = runTurn({ ...w, rules }, s).events.filter(({ type }) => type === 'becameEnemy');
     expect(told).toEqual([{ type: 'becameEnemy', faction: 2, ours: 0, theirs: 1 }]);
     const truce = { ...s, truces: [{ sides: [0, 3] as [number, number], until: 2 }] };
@@ -228,7 +228,7 @@ test('the countries at war are those that have somebody to fight', () => {
     s.factions.forEach((faction) => { faction.lord = null; });
     // The last two may obey one of the first three, who have no lord.
     for (const vassal of [6, 7]) if (pick(2) === 0) s.factions[vassal]!.lord = pick(3);
-    s.alliances = pairs(pick(4)).filter((sides) => sides.every((one) => s.factions[one]?.lord === null)).map((sides) => ({ sides, until: 99 }));
+    s.alliances = pairs(pick(4)).filter((sides) => sides.every((one) => s.factions[one]?.lord === null)).map((sides) => ({ sides, until: 99, since: 0 }));
     // Truces are made between countries that obey nobody.
     s.truces = pairs(pick(3)).filter((sides) => sides.every((one) => s.factions[one]?.lord === null)).map((sides) => ({ sides, until: 99 }));
     // Nobody is at war with a friend, or while there is a truce.

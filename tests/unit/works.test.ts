@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { applyCommand, type Command } from '../../src/core/commands.ts';
-import { acceptCeasefire, signPeace } from '../../src/core/peace.ts';
+import { signPeace } from '../../src/core/peace.ts';
+import { acceptCeasefire } from '../../src/core/settlement.ts';
 import { changeHands, type GameState, type TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { buildableAt, buildEverywhere, buildProblem, cancelWork, construct, lacking, refundOf, repairStep } from '../../src/core/works.ts';
