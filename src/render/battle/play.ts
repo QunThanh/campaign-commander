@@ -1,10 +1,11 @@
 import type { Relation } from '../../core/diplomacy.ts';
 import type { Bundle, Point } from '../../core/packs/types.ts';
-import { placeAt } from '../../core/places.ts';
-import { lodOf, toScreen, toWorld, type View } from '../../core/view.ts';
+import { isDetailed, isFar, lodOf, toScreen, toWorld, type View } from '../../core/view.ts';
+import { anchorsAt } from '../anchors.ts';
 import { cardBoxAt, sizeOf, type CardBox, type WidthOf } from '../cards.ts';
 import type { Fight, Party } from '../fights.ts';
 import { colorOf } from '../scene.ts';
+import type { TownSpot } from '../town/spot.ts';
 import { ground, rising } from './effects.ts';
 import { battleKind, type BattlePictures } from './pictures.ts';
 import { drawEngines, siegeBefore, siegeBehind, type Assault } from './siege.ts';
@@ -45,11 +46,13 @@ export class BattlePlay {
   private readonly pictures: BattlePictures;
   private readonly words: BattleWords;
   private readonly hasGuns: boolean;
+  private readonly spotOf: (province: number) => TownSpot;
   private readonly sheet = document.createElement('canvas');
   private running: Running[] = [];
 
-  constructor(bundle: Bundle, pictures: BattlePictures, words: BattleWords) {
+  constructor(bundle: Bundle, pictures: BattlePictures, words: BattleWords, spotOf: (province: number) => TownSpot) {
     this.bundle = bundle;
+    this.spotOf = spotOf;
     this.pictures = pictures;
     this.words = words;
     this.hasGuns = battleKind(bundle) === 'guns';
@@ -60,7 +63,7 @@ export class BattlePlay {
   /** Starts the fights that are in the window, and ends those of the turn before, whose cards go home. `boxes` are the cards of the last frame. */
   begin(fights: readonly Fight[], view: View, boxes: readonly CardBox[], now: number): Watched {
     for (const one of this.running) one.isOver = true;
-    if (lodOf(view.k, this.bundle.map.zoom) === 'far') return NOTHING_WATCHED;
+    if (isFar(lodOf(view.k, this.bundle.map.zoom))) return NOTHING_WATCHED;
     const seen = fights.filter(({ place }) => {
       const at = this.placeOf(view, place);
       return at !== null && at[0] >= 0 && at[1] >= 0 && at[0] <= view.w && at[1] <= view.h;
@@ -117,12 +120,12 @@ export class BattlePlay {
   }
 
   private scaleAt({ k }: View): number {
-    return sizeOf({ men: 1, relation: 'self' }, k, lodOf(k, this.bundle.map.zoom) === 'near') / DRAFT_SIZE;
+    return sizeOf({ men: 1, relation: 'self' }, k, isDetailed(lodOf(k, this.bundle.map.zoom))) / DRAFT_SIZE;
   }
 
   private standAt([x, y]: Point, view: View, widthOf: WidthOf): Stand {
     const { k } = view;
-    const isNear = lodOf(k, this.bundle.map.zoom) === 'near';
+    const isNear = isDetailed(lodOf(k, this.bundle.map.zoom));
     const scale = this.scaleAt(view);
     return { middle: [x, y - LIFT * scale], scale, hasGuns: this.hasGuns, boxOf: (item, cx, cy) => cardBoxAt(item, cx, cy, sizeOf(item, k, isNear), widthOf) };
   }
@@ -229,7 +232,7 @@ export class BattlePlay {
   }
 
   private placeOf(view: View, place: number): Point | null {
-    const found = placeAt(this.bundle.map, place);
-    return found ? toScreen(view, found.x, found.y) : null;
+    const found = anchorsAt(this.bundle, lodOf(view.k, this.bundle.map.zoom), this.spotOf)(place);
+    return found && toScreen(view, ...found);
   }
 }

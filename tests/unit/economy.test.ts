@@ -188,6 +188,14 @@ test('new people come from the number of the first day, not from how many there 
   expect(growth()).toEqual([50, 100, 125]);
 });
 
+test('a school adds 20 people a turn for 10,000 of the first day', () => {
+  const game = testGame({ links: 'a-b', factions: { me: 'a b' }, buildings: { b: ['school'] } });
+  const growth = (id: string) => game.w.rules.economy.growth(game.w, game.s, game.p(id));
+  expect(growth('b') - growth('a')).toBe(20);
+  game.s.people = [3000, 3000];
+  expect(growth('b') - growth('a')).toBe(20);
+});
+
 test('fewer people are born in the hills, and fewest in the mountains', () => {
   const game = testGame({ links: 'a-b b-c c-d', factions: { me: 'a b c d' }, terrain: { b: 'hills', c: 'mountain', d: 'mountain' }, buildings: { d: ['market', 'medic'] } });
   const { market, medic } = game.w.bundle.balance.construction;

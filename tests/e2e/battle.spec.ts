@@ -38,7 +38,7 @@ const open = async () => {
     s.corps = [corps(1, me, home, 5000), corps(2, foe, beside, 3000)];
     s.nextCorpsId = 3;
     const { x, y } = game.bundle.map.provinces[home]!;
-    const k = 1.6;
+    const k = 2.2; // scenes are played from the middle level on
     moveTo({ ...view(), k, x: x - (view().w + 480) / 2 / k, y: y - view().h / 2 / k });
   });
   await cardsOf(page);

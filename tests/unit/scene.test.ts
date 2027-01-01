@@ -273,3 +273,41 @@ describe('at sea', () => {
     expect(cardsAt(g, 'deep')).toMatchObject([{ corps: ally.id, atSea: true }, unknown(g, 'deep')]);
   });
 });
+
+describe('towns', () => {
+  const town = () => testGame({
+    links: 'home-foe home-friend', factions: { me: 'home', enemy: 'foe', ally: 'friend' }, people: { foe: 70_000 }, alliances: ['me-ally'],
+    buildings: Object.fromEntries(['home', 'foe', 'friend'].map((id) => [id, ['city', 'wall', 'barracks', 'market']])),
+  });
+  const work = { building: 'medic', left: 1, turns: 1, paid: 600 };
+  const townOf = ({ w, s, p }: TestGame, id: string) => sceneOf(w, s, []).townOf(p(id));
+
+  test('of others tell only what can be seen from outside', () => {
+    const g = town();
+    g.s.works[g.p('foe')] = { ...work };
+    g.s.wall[g.p('foe')] = 45;
+    expect(townOf(g, 'foe')).toEqual({ buildings: ['city', 'wall'], isHidden: true, work: null, wall: 45, people: 70_000 });
+    expect(JSON.stringify(townOf(g, 'foe'))).not.toMatch(/barracks|market|medic/);
+    expect(sceneOf(g.w, g.s, []).mostPeople).toBe(70_000);
+  });
+
+  test('of the player tell what is being built, those of an ally do not', () => {
+    const g = town();
+    for (const id of ['home', 'friend']) g.s.works[g.p(id)] = { ...work };
+    expect(townOf(g, 'home')).toMatchObject({ buildings: ['city', 'wall', 'barracks', 'market'], isHidden: false, work: 'medic' });
+    expect(townOf(g, 'friend')).toMatchObject({ isHidden: false, work: null });
+  });
+
+  test('are hidden as soon as the alliance is over', () => {
+    const g = town();
+    expect(townOf(g, 'friend').isHidden).toBe(false);
+    g.s.alliances = [];
+    expect(townOf(g, 'friend')).toMatchObject({ isHidden: true, buildings: ['city', 'wall'] });
+  });
+
+  test('without any people still give a number to divide by', () => {
+    const g = town();
+    g.s.people = g.s.people.map(() => 0);
+    expect(sceneOf(g.w, g.s, []).mostPeople).toBe(1);
+  });
+});

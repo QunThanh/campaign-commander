@@ -2,7 +2,7 @@
   "unitKm": 0.5545,
   "home": [561.3,420,944.8,770],
   "bounds": [-500,-150,1650,3150],
-  "zoom": {"max":12,"mid":0.95,"near":3.4},
+  "zoom": {"max":36,"names":1.15,"mid":2,"near":3.4,"close":8.5},
   "provinces": [
     {"id":"binh-kieu","name":"Bình Kiều","modern":"vùng Triệu Sơn, Thanh Hóa","px":1,"x":673.5,"y":760,"terrain":"plain"},
     {"id":"cuu-chan","name":"Cửu Chân","modern":"vùng thành phố Thanh Hóa","px":2,"x":708.5,"y":776.9,"terrain":"plain"},

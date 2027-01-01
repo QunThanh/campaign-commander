@@ -1,5 +1,4 @@
-import type { Bundle, MapPack, Point, SymbolStyle } from '../core/packs/types.ts';
-import { placeAt } from '../core/places.ts';
+import type { Bundle, Point, SymbolStyle } from '../core/packs/types.ts';
 import { toScreen, type View } from '../core/view.ts';
 import { FONT, symbolRadius } from './cards.ts';
 import { mix } from './colors.ts';
@@ -231,22 +230,20 @@ export function drawFight(context: Context, x: number, y: number, size: number, 
   }
 }
 
-/** Numbers of turns along the way, and fights of the last turn. Returns the places they take up. */
-export function drawMarks(context: Context, view: View, { orders, fights }: Scene, map: MapPack, style: SymbolStyle): Taken[] {
-  const radius = symbolRadius(view.k);
+/** Numbers of turns along the way, and fights of the last turn, `radius` pixels beside `at`, a point of the window. Returns the places they take up. */
+export function drawMarks(context: Context, view: View, { orders, fights }: Scene, at: (place: number) => Point | null, radius: number, style: SymbolStyle): Taken[] {
   const taken: Taken[] = [];
   const place = (index: number): Point | null => {
-    const found = placeAt(map, index);
-    const [x, y] = found ? toScreen(view, found.x, found.y) : [NaN, NaN];
+    const [x, y] = at(index) ?? [NaN, NaN];
     return x > -VISIBLE_MARGIN && y > -VISIBLE_MARGIN && x < view.w + VISIBLE_MARGIN && y < view.h + VISIBLE_MARGIN ? [x, y] : null;
   };
   const numbered = new Set<string>();
   for (const { stops, turns, relation } of orders) {
     if (turns <= 1 && !stops.some((stop) => stop.fight)) continue;
     const color = colorOf(style, relation);
-    for (const { at, turn, fight } of stops) {
-      const found = place(at);
-      const key = `${at}/${turn}`;
+    for (const { at: stop, turn, fight } of stops) {
+      const found = place(stop);
+      const key = `${stop}/${turn}`;
       if (!found || numbered.has(key)) continue;
       numbered.add(key);
       const [x, y] = [found[0] - radius - 15, found[1] + 3];

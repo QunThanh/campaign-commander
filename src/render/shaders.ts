@@ -52,6 +52,8 @@ uniform vec2 uStripes;      // where the stripes start on the diagonal, and the 
 uniform vec3 uAttack;
 uniform vec3 uMove;
 uniform vec3 uGlow;         // the line around the country that is pointed out
+uniform vec3 uGround;       // of the land itself, close by
+uniform vec2 uClose;        // how much of that shows, and how much is left of the borders
 out vec4 outColor;
 
 const vec2 RING[8] = vec2[8](
@@ -84,8 +86,8 @@ vec3 baseColor(uint code) {
     if (code == 0u && far != 0u) coast++;
     if (code != 0u && close != 0u && close != code) border++;
   }
-  vec3 color = mix(colorAt(uBaseColors, int(code)), uCoast, strength(coast));
-  return mix(color, uInk, strength(border) * 0.4);
+  vec3 color = mix(colorAt(uBaseColors, int(code)), uCoast, strength(coast) * uClose.y);
+  return mix(color, uInk, strength(border) * 0.4 * uClose.y);
 }
 
 vec3 provinceColor(uint code) {
@@ -99,18 +101,18 @@ vec3 provinceColor(uint code) {
     if (wide != code && stateOf(wide).rg != state.rg) faction++;
   }
   uint shown = state.g != 0u && onStripe() ? state.g : state.r;
-  vec3 color = colorAt(uFactionColors, int(shown));
+  vec3 color = mix(colorAt(uFactionColors, int(shown)), uGround, uClose.x);
   if ((state.b & 1u) != 0u) color = mix(color, uAttack, 0.35);
   if ((state.b & 2u) != 0u) color = mix(color, uMove, 0.35);
-  float line = max(strength(province) * 0.33, strength(faction));
+  float line = max(strength(province) * 0.33, strength(faction)) * uClose.y;
   if ((state.b & 4u) == 0u) return mix(color, uInk, line);
   int rim = 0;
   for (int i = 0; i < 8; i++) {
     uint beyond = codesAt(RING[i] * 6.0).g;
     if (beyond != code && (stateOf(beyond).b & 4u) == 0u) rim++;
   }
-  color = mix(mix(color, vec3(1.0), 0.3), uInk, strength(province) * 0.33);
-  return mix(mix(color, uGlow, strength(rim)), uInk, strength(faction));
+  color = mix(mix(color, vec3(1.0), 0.3), uInk, strength(province) * 0.33 * uClose.y);
+  return mix(mix(color, uGlow, strength(rim)), uInk, strength(faction) * uClose.y);
 }
 
 // A zone looks like any other sea, except while it is a target or selected.

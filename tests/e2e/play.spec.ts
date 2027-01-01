@@ -2,8 +2,8 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { editJson, tinyPacks } from '../helpers/tinyPacks.ts';
-import { lodOf } from '../../src/core/view.ts';
-import { cardsOf, changeState, clickMap, closeStops, colorsAt, isClose, leaveGame, mapReady, openList, openWar, screenOf, setOverlayVisible, stateOf, viewOf, type E2EHook } from './helpers.ts';
+import { isFar, lodOf } from '../../src/core/view.ts';
+import { cardsOf, changeState, clickMap, closeStops, colorsAt, isClose, leaveGame, mapReady, openList, openWar, screenOf, setOverlayVisible, shot, stateOf, viewOf, type E2EHook } from './helpers.ts';
 import { launchApp, openCampaign, startCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -254,9 +254,41 @@ test('the wheel zooms towards the cursor and the detail level follows', async ()
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2);
   expect(lodOf((await viewOf(page)).k, zoom)).toBe('near');
   await page.getByRole('button', { name: 'Toàn bản đồ' }).click();
-  await expect.poll(async () => lodOf((await viewOf(page)).k, zoom)).toBe('far');
+  await expect.poll(async () => isFar(lodOf((await viewOf(page)).k, zoom))).toBe(true);
   await app.close();
 });
+
+test('in the smallest window a game begins where cards of the player can be seen', async () => {
+  const { app, page } = await launchApp();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
+  await startCampaign(page);
+  const zoom = await page.evaluate(() => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.bundle.map.zoom);
+  expect(lodOf((await viewOf(page)).k, zoom)).toBe('mid');
+  expect((await cardsOf(page)).filter(({ item }) => item.relation === 'self').length).toBeGreaterThan(0);
+  await shot(page, 'mid-960');
+  await app.close();
+});
+
+test('on the far levels corps are dots, and a box around one picks them', async () => {
+  const { app, page } = await openCampaign();
+  await page.getByRole('button', { name: 'Toàn bản đồ' }).click();
+  await expect.poll(async () => (await cardsOf(page)).length).toBe(0);
+  const state = await stateOf(page);
+  const seat = state.factions[state.player]!.capital;
+  const id = await page.evaluate((i) => (globalThis as unknown as { __e2e: E2EHook }).__e2e.game.bundle.map.provinces[i]!.id, seat);
+  const count = state.corps.filter(({ faction, at }) => faction === state.player && at === seat).length;
+  const { x, y } = await screenOf(page, id);
+  // The dot stands above the middle of the province.
+  await page.mouse.move(x - 12, y - 16);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y - 5, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => document.querySelector('.hud h2')?.textContent ?? '')).toContain(count > 1 ? `${count} quân đoàn` : 'Quân đoàn');
+  await shot(page, 'far-pick');
+  await app.close();
+});
+
 
 test('after a resize the map stays sharp and clicks still hit', async () => {
   const { app, page } = await openCampaign();

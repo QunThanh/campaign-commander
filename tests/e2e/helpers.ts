@@ -5,9 +5,10 @@ import type { Game } from '../../src/core/game.ts';
 import type { GameState, TurnEvent } from '../../src/core/state.ts';
 import type { View } from '../../src/core/view.ts';
 import type { CardBox } from '../../src/render/cards.ts';
+import type { ShownTown } from '../../src/render/overlay.ts';
 
 /** Test hook set by the map screen when the app runs with E2E=1. */
-export interface E2EHook { game: Game; view: () => View; moveTo: (view: View) => void; missing: () => string[]; cards: () => CardBox[] }
+export interface E2EHook { game: Game; view: () => View; moveTo: (view: View) => void; missing: () => string[]; cards: () => CardBox[]; town: (province: number) => ShownTown | null; anchor: (place: number) => [number, number] | null }
 type HookWindow = typeof globalThis & { __e2e?: E2EHook };
 
 /** The map is there and takes clicks, which it does not in its first moment. */

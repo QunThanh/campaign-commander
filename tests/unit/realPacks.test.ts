@@ -111,7 +111,7 @@ describe('packs imported from the mockup', () => {
   test('every unit and building has an image', async () => {
     const { units, symbolsDirs } = bundle(LUOC_DO);
     const unitImages = units.classes.flatMap((c) => Object.keys(c.eras).map((era) => `${c.id}-${era}.svg`));
-    expect([units.eras.length, units.classes.length, unitImages.length, units.buildings.length]).toEqual([6, 5, 24, 13]);
+    expect([units.eras.length, units.classes.length, unitImages.length, units.buildings.length]).toEqual([6, 5, 24, 14]);
     expect((await source.list(`${symbolsDirs[0]}/units`)).sort()).toEqual(unitImages.sort());
     expect((await source.list(`${symbolsDirs[0]}/buildings`)).sort()).toEqual(units.buildings.map((b) => `${b.id}.svg`).sort());
     expect(units.classes.find((c) => c.id === 'co-dong')?.eras).not.toHaveProperty('do-da');
@@ -141,25 +141,32 @@ describe('packs imported from the mockup', () => {
       taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
       difficulty: { easy: { power: 0.9 }, normal: { power: 1 }, hard: { power: 1.15 }, extreme: { power: 1.25 } },
       jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
-      buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang' },
+      buildings: { wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang', farm: 'ruong' },
       raise: { share: 0.5, foreignShare: 0.5, cavalryShare: 0.6 }, recovery: { perTurn: 0.2, medicPerTurn: 0.4, limit: 0.8 }, cultureMix: 0.2,
       ranks: [{ wins: 2, bonus: 0.03 }, { wins: 5, bonus: 0.06 }, { wins: 10, bonus: 0.09 }, { wins: 15, bonus: 0.12 }],
-      buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'], buildableOccupied: ['hao', 'thap'],
+      buildable: ['thanh', 'tuong', 'cho', 'truong', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'], buildableOccupied: ['hao', 'thap'],
     });
     const { construction } = balance;
     expect(Object.fromEntries(Object.entries(construction).map(([id, { price }]) => [id, price]))).toEqual({
-      thanh: 2000, tuong: 1000, cho: 1200, ruong: 800, trai: 800, ngua: 1000, ren: 1200, hao: 500, thap: 300, y: 600, cang: 1500,
+      thanh: 2000, tuong: 1000, cho: 1200, truong: 1000, ruong: 800, trai: 800, ngua: 1000, ren: 1200, hao: 500, thap: 300, y: 600, cang: 1500,
     });
     expect(Object.entries(construction).flatMap(([id, { needs }]) => (needs === null ? [] : [[id, needs]]))).toEqual([['tuong', 'thanh']]);
     expect(Object.fromEntries(Object.entries(construction).map(([id, { turns }]) => [id, turns]))).toEqual({
-      thanh: 4, tuong: 3, cho: 2, ruong: 2, trai: 2, ngua: 2, ren: 2, hao: 2, thap: 1, y: 1, cang: 3,
+      thanh: 4, tuong: 3, cho: 2, truong: 2, ruong: 2, trai: 2, ngua: 2, ren: 2, hao: 2, thap: 1, y: 1, cang: 3,
     });
     expect([construction.thanh, construction.cho, construction.ruong, construction.y].map((one) => [one?.tax, one?.growth])).toEqual([[0.2, 0.0025], [0.3, 0.0015], [0, 0.005], [0, 0.001]]);
     expect(Object.entries(construction).flatMap(([id, { money, coast }]) => (money > 0 || coast ? [[id, money, coast]] : []))).toEqual([['cang', 100, true]]);
+    expect(construction.truong).toMatchObject({ price: 1000, turns: 2, needs: null, tax: 0, growth: 0.002 });
     // A corps with engines cannot attack, so nobody starts with any.
     expect(balance.start.mixes.flat().map((part) => part.class)).not.toContain(balance.siegeClass);
     for (const mix of balance.start.mixes) expect(mix.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1, 9);
   });
+});
+
+test('what stands outside of the walls, and the order of what stands inside', () => {
+  const { buildings } = bundle(SU_CHEP).units;
+  expect(buildings.filter(({ isInside }) => !isInside).map(({ id }) => id).sort()).toEqual(['bay', 'cang', 'hao', 'phao', 'ruong', 'tuong']);
+  expect(buildings.filter(({ isInside }) => isInside).map(({ id }) => id)).toEqual(['thanh', 'trai', 'cho', 'truong', 'ngua', 'y', 'ren', 'thap']);
 });
 
 test('no lord loses money in the first turn at normal taxes', async () => {

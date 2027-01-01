@@ -51,7 +51,7 @@ test('zones can be chosen, and corps at sea stand on ships', async () => {
   const { app, page } = await openAtCoast();
   const zone = await placeOf(page, 'tay-bac-vinh');
   await alone(page, zone.at);
-  await lookAt(page, zone.x, zone.y, 1.6);
+  await lookAt(page, zone.x, zone.y, 2.2);
   const ships = (await cardsOf(page)).filter(({ province }) => province === zone.at);
   expect(ships.map(({ item }) => item.atSea)).toEqual([true]);
 
@@ -97,7 +97,7 @@ test('a corps embarks after a question, stays at sea through a save, and lands',
   await alone(page, port.at);
   await openList(page, 'Quân của bạn');
   await page.getByRole('button', { name: /^Quân đoàn 1/ }).first().click();
-  await lookAt(page, zone.x, zone.y, 1.6);
+  await lookAt(page, zone.x, zone.y, 2.2);
   await button(page, 'Di chuyển').click();
   await page.screenshot({ path: `${SHOTS}/sea-targets.png` });
   await clickZone(page, zone);
@@ -125,7 +125,7 @@ test('a corps embarks after a question, stays at sea through a save, and lands',
 
   await openList(page, 'Quân của bạn');
   await page.getByRole('button', { name: /^Quân đoàn 1/ }).first().click();
-  await lookAt(page, zone.x, zone.y, 1.6);
+  await lookAt(page, zone.x, zone.y, 2.2);
   await button(page, 'Tiến công').click();
   await clickMap(page, await worldToPage(page, beach.x, beach.y + 8));
   await question(page, 'Tuyên chiến').getByRole('button', { name: 'Tuyên chiến' }).click();

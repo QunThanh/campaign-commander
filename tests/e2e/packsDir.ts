@@ -40,3 +40,10 @@ export async function foundingPacks(): Promise<string> {
   await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), unification, starts }));
   return root;
 }
+
+/** A copy of the packs as the game has them now: the towns and mountains of the close level are only there. */
+export async function livePacks(): Promise<string> {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'campaign-live-'));
+  await cp(path.resolve('packs'), root, { recursive: true });
+  return root;
+}

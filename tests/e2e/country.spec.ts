@@ -373,3 +373,19 @@ test('a flag says what its sign means to the mouse and to the keyboard, in the s
   await expect(tip).toHaveCount(0);
   await app.close();
 });
+
+test('what stands inside of the walls of others is not told', async () => {
+  const { app, page } = await openCampaign();
+  const buildings = () => hud(page).locator('.icons .medal');
+  const namesOf = () => buildings().evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
+  const unknown = hud(page).getByText('Chưa biết trong thành có gì.');
+  await changeState(page, (s) => { for (const list of s.buildings) if (list.includes('thanh')) list.splice(0, list.length, 'thanh', 'tuong', 'trai'); });
+  await clickMap(page, await screenOf(page, 'hoa-lu'));
+  await expect.poll(namesOf).toEqual(['Thành', 'Tường', 'Trại lính']);
+  await expect(unknown).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await clickMap(page, await screenOf(page, 'do-dong'));
+  await expect(unknown).toBeVisible();
+  expect(await namesOf()).toEqual(['Thành', 'Tường']);
+  await app.close();
+});

@@ -1,4 +1,5 @@
 import { applyCommand, type Command, type Problem } from './commands.ts';
+import { codeAt } from './packs/raster.ts';
 import type { Bundle, Tile } from './packs/types.ts';
 import type { World } from './rules.ts';
 import type { GameState, TurnEvent } from './state.ts';
@@ -82,15 +83,8 @@ export class Game {
 
   /** What the code images of a layer show at a point. */
   private drawnAt(layer: Tile['layer'], x: number, y: number): number | null {
-    for (const { tile, data } of this.bundle.rasters) {
-      if (tile.layer !== layer) continue;
-      const col = Math.floor(((x - tile.x) / tile.w) * tile.cols);
-      const row = Math.floor(((y - tile.y) / tile.h) * tile.rows);
-      if (!(col >= 0 && row >= 0 && col < tile.cols && row < tile.rows)) continue;
-      const index = this.indexByPx[data[row * tile.cols + col] ?? 0] ?? -1;
-      if (index >= 0) return index;
-    }
-    return null;
+    const index = this.indexByPx[codeAt(this.bundle.rasters, layer, x, y)] ?? -1;
+    return index >= 0 ? index : null;
   }
 
   subscribe(listener: () => void): () => void {

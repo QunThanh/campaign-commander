@@ -1,7 +1,7 @@
 import type { Relation } from '../core/diplomacy.ts';
 import type { Box, Bundle, Point, SizeMark } from '../core/packs/types.ts';
-import { placeAt } from '../core/places.ts';
-import { lodOf, toScreen, type View } from '../core/view.ts';
+import { isDetailed, isFar, lodOf, toScreen, type View } from '../core/view.ts';
+import { middlesOf, type Anchors } from './anchors.ts';
 import type { Crossings } from './crossings.ts';
 import type { CardItem, Scene } from './scene.ts';
 
@@ -99,16 +99,19 @@ function placesOnTheWay(scene: Scene, crossings: Crossings, share: number): Map<
   }));
 }
 
+/** Where the cards of places stand: `at` in units of the map, and how far above it, in pixels; null for just above the symbol. */
+export interface CardPlaces { at: Anchors; rise: (place: number) => number | null }
+
 /**
  * Finds a place for every card in the window: above the symbol of its province and stacked upwards,
  * or around the middle of its arrow while it has an order to go somewhere. From there it goes on as `share` of the turn goes by.
  */
-export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: WidthOf, crossings: Crossings, share = 0): CardBox[] {
+export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: WidthOf, crossings: Crossings, share = 0, { at, rise }: CardPlaces = { at: middlesOf(bundle.map), rise: () => null }): CardBox[] {
   const lod = lodOf(view.k, bundle.map.zoom);
-  if (lod === 'far') return [];
+  if (isFar(lod)) return [];
   const boxes: CardBox[] = [];
   const measure = (item: CardItem) => {
-    const scale = scaleOf(item, sizeOf(item, view.k, lod === 'near'), widthOf);
+    const scale = scaleOf(item, sizeOf(item, view.k, isDetailed(lod)), widthOf);
     const { left, right, frameH, tabH, keel } = cardLayout(scale);
     return { scale, left, right, frameH, keel, h: frameH + tabH + keel };
   };
@@ -133,12 +136,13 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
       roads.set(place.road, road);
       return false;
     });
-    const place = placeAt(bundle.map, index);
+    const place = at(index);
     if (!place) continue;
-    const [cx, y] = toScreen(view, place.x, place.y);
-    if (cx < -MARGIN || y < -MARGIN || cx > view.w + MARGIN || y > view.h + 2 * MARGIN) continue;
-    let bottom = y - (scene.raised.has(index) ? symbolRadius(view.k) * 1.1 : 2) - GAP;
-    for (const item of staying) if (!item.far || lod === 'near') bottom = put(measure(item), cx, bottom);
+    const [cx, y] = toScreen(view, ...place);
+    const above = rise(index) ?? 0;
+    if (cx < -MARGIN || y < -MARGIN || cx > view.w + MARGIN || y - above > view.h + 2 * MARGIN) continue;
+    let bottom = y - (rise(index) ?? (scene.raised.has(index) ? symbolRadius(view.k) * 1.1 : 2)) - GAP;
+    for (const item of staying) if (!item.far || isDetailed(lod)) bottom = put(measure(item), cx, bottom);
   }
   // Last, so that they lie on top of those that stay.
   for (const { middle, items } of roads.values()) {
@@ -150,7 +154,7 @@ export function placeCards(scene: Scene, bundle: Bundle, view: View, widthOf: Wi
   return boxes;
 }
 
-/** The size of a card at a zoom; `isNear`: at the near level. */
+/** The size of a card at a zoom; `isNear`: at the near level and the close one. */
 export function sizeOf({ men, relation }: Pick<CardItem, 'men' | 'relation'>, k: number, isNear: boolean): number {
   if (men === null) return isNear ? 32 : 22;
   if (isNear) return 40;

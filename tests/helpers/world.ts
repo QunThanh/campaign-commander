@@ -12,6 +12,7 @@ const CONSTRUCTION: Balance['construction'] = {
   market: { price: 1200, turns: 2, needs: null, tax: 0.3, growth: 0, ...PLAIN }, farm: { price: 800, turns: 2, needs: null, tax: 0, growth: 0.005, ...PLAIN },
   barracks: { price: 800, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN }, stable: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN }, forge: { price: 1200, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN },
   moat: { price: 500, turns: 2, needs: null, tax: 0, growth: 0, ...PLAIN }, tower: { price: 300, turns: 1, needs: null, tax: 0, growth: 0, ...PLAIN }, medic: { price: 600, turns: 1, needs: null, tax: 0, growth: 0, ...PLAIN },
+  school: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0.002, ...PLAIN },
   port: { price: 1500, turns: 3, needs: null, tax: 0, growth: 0, money: 100, coast: true },
 };
 const BUILDINGS = Object.keys(CONSTRUCTION);
@@ -48,7 +49,7 @@ export const testBalance = (): Balance => ({
   marchSpeed: CLASSES,
   attack: { foot: 1, levy: 0.7, horse: 1.35, siege: 0 },
   defence: { foot: 1.1, levy: 0.9, horse: 0.9, siege: 0 },
-  buildings: { citadel: 'city', wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', forge: 'forge', tower: 'tower', medic: 'medic', port: 'port' },
+  buildings: { citadel: 'city', wall: 'wall', moat: 'moat', barracks: 'barracks', stable: 'stable', forge: 'forge', tower: 'tower', medic: 'medic', port: 'port', farm: 'farm' },
   regularClass: 'foot', levyClass: 'levy', cavalryClass: 'horse', siegeClass: 'siege',
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   start: { ...structuredClone(tinyBalance.start), mixes: [[{ class: 'foot', lag: 0, share: 1 }]] },
@@ -153,11 +154,11 @@ export function testGame(setup: Setup): TestGame {
       buildings: Object.fromEntries(map.provinces.map((province, i) => [province.id, buildings[i] ?? []])),
       population: Object.fromEntries(map.provinces.map(({ id }, i) => [id, people[i] ?? 0])),
     },
-    map, outlines: {}, rasters: [], balance: testBalance(),
+    map, hills: null, outlines: {}, rasters: [], balance: testBalance(),
     units: {
       eras: [{ id: 'now', name: 'Now' }],
       classes: Object.keys(CLASSES).map((id) => ({ id, name: id, eras: { now: id } })),
-      buildings: BUILDINGS.map((id) => ({ id, name: id, note: '', showAt: 'near' })),
+      buildings: BUILDINGS.map((id) => ({ id, name: id, note: '', showAt: 'near', isInside: !['wall', 'moat', 'farm', 'port'].includes(id) })),
       retired: ['granary'],
     },
     style: {} as Bundle['style'], stories: null, flags: {}, flagKit: null, symbolsDirs: [], rulesDirs: ['rules/co-ban'],

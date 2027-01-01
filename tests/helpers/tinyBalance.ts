@@ -6,7 +6,7 @@ export const tinyBalance: Balance = {
   jointAttackBonus: [0, 0, 0.05],
   attack: { linh: 1 },
   defence: { linh: 1.1 },
-  buildings: { citadel: 'thanh', wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai', port: 'trai' },
+  buildings: { citadel: 'thanh', wall: 'thanh', moat: 'trai', barracks: 'trai', stable: 'trai', forge: 'trai', tower: 'trai', medic: 'trai', port: 'trai', farm: null },
   siegeClass: 'linh', regularClass: 'linh', levyClass: 'linh', cavalryClass: 'linh',
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.1, wallBonus: 0.35, moatBonus: 0.2, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, openMilitia: 500, capitalMilitia: 2500,

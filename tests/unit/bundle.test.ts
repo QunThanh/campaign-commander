@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { checkPack, loadBundle } from '../../src/core/packs/bundle.ts';
 import { loadCatalog } from '../../src/core/packs/catalog.ts';
 import { tinyBalance } from '../helpers/tinyBalance.ts';
@@ -83,6 +83,9 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['size marks that leave out small corps', 'style.json', 'sizeMarks[0].from', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (s.sizeMarks[0].from = 5))],
   ['a bad colour for enemies', 'style.json', 'enemyColor', (f) => editJson(f, 'symbols/kieu-mot/style.json', (s) => (s.enemyColor = 'red'))],
   ['unknown map', 'campaign.json', 'map', (f) => editJson(f, CAMPAIGN, (c) => (c.map = 'khong-co'))],
+  ['names of countries closer than the middle level', 'map.json', 'zoom', (f) => editJson(f, MAP, (m) => (m.zoom.names = 31))],
+  ['a close view before the near level', 'map.json', 'zoom', (f) => editJson(f, MAP, (m) => (m.zoom.close = 59))],
+  ['a close view beyond the largest zoom', 'map.json', 'zoom', (f) => editJson(f, MAP, (m) => (m.zoom.close = 121))],
   ['owner of unknown province', 'campaign.json', 'owners.z', (f) => editJson(f, CAMPAIGN, (c) => (c.owners.z = 'do'))],
   ['unknown owner', 'campaign.json', 'owners.a', (f) => editJson(f, CAMPAIGN, (c) => (c.owners.a = 'khong-co'))],
   ['unknown capital', 'campaign.json', 'factions[0].capital', (f) => editJson(f, CAMPAIGN, (c) => (c.factions[0].capital = 'z'))],
@@ -212,6 +215,26 @@ test('a mistake in a parent pack is reported in the parent file', async () => {
   expect((await load(withoutStyle)).issues).toMatchObject([{ file: 'packs/symbols/kieu-mot/style.json', path: 'sea' }]);
   const partial = { ...files, 'symbols/kieu-hai/style.json': '{"land":"#ffffff"}' };
   expect((await load(partial)).issues).toMatchObject([{ file: 'packs/symbols/kieu-mot/style.json', path: 'sea' }]);
+});
+
+test('a map may bring the shape of its mountains; a file that is not right only warns', async () => {
+  const HILLS = 'maps/ti-hon/hills.json';
+  const levels = [[[[0, 0], [5, 0], [5, 5]]], []];
+  const plain = await load(tinyPacks());
+  expect([plain.bundle?.hills, plain.issues]).toEqual([null, []]);
+  expect((await load({ ...tinyPacks(), [HILLS]: JSON.stringify({ levels }) })).bundle?.hills).toEqual(levels);
+  for (const text of ['{"levels":[[[[0,0],[5,"x"],[5,5]]]]}', '{"levels":3}', '{}', 'null', '{"levels":[[[[0,0', '{"levels":[[[[0,0],[1,1]]]]}']) {
+    const { bundle, issues } = await load({ ...tinyPacks(), [HILLS]: text });
+    expect(bundle?.hills).toBeNull();
+    expect(issues).toMatchObject([{ level: 'warning', file: `packs/${HILLS}` }]);
+  }
+});
+
+test('a style may name the eras whose towns look modern', async () => {
+  const STYLE = 'symbols/kieu-mot/style.json';
+  expect((await load(tinyPacks())).bundle?.style.townEras).toEqual({});
+  expect((await load(editJson(tinyPacks(), STYLE, (s) => (s.townEras = { sau: 'modern' })))).bundle?.style.townEras).toEqual({ sau: 'modern' });
+  expect((await load(editJson(tinyPacks(), STYLE, (s) => (s.townEras = { sau: 'x' })))).issues).toMatchObject([{ level: 'error', file: `packs/${STYLE}`, path: 'townEras.sau' }]);
 });
 
 test('a style may name the eras that fight with guns', async () => {
@@ -411,4 +434,42 @@ test('how hard every beginning is may be told, for lords and provinces that exis
   expect(await pathsOf({ empty: { z: [5] } })).toEqual(['starts.empty.z']);
   expect(await pathsOf({ empty: { c: [5, -1] } })).toEqual(['starts.empty.c[1]']);
   expect(await pathsOf({ empty: { c: [] } })).toEqual(['starts.empty.c']);
+});
+
+describe('buildings of a units pack', () => {
+  const BUILDINGS = 'units/it/buildings.json';
+  const edit = (change: (first: any) => void) => editJson(tinyPacks(), BUILDINGS, (b) => change(b.buildings[0]));
+
+  test('stand inside of the walls unless the pack says something else', async () => {
+    const inside = async (files: Files) => (await load(files)).bundle?.units.buildings.map(({ isInside }) => isInside);
+    expect(await inside(tinyPacks())).toEqual([true, true]);
+    expect(await inside(edit((first) => (first.inside = false)))).toEqual([false, true]);
+  });
+
+  test('may have another name in the era of the campaign', async () => {
+    const files = editJson(edit((first) => (first.names = { sau: 'Trại mới' })), 'units/it/units.json', (u) => u.eras.push({ id: 'sau', name: 'Sau' }));
+    const nameIn = async (era: string) => (await load(editJson(files, CAMPAIGN, (c) => (c.era = era)))).bundle?.units.buildings[0]?.name;
+    expect([await nameIn('xua'), await nameIn('sau')]).toEqual(['Thành', 'Trại mới']);
+  });
+
+  test.each([
+    ['inside', 'buildings[0].inside', (first: any) => (first.inside = 'x')],
+    ['a name for an unknown era', 'buildings[0].names.mai', (first: any) => (first.names = { mai: 'Trại' })],
+  ])('with a wrong %s are refused', async (_, path, change) => {
+    const { bundle, issues } = await load(edit(change));
+    expect(bundle).toBeNull();
+    expect(issues.map((issue) => issue.path)).toEqual([path]);
+  });
+
+  test('need no farm among them', async () => {
+    const { bundle, issues } = await load(editJson(tinyPacks(), BALANCE, (b) => delete b.buildings.farm));
+    expect([bundle?.balance.buildings.farm, issues]).toEqual([null, []]);
+    expect((await load(editJson(tinyPacks(), BALANCE, (b) => (b.buildings.farm = 'luy')))).issues.map(({ path }) => path)).toEqual(['buildings.farm']);
+  });
+});
+
+test('the outer two levels of the zoom may be left out', async () => {
+  expect((await load(tinyPacks())).bundle?.map.zoom).toEqual({ max: 120, mid: 30, near: 60 });
+  const { bundle, issues } = await load(editJson(tinyPacks(), MAP, (m) => Object.assign(m.zoom, { names: 10, close: 100 })));
+  expect([bundle?.map.zoom, issues]).toEqual([{ max: 120, mid: 30, near: 60, names: 10, close: 100 }, []]);
 });

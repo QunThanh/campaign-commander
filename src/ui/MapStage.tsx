@@ -1,15 +1,19 @@
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
 import { placeAt } from '../core/places.ts';
-import { boxOf, fit, grow, lodOf, panBy, resize, toScreen, toWorld, zoomAt, type Limits, type View } from '../core/view.ts';
+import { boxOf, fit, grow, homeView, isFar, lodOf, panBy, resize, toScreen, toWorld, zoomAt, type Limits, type View } from '../core/view.ts';
 import { BattlePictures, battleKind } from '../render/battle/pictures.ts';
 import { BattlePlay, NOTHING_WATCHED, type Watched } from '../render/battle/play.ts';
 import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
+import { dotBox, dotLevel } from '../render/dots.ts';
 import type { Fight } from '../render/fights.ts';
 import { MapLayer, type Marks } from '../render/mapLayer.ts';
 import { MiniMap } from '../render/miniMap.ts';
 import { Overlay } from '../render/overlay.ts';
 import { SymbolSet } from '../render/symbols.ts';
+import { anchorsAt, middlesOf, type Anchors } from '../render/anchors.ts';
+import { townLook, TownPictures } from '../render/town/pictures.ts';
+import { spawnTownWorker, TownPlanner } from '../render/town/planner.ts';
 import { Icon } from './art.tsx';
 import { exposeForTests, packSource } from './bridge.ts';
 import { isArrow, KeyGlide } from './glide.ts';
@@ -83,6 +87,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   const frameBoxRef = useRef<HTMLElement>(null);
   const paintRef = useRef<() => void>(() => {});
   const frameRef = useRef(0);
+  const plannerRef = useRef<TownPlanner | null>(null);
   const beginRef = useRef<(fights: readonly Fight[]) => Watched>(() => NOTHING_WATCHED);
 
   /** Many events can arrive per frame; the map is painted once. */
@@ -99,26 +104,38 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     requestPaint();
   }, [requestPaint]);
 
+  const homeOf = useCallback((view: View): View => {
+    const { state } = game;
+    const seat = bundle.map.provinces[state.factions[state.player]?.capital ?? -1];
+    return homeView(view, bundle.map, seat ? [seat.x, seat.y] : null, limits);
+  }, [bundle, game, limits]);
+
+  /** Where things stand at the zoom of the moment. */
+  const anchorsNow = useCallback((): Anchors => {
+    const planner = plannerRef.current;
+    return planner ? anchorsAt(bundle, lodOf(viewRef.current.k, bundle.map.zoom), (province) => planner.spotOf(province)) : middlesOf(bundle.map);
+  }, [bundle]);
+
   /** Puts a province or sea zone in the middle of what the panels leave free. */
   const centreOn = useCallback((index: number) => {
-    const place = placeAt(bundle.map, index);
+    const place = anchorsNow()(index);
     const view = viewRef.current;
     if (!place || view.w === 0) return;
-    const [x, y] = [place.x - (view.w + COVERED) / view.k / 2, place.y - view.h / view.k / 2];
+    const [x, y] = [place[0] - (view.w + COVERED) / view.k / 2, place[1] - view.h / view.k / 2];
     moveTo(panBy({ ...view, x, y }, 0, 0, limits));
-  }, [bundle, limits, moveTo]);
+  }, [anchorsNow, limits, moveTo]);
   const play = useCallback((fights: readonly Fight[]) => {
     const isStill = fights.length > 0 && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (isStill) return beginRef.current([]);
     const [view, box] = [viewRef.current, stageRef.current?.getBoundingClientRect()];
     // Nobody waits for a fight that a panel hides.
     return beginRef.current(fights.filter((fight) => {
-      const place = placeAt(bundle.map, fight.place);
+      const place = anchorsNow()(fight.place);
       if (!place || !box) return false;
-      const [x, y] = toScreen(view, place.x, place.y);
+      const [x, y] = toScreen(view, ...place);
       return !document.elementFromPoint(box.left + x, box.top + y)?.closest('.hud, .mini');
     }));
-  }, [bundle]);
+  }, [anchorsNow]);
   useImperativeHandle(ref, () => ({ centreOn, play }), [centreOn, play]);
 
   useEffect(() => {
@@ -150,19 +167,20 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     drawBox(null);
   }, [drawBox]);
 
-  /** Own corps between two points of the window. Without cards to touch, the middle of their province counts. */
+  /** Own corps between two points of the window. Far away they are dots, or the swords in their place. */
   const corpsBetween = useCallback(({ startX, startY, x, y }: Drag): number[] => {
     const stage = stageRef.current;
     if (!stage) return [];
     const { left, top } = stage.getBoundingClientRect();
     const area = boxBetween(startX - left, startY - top, x - left, y - top);
     const view = viewRef.current;
-    if (lodOf(view.k, bundle.map.zoom) !== 'far') return corpsInBox(cardsRef.current, area);
+    const lod = lodOf(view.k, bundle.map.zoom);
+    if (!isFar(lod)) return corpsInBox(cardsRef.current, area);
     return game.state.corps.flatMap(({ id, faction, at }) => {
       const place = placeAt(bundle.map, at);
       if (!place || faction !== game.state.player) return [];
-      const [sx, sy] = toScreen(view, place.x, place.y);
-      return sx >= area[0] && sy >= area[1] && sx <= area[2] && sy <= area[3] ? [id] : [];
+      const { x: sx, y: sy, w, h } = dotBox(dotLevel(lod), ...toScreen(view, place.x, place.y));
+      return sx + w / 2 >= area[0] && sy + h / 2 >= area[1] && sx - w / 2 <= area[2] && sy - h / 2 <= area[3] ? [id] : [];
     });
   }, [bundle, game]);
 
@@ -241,11 +259,14 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     const pictures = new BattlePictures(packSource, bundle.symbolsDirs, battleKind(bundle), requestPaint);
     pictures.prepare([bundle.style.clothColor, bundle.style.enemyColor]);
     const mini = new MiniMap(miniRef.current, bundle, wholeMap);
+    const planner = new TownPlanner(bundle, spawnTownWorker, requestPaint);
+    plannerRef.current = planner;
+    const towns = new TownPictures(packSource, bundle.symbolsDirs, townLook(bundle), requestPaint);
     let layer: MapLayer;
     let overlay: Overlay;
     try {
       layer = new MapLayer(mapRef.current, game);
-      overlay = new Overlay(overlayRef.current, game, symbols, new BattlePlay(bundle, pictures, BATTLE_WORDS));
+      overlay = new Overlay(overlayRef.current, game, symbols, new BattlePlay(bundle, pictures, BATTLE_WORDS, (province) => planner.spotOf(province)), planner, towns);
     } catch (cause) {
       setFailure(cause instanceof Error ? cause.message : String(cause));
       return;
@@ -274,7 +295,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
       const { clientWidth: w, clientHeight: h } = stage;
       if (w === 0 || h === 0) return;
       const view = viewRef.current;
-      moveTo(view.w === 0 ? fit({ ...view, w, h }, bundle.map.home, limits) : resize(view, w, h, limits));
+      moveTo(view.w === 0 ? homeOf({ ...view, w, h }) : resize(view, w, h, limits));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
@@ -295,7 +316,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
       overlay.fontsChanged();
       requestPaint();
     });
-    exposeForTests({ game, moveTo, view: () => viewRef.current, missing: () => symbols.missing, cards: () => cardsRef.current });
+    exposeForTests({ game, moveTo, view: () => viewRef.current, missing: () => symbols.missing, cards: () => cardsRef.current, town: (province: number) => overlay.townOf(province), anchor: (place: number) => anchorsNow()(place) });
 
     return () => {
       density?.removeEventListener('change', onDensityChange);
@@ -307,9 +328,11 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
       paintRef.current = () => {};
       beginRef.current = () => NOTHING_WATCHED;
       layer.dispose();
+      planner.dispose();
+      plannerRef.current = null;
       exposeForTests(undefined);
     };
-  }, [bundle, clock, game, limits, moveTo, requestPaint, wholeMap]);
+  }, [anchorsNow, bundle, clock, game, homeOf, limits, moveTo, requestPaint, wholeMap]);
 
   useEffect(() => {
     const glide = new KeyGlide((dx, dy) => moveTo(panBy(viewRef.current, dx, dy, limits)));
@@ -365,7 +388,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
           <Tool shortcut="zoomOut" icon="minus" name={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)} />
           <Tool shortcut="zoomIn" icon="plus" name={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)} />
           <Tool icon="magnifying-glass" name={TEXT.map.province} isOff={!bundle.map.provinces[selected ?? -1]} onClick={onShowProvince} />
-          <Tool shortcut="home" icon="position-marker" name={TEXT.map.home} onClick={() => moveTo(fit(viewRef.current, bundle.map.home, limits))} />
+          <Tool shortcut="home" icon="position-marker" name={TEXT.map.home} onClick={() => moveTo(homeOf(viewRef.current))} />
           <Tool icon="world" name={TEXT.map.whole} onClick={() => moveTo(fit(viewRef.current, wholeMap, limits))} />
         </nav>
         <div className="small-map" style={miniSize} onPointerDown={onMiniPointer} onPointerMove={onMiniPointer}>

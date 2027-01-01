@@ -139,7 +139,7 @@ json('maps/bac-bo/map.json', {
   unitKm: 0.5545,
   home: [...LL(105, 21.5), ...LL(107.05, 19.75)].map((n) => round(n)),
   bounds: [-500, -150, 1650, 3150],
-  zoom: { max: 12, mid: 0.95, near: 3.4 },
+  zoom: { max: 36, names: 1.15, mid: 2, near: 3.4, close: 8.5 },
   provinces: G.prov.map((p, i) => ({ id: provinceId[i], name: p.n, modern: p.nay, px: i + 1, x: p.x, y: p.y, terrain: terrainOf(p) })),
   links: G.adj.map(([a, b, border]) => ({ a: provinceId[a], b: provinceId[b], border })),
   seas: SEAS.map(([px, id, name, , [x, y]]) => ({ id, name, px, x, y })),
@@ -189,9 +189,18 @@ const WALL_ART = '<path d="M2 58V14H13V23H21V14H32V23H32V14H43V23H51V14H62V58Z" 
 const WALL = ['tuong', 'Tường', '+25% phòng thủ khi còn đủ máu, che quân bên trong, sửa được'];
 /** Buildings of the mockup that the game no longer has. */
 const RETIRED = ['kho', 'ben'];
-const BUILDINGS = [...BLD.filter(([id]) => !RETIRED.includes(id)).flatMap(([id, name, note]) => (id === 'thanh' ? [[id, 'Thành', note], WALL] : [[id, name, note]])), MEDIC, PORT];
+const SCHOOL = ['truong', 'Trường học', 'Dân tăng thêm 0,2% mỗi lượt'];
+const SCHOOL_ART = '<path d="M31 1H35V18H31Z" fill="#CLOTH"/><path d="M35 2H52L47 7.500L52 13H35Z" fill="#CLOTH"/><path d="M1 33L33 15L63 33V38H1Z" fill="#CLOTH"/><path d="M6 41H58V61H6Z" fill="#CLOTH"/><path d="M12 46H21V54H12ZM43 46H52V54H43ZM27 46H37V61H27Z" fill="#fff"/>';
+/** What stands inside of the walls gets its place there in this order. */
+const ORDER = ['thanh', 'tuong', 'hao', 'trai', 'cho', 'truong', 'ngua', 'y', 'ren', 'thap', 'ruong', 'bay', 'phao', 'cang'];
+const OUTSIDE = ['tuong', 'hao', 'ruong', 'bay', 'phao', 'cang'];
+/** Other names in modern times. */
+const MODERN = { ngua: 'Bãi xe cơ giới', ren: 'Nhà máy', y: 'Bệnh viện', thap: 'Trạm ra-đa', tuong: 'Lô cốt', hao: 'Giao thông hào' };
+const BUILDINGS = [...BLD.filter(([id]) => !RETIRED.includes(id)).flatMap(([id, name, note]) => (id === 'thanh' ? [[id, 'Thành', note], WALL] : [[id, name, note]])), MEDIC, PORT, SCHOOL].sort(([a], [b]) => ORDER.indexOf(a) - ORDER.indexOf(b));
 json('units/sau-thoi-ky/buildings.json', {
-  buildings: BUILDINGS.map(([id, name, note]) => ({ id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near' })),
+  buildings: BUILDINGS.map(([id, name, note]) => ({
+    id, name, note: NOTES[id] ?? note, showAt: id === 'thanh' ? 'mid' : 'near', ...(OUTSIDE.includes(id) ? { inside: false } : {}), ...(MODERN[id] ? { names: { 'can-dai': MODERN[id] } } : {}),
+  })),
   retired: RETIRED,
 });
 
@@ -211,7 +220,7 @@ json('rules/co-ban/balance.json', {
   jointAttackBonus: [0, 0, 0.05, 0.15, 0.25, 0.35],
   attack: { [regular]: 1.1, [levy]: 0.7, [cavalry]: 1.25, [siege]: 0, [air]: 1.3 },
   defence: { [regular]: 1.3, [levy]: 0.9, [cavalry]: 0.8, [siege]: 0, [air]: 1 },
-  buildings: { citadel: 'thanh', wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang' },
+  buildings: { citadel: 'thanh', wall: 'tuong', moat: 'hao', barracks: 'trai', stable: 'ngua', forge: 'ren', tower: 'thap', medic: 'y', port: 'cang', farm: 'ruong' },
   siegeClass: siege, regularClass: regular, levyClass: levy, cavalryClass: cavalry,
   combat: {
     eraLagPenalty: 0.12, stableBonus: 0.2, wallBonus: 0.25, moatBonus: 0.12, towerBonus: 0.05, defendStance: 1.25, attackStance: 0.7, militia: 1000, openMilitia: 500, capitalMilitia: 2000,
@@ -241,6 +250,7 @@ json('rules/co-ban/balance.json', {
     thanh: { price: 2000, turns: 4, needs: null, tax: 0.2, growth: 0.0025 },
     tuong: { price: 1000, turns: 3, needs: 'thanh', tax: 0, growth: 0 },
     cho: { price: 1200, turns: 2, needs: null, tax: 0.3, growth: 0.0015 },
+    truong: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0.002 },
     ruong: { price: 800, turns: 2, needs: null, tax: 0, growth: 0.005 },
     trai: { price: 800, turns: 2, needs: null, tax: 0, growth: 0 },
     ngua: { price: 1000, turns: 2, needs: null, tax: 0, growth: 0 },
@@ -260,7 +270,7 @@ json('rules/co-ban/balance.json', {
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
   stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
-  buildable: ['thanh', 'tuong', 'cho', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'],
+  buildable: ['thanh', 'tuong', 'cho', 'truong', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'],
   buildableOccupied: ['hao', 'thap'],
   maxAllies: 5,
   relations: {
@@ -351,7 +361,7 @@ const edged = (art) => svg('0 0 64 64', `${EDGE}<g filter="url(#h)"><g transform
 /** The picture the user chose for the port: an anchor. */
 const PORT_ART = '<path d="M32 1A8.500 8.500 0 1 1 31.990 1ZM32 6.500A3.500 3.500 0 1 0 32.010 6.500Z" fill="#CLOTH"/><path d="M32 17V56M19 25H45" fill="none" stroke="#CLOTH" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 38C8 52 20 59 32 59S56 52 57 38" fill="none" stroke="#CLOTH" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M1 42L8 29L16 41ZM63 42L56 29L48 41Z" fill="#CLOTH"/>';
 for (const [id] of BUILDINGS) {
-  const image = id === 'cang' ? edged(PORT_ART) : id === 'tuong' ? svg('0 0 64 64', WALL_ART, 200) : id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
+  const image = id === 'cang' ? edged(PORT_ART) : id === 'truong' ? edged(SCHOOL_ART) : id === 'tuong' ? svg('0 0 64 64', WALL_ART, 200) : id === 'thanh' ? svg('-44 -44 88 88', FORT, 200) : svg('0 0 100 100', id === 'hao' ? MOAT : framed(id === 'y' ? MEDIC_PATH : GL[id].d), 200);
   write(`${SYMBOLS}/buildings/${id}.svg`, image);
 }
 

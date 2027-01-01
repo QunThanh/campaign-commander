@@ -12,6 +12,9 @@ export interface PackIssue { pack: string; file: string; path: string; message: 
 export interface PackEntry { dir: string; manifest: PackManifest }
 export interface Catalog { packs: Record<PackType, Map<string, PackEntry>>; issues: PackIssue[] }
 
+/** Where the levels of the map begin, in CSS pixels per world unit. Without `names` the first level is the one with names of provinces, without `close` there is no close view. */
+export interface ZoomSteps { max: number; mid: number; near: number; names?: number; close?: number }
+
 /** Only decides how fast the people of a province grow. */
 export const TERRAINS = ['plain', 'hills', 'mountain'] as const;
 export type Terrain = (typeof TERRAINS)[number];
@@ -27,7 +30,7 @@ export interface MapPack {
   unitKm: number;
   home: Box;
   bounds: Box;
-  zoom: { max: number; mid: number; near: number };
+  zoom: ZoomSteps;
   provinces: Province[];
   links: Link[];
   /** Empty on a map without a sea to sail on. */
@@ -141,7 +144,8 @@ export interface Balance {
   jointAttackBonus: number[];
   attack: Record<string, number>;
   defence: Record<string, number>;
-  buildings: Record<(typeof BUILDING_ROLES)[number], string>;
+  /** `farm` only says where the close view draws fields, so a pack may leave it out. */
+  buildings: Record<(typeof BUILDING_ROLES)[number], string> & { farm: string | null };
   siegeClass: string;
   /** Trained infantry. */
   regularClass: string;
@@ -198,7 +202,8 @@ export function withNeeds(balance: Pick<Balance, 'construction'>, building: stri
 
 export interface Era { id: string; name: string }
 export interface UnitClass { id: string; name: string; eras: Record<string, string> }
-export interface Building { id: string; name: string; note: string; showAt: 'mid' | 'near' }
+/** `name` is the one of the era of the campaign. What is not `isInside` of the walls can be seen by everybody. */
+export interface Building { id: string; name: string; note: string; showAt: 'mid' | 'near'; isInside: boolean }
 /** `retired` are ids of buildings that are gone but may still stand in older saved games. */
 export interface UnitsPack { eras: Era[]; classes: UnitClass[]; buildings: Building[]; retired: string[] }
 
@@ -207,6 +212,11 @@ export interface SizeMark { from: number; mark: string }
 /** Battles are shown hand to hand or with guns. */
 export const BATTLE_KINDS = ['melee', 'guns'] as const;
 export type BattleKind = (typeof BATTLE_KINDS)[number];
+/** Kinds of buildings that find room in a town, besides the one in its middle. */
+export const TOWN_LOTS = 8;
+/** How towns look from close by. */
+export const TOWN_LOOKS = ['old', 'modern'] as const;
+export type TownLook = (typeof TOWN_LOOKS)[number];
 export interface SymbolStyle {
   sea: string; coast: string; land: string; unowned: string; river: string; mountain: string;
   /** Symbols of the player, of allies, of enemies; `ink` is for everybody else. */
@@ -218,6 +228,8 @@ export interface SymbolStyle {
   provinceBorderPx: number; factionBorderPx: number;
   /** Era -> how its battles look; hand to hand when it is not named. */
   battleEras: Record<string, BattleKind>;
+  /** Era -> how its towns look; old when it is not named. */
+  townEras: Record<string, TownLook>;
 }
 
 /** flags.json of a symbols pack. `d` are paths: designs on 90 by 60, emblems on 512 by 512, both filled with evenodd. */
@@ -278,6 +290,8 @@ export interface Bundle {
   campaign: Campaign;
   map: MapPack;
   outlines: Record<string, Point[][]>;
+  /** The shape of the mountains, from the foot to the top: closed lines for every height. Null when the map has none, then it shows signs. */
+  hills: Point[][][] | null;
   rasters: Raster[];
   balance: Balance;
   units: UnitsPack;

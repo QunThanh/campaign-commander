@@ -4,7 +4,9 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Game } from '../../src/core/game.ts';
 import type { View } from '../../src/core/view.ts';
+import type { E2EHook } from './helpers.ts';
 import { openCampaign } from './launch.ts';
+import { livePacks } from './packsDir.ts';
 
 test('10,000 provinces stay smooth while panning and changing 200 owners per frame', async () => {
   test.setTimeout(60_000);
@@ -123,5 +125,63 @@ test('no long frames while the days run and 200 corps are on their way', async (
   console.log(`days: ${times.length} frames, median ${times[times.length >> 1]?.toFixed(1)} ms, longest ${times.at(-1)?.toFixed(1)} ms`);
   expect([turn, travellers]).toEqual([3, 200]);
   expect(times.at(-1)).toBeLessThanOrEqual(33.4);
+  await app.close();
+});
+
+test('towns close by stay smooth, full of buildings and people', async () => {
+  const { app, page } = await openCampaign({ PACKS_DIR: await livePacks() });
+  const { first, runs, density } = await page.evaluate(async () => {
+    const { game, view, moveTo, anchor, town } = (globalThis as unknown as { __e2e: E2EHook }).__e2e;
+    const state = structuredClone(game.state);
+    const all = game.bundle.units.buildings.map(({ id }) => id);
+    // Everything belongs to the player, so nothing is hidden and all of it has to be drawn.
+    state.owner = state.owner.map(() => state.player + 1);
+    state.buildings = state.buildings.map(() => [...all]);
+    state.people = state.people.map(() => 100_000);
+    game.replace(state);
+    const nextFrame = () => new Promise<number>((done) => requestAnimationFrame(done));
+    const go = (place: number, k: number, dx = 0, dy = 0) => {
+      const v = view();
+      const [x, y] = anchor(place)!;
+      moveTo({ ...v, k, x: x - v.w / k / 2 + dx, y: y - v.h / k / 2 + dy });
+    };
+    for (let i = 0; i < 60; i++) await nextFrame();
+    // A first flight: nothing of this town is worked out yet.
+    const far = game.bundle.map.provinces.findIndex(({ id }) => id === 'phu-yen');
+    const flight: number[] = [];
+    let last = await nextFrame();
+    const from = view().k;
+    for (let i = 0; i < 150; i++) {
+      go(far, from * (12 / from) ** Math.min(1, i / 30));
+      const now = await nextFrame();
+      flight.push(now - last);
+      last = now;
+    }
+    const isReady = town(far)?.isReady ?? false;
+    const seat = state.factions[state.player]!.capital;
+    const measured: { k: number; times: number[] }[] = [];
+    for (const k of [8.6, 12, 18, 25]) {
+      go(seat, k);
+      for (let i = 0; i < 90; i++) { go(seat, k, Math.sin(i / 11) * 12, Math.cos(i / 11) * 8); await nextFrame(); }
+      const times: number[] = [];
+      let before = await nextFrame();
+      for (let i = 0; i < 70; i++) {
+        go(seat, k, Math.sin(i / 11) * 12, Math.cos(i / 11) * 8);
+        const now = await nextFrame();
+        times.push(now - before);
+        before = now;
+      }
+      measured.push({ k, times: times.sort((a, b) => a - b) });
+    }
+    return { first: isReady ? Math.max(...flight) : Infinity, runs: measured, density: devicePixelRatio };
+  });
+  console.log(`first flight: longest frame ${first.toFixed(1)} ms, density ${density}`);
+  expect.soft(first).toBeLessThanOrEqual(70);
+  for (const { k, times } of runs) {
+    const [median, p95] = [times[35] ?? Infinity, times[66] ?? Infinity];
+    console.log(`towns at ${k}: median ${median.toFixed(1)} ms, 95% ${p95.toFixed(1)} ms`);
+    expect.soft(median).toBeLessThanOrEqual(17);
+    expect.soft(p95).toBeLessThanOrEqual(20);
+  }
   await app.close();
 });

@@ -1,6 +1,6 @@
 import type { Game } from '../core/game.ts';
 import type { Raster } from '../core/packs/types.ts';
-import type { View } from '../core/view.ts';
+import { levelWeights, type View } from '../core/view.ts';
 import { SELECTED_RING } from './drawCard.ts';
 import { CODES_FRAGMENT, MAP_FRAGMENT, SCREEN_VERTEX, TILE_VERTEX } from './shaders.ts';
 
@@ -9,6 +9,10 @@ const COLOR_WIDTH = 256;
 const [ATTACK, MOVE, COUNTRY, SEA, CHOSEN] = [1, 2, 4, 8, 16]; // as in the shader
 const STRIPE_PERIOD = 10; // CSS pixels, as in the shader
 const BASE_CODES = 256;
+/** Close by, the colour of a country steps back behind the land itself. */
+export const GROUND = { color: '#d8cca6', share: 0.6 };
+/** How strongly a target of the next click is tinted, and a country that is pointed out is lightened, as in the shader. */
+export const TINT = { target: 0.35, country: 0.3 };
 
 /** Provinces and sea zones to point out: the selected one, those the next click may choose, those `chosen` so far, and all that belong to one `country`. */
 export interface Marks { selected: number | null; targets: ReadonlySet<number>; tone: 'attack' | 'move'; chosen?: ReadonlySet<number> | undefined; country?: number | null }
@@ -218,9 +222,13 @@ export class MapLayer {
   }
 
   private drawMap({ gl, map, screen, state, baseColors, factionColors }: Resources, view: View, dpr: number): void {
-    const { style } = this.game.bundle;
+    const { style, map: { zoom } } = this.game.bundle;
+    const { close } = levelWeights(view.k, zoom);
     const at = (name: string) => gl.getUniformLocation(map, name);
     gl.useProgram(map);
+    gl.uniform3fv(at('uGround'), channels(GROUND.color).map((c) => c / 255));
+    // The overlay draws borders close by, since the codes are too coarse there.
+    gl.uniform2f(at('uClose'), close * GROUND.share, 1 - close);
     gl.uniform3fv(at('uInk'), channels(style.ink).map((c) => c / 255));
     gl.uniform3fv(at('uCoast'), channels(style.coast).map((c) => c / 255));
     gl.uniform2f(at('uBorder'), style.provinceBorderPx, style.factionBorderPx);

@@ -1,9 +1,9 @@
-import type { Box, Point } from './packs/types.ts';
+import type { Box, MapPack, Point, ZoomSteps } from './packs/types.ts';
 
 /** Camera: (x, y) is the world point at the top-left corner, k is CSS pixels per world unit. */
 export interface View { x: number; y: number; k: number; w: number; h: number }
 export interface Limits { bounds: Box; maxZoom: number }
-export type Lod = 'far' | 'mid' | 'near';
+export type Lod = 'countries' | 'provinces' | 'mid' | 'near' | 'close';
 
 const MAX_WHEEL_STEP = 1.35;
 const PINCH_SPEED = 0.01;
@@ -83,7 +83,39 @@ export function wheelFactor(e: { deltaY: number; deltaMode: number; ctrlKey: boo
   return clamp(Math.exp(-e.deltaY * speed), 1 / MAX_WHEEL_STEP, MAX_WHEEL_STEP);
 }
 
-export function lodOf(k: number, zoom: { mid: number; near: number }): Lod {
-  if (k < zoom.mid) return 'far';
-  return k > zoom.near ? 'near' : 'mid';
+/** What the map shows at a zoom. A threshold belongs to the level it opens, except `near`. */
+export function lodOf(k: number, { names = 0, mid, near, close = Infinity }: ZoomSteps): Lod {
+  if (k < names) return 'countries';
+  if (k < mid) return 'provinces';
+  if (k >= close) return 'close';
+  return k > near ? 'near' : 'mid';
+}
+/** Corps are only dots. */
+export const isFar = (lod: Lod): boolean => lod === 'countries' || lod === 'provinces';
+/** Cards have their full size. */
+export const isDetailed = (lod: Lod): boolean => lod === 'near' || lod === 'close';
+
+/** The share of the zoom on both sides of a threshold in which two levels blend. */
+const FADE = 0.035;
+/** How much of each level is shown; they add up to 1. 'near' is a part of `mid`. */
+export function levelWeights(k: number, { names = 0, mid, close = Infinity }: ZoomSteps): { countries: number; provinces: number; mid: number; close: number } {
+  const reached = (from: number): number => {
+    if (from <= 0) return 1;
+    return from === Infinity ? 0 : clamp((Math.log(k / from) / Math.log(1 + FADE) + 1) / 2, 0, 1);
+  };
+  const [first, second, third] = [reached(names), reached(mid), reached(close)];
+  return { countries: 1 - first, provinces: first * (1 - second), mid: first * second * (1 - third), close: first * second * third };
+}
+
+/** A little above the threshold, so that nothing of the level before is left. */
+const INSIDE = 1.04;
+/** Where a game begins: the home of the map, or as much of it as shows the cards of corps. `seat` is then kept in sight. */
+export function homeView(v: View, { home, zoom }: Pick<MapPack, 'home' | 'zoom'>, seat: Point | null, limits: Limits): View {
+  const whole = fit(v, home, limits);
+  const k = Math.min(zoom.mid * INSIDE, limits.maxZoom);
+  if (whole.k >= k) return whole;
+  const middleOf = (from: number, to: number, size: number, wanted: number): number => (to - from <= size ? (from + to) / 2 : clamp(wanted, from + size / 2, to - size / 2));
+  const [x0, y0, x1, y1] = home;
+  const [x, y] = seat ?? [(x0 + x1) / 2, (y0 + y1) / 2];
+  return centre({ ...v, k }, middleOf(x0, x1, v.w / k, x), middleOf(y0, y1, v.h / k, y), limits);
 }

@@ -67,7 +67,7 @@ const links = provinceIds.flatMap((a, i) =>
 
 json('maps/thu-tai/pack.json', { id: 'thu-tai', type: 'maps', name: 'Thử tải', format: 1 });
 json('maps/thu-tai/map.json', {
-  unitKm: 4.9, home: [3500, 1800, 4700, 2500], bounds: [0, 0, WIDTH, HEIGHT], zoom: { max: 12, mid: 0.6, near: 3 },
+  unitKm: 4.9, home: [3500, 1800, 4700, 2500], bounds: [0, 0, WIDTH, HEIGHT], zoom: { max: 36, names: 0.3, mid: 0.6, near: 3, close: 8.5 },
   provinces: centres.map(([x, y], i) => ({ id: provinceIds[i], name: `Tỉnh ${i}`, modern: '', px: i + 1, x: Math.round(x), y: Math.round(y) })),
   tiles: [
     { layer: 'base', file: 'base-0.u16.gz', x: 0, y: 0, w: WIDTH, h: HEIGHT, cols: 64, rows: 32 },

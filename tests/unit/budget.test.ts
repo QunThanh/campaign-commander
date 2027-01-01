@@ -154,7 +154,7 @@ describe('what a lord builds', () => {
   });
 
   test('a stable and then medics once nothing is left to earn with', () => {
-    const rich = ['city', 'market', 'farm'];
+    const rich = ['city', 'market', 'farm', 'school'];
     const game = board({ buildings: { b: [...rich, 'barracks'], c: rich, d: [...rich, 'barracks'] } });
     expect(best(game)).toEqual(['d', 'stable']);
     game.s.buildings[game.p('d')]?.push('stable');

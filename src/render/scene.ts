@@ -5,6 +5,7 @@ import { rankOf } from '../core/experience.ts';
 import { planOf, type Stop } from '../core/march.ts';
 import type { Balance, Bundle, SymbolStyle } from '../core/packs/types.ts';
 import type { Strain, World } from '../core/rules.ts';
+import { sightOf } from '../core/sight.ts';
 import { corpsAt, holderOf, isSea, menOf, withCorpsIndex, type Corps, type GameState, type TurnEvent, type Unit } from '../core/state.ts';
 
 export interface CardItem {
@@ -44,6 +45,9 @@ export interface OrderItem {
   men: number;
 }
 
+/** What the player may know of a town. What is hidden is not in here at all. `work`: what the player is building. `wall`: 0 to 100. */
+export interface TownItem { buildings: readonly string[]; isHidden: boolean; work: string | null; wall: number; people: number }
+
 /** What there is to draw for one state, worked out once per change. It holds nothing the player may not know. */
 export interface Scene {
   /** By province or sea zone. */
@@ -62,6 +66,10 @@ export interface Scene {
   /** Provinces where the player is building something, and own ones that riot. */
   works: ReadonlySet<number>;
   riots: ReadonlySet<number>;
+  /** Worked out when asked for, as only few towns are in the window. */
+  townOf: (province: number) => TownItem;
+  /** In the province with most of them; at least 1. */
+  mostPeople: number;
 }
 
 export function colorOf(style: SymbolStyle, relation: Relation): string {
@@ -181,10 +189,16 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
     const walls = new Map<number, number>();
     const cards = new Map<number, CardItem[]>();
     const raised = new Set<number>();
+    const sight = sightOf(world, state, state.player);
+    const townOf = (province: number): TownItem => ({
+      buildings: sight.knownBuildings(province), isHidden: !sight.knowsTown(province),
+      work: isHeld(state, province) ? (state.works[province]?.building ?? null) : null, wall: state.wall[province] ?? 0, people: state.people[province] ?? 0,
+    });
+    const mostPeople = state.people.reduce((most, people) => Math.max(most, people), 1);
     state.owner.forEach((_, province) => {
       const found = cardsOf(province);
       if (found.length > 0) cards.set(province, found);
-      if (state.buildings[province]?.some((id) => middle.has(id))) raised.add(province);
+      if (sight.knownBuildings(province).some((id) => middle.has(id))) raised.add(province);
 
       const holder = holderOf(state, province);
       const [moat, defended] = [state.buildings[province]?.includes(moatId) ?? false, isDefended(province, holder)];
@@ -203,6 +217,6 @@ export function sceneOf(world: World, state: GameState, events: readonly TurnEve
       if (state.works[province] && isHeld(state, province)) works.add(province);
       if (owner === state.player + 1 && rules.stability.isRioting(world, state, province)) riots.add(province);
     });
-    return { cards, relations, raised, edges, orders, fights: [...fights], walls, works, riots };
+    return { cards, relations, raised, edges, orders, fights: [...fights], walls, works, riots, townOf, mostPeople };
   });
 }

@@ -3,6 +3,7 @@ import { isHeld, type Command } from '../../core/commands.ts';
 import { friendly } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import type { Building } from '../../core/packs/types.ts';
+import { sightOf } from '../../core/sight.ts';
 import { forecast } from '../../core/stability.ts';
 import { corpsAt, holderOf, menOf } from '../../core/state.ts';
 import { buildableAt, buildPrice, buildProblem, repairStep } from '../../core/works.ts';
@@ -48,7 +49,9 @@ export function ProvincePanel(props: Props) {
   const color = faction?.color ?? style.unowned;
   const seatOf = state.factions.find((one) => one.alive && one.capital === index);
   const isMine = owner === state.player;
-  const built = state.buildings[index] ?? [];
+  const sight = sightOf(world, state, state.player);
+  const built = sight.knownBuildings(index);
+  const isHidden = !sight.knowsTown(index);
   const known = (id: string) => units.buildings.find((building) => building.id === id) ?? [];
   const buildings = built.flatMap(known);
   const buildable = buildableAt(world, state, state.player, index).filter((id) => !built.includes(id));
@@ -102,7 +105,7 @@ export function ProvincePanel(props: Props) {
         </div>
         <div className="row">
           <h3>{TEXT.province.buildings}</h3>
-          <Buildings key={index} buildings={buildings} color={onDark(color)} onAdd={!work && buildable.length > 0 ? () => onPage('build') : null} />
+          <Buildings key={index} buildings={buildings} isHidden={isHidden} color={onDark(color)} onAdd={!work && buildable.length > 0 ? () => onPage('build') : null} />
           {work && !isCancelling && <Act name={TEXT.works.cancel} note={`${workWords(bundle, work, day)}. ${TEXT.works.cancelNote}`} icon="hammer" isOff={isLocked} onClick={() => (work.left < work.turns ? onCancelling(index) : onCancel())} />}
           {work && isCancelling && <WorkQuestion game={game} province={index} isLocked={isLocked} onYes={onCancel} onNo={() => onCancelling(null)} />}
         </div>
@@ -128,11 +131,13 @@ function Mood({ game: { world, state }, province }: { game: Game; province: numb
 }
 
 /** Pictures of what stands in a province. The line below tells about the one that is pointed at. */
-function Buildings({ buildings, color, onAdd }: { buildings: Building[]; color: string; onAdd: (() => void) | null }) {
+function Buildings({ buildings, isHidden, color, onAdd }: { buildings: Building[]; isHidden: boolean; color: string; onAdd: (() => void) | null }) {
   const [shown, setShown] = useState<string | null>(null);
   const key = useButtonKey('build', onAdd === null, () => onAdd?.());
   const building = buildings.find(({ id }) => id === shown);
-  const hint = buildings.length > 0 ? TEXT.province.buildingHint : TEXT.province.noBuildings;
+  // Where not everything is known, nobody can say that there is nothing.
+  const hint = buildings.length > 0 ? TEXT.province.buildingHint : isHidden ? null : TEXT.province.noBuildings;
+  const line = building ? TEXT.province.aboutBuilding(building.name, building.note) : hint;
   return (
     <>
       <div className="icons">
@@ -143,7 +148,8 @@ function Buildings({ buildings, color, onAdd }: { buildings: Building[]; color: 
         ))}
         {onAdd && <button type="button" {...key} className="add" aria-label={TEXT.province.addBuilding} title={TEXT.province.addBuilding} onClick={onAdd}><Icon name="plus" /></button>}
       </div>
-      <p className="muted">{building ? TEXT.province.aboutBuilding(building.name, building.note) : hint}</p>
+      {line !== null && <p className="muted">{line}</p>}
+      {isHidden && <p className="muted">{TEXT.province.hiddenTown}</p>}
     </>
   );
 }
