@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import { SPEEDS, type Speed } from './clock.ts';
 import { OPTIONAL_SCENES, type OptionalScene } from './stops.ts';
+import { SCROLL_DEVICES, type ScrollDevice } from './wheel.ts';
 
 // What the player has chosen for all campaigns, besides the keys (shortcuts.ts).
 
@@ -10,9 +11,11 @@ export interface Preferences {
   speed: Speed;
   /** What does not stop the time and has no pop-up. */
   skipped: readonly OptionalScene[];
+  /** What the map takes a scroll for. */
+  scroll: ScrollDevice;
 }
 
-export const DEFAULT_PREFERENCES: Preferences = { hasSound: true, speed: 1, skipped: [] };
+export const DEFAULT_PREFERENCES: Preferences = { hasSound: true, speed: 1, skipped: [], scroll: 'auto' };
 
 function parsed(text: string | null): Partial<Record<keyof Preferences, unknown>> {
   try {
@@ -25,11 +28,12 @@ function parsed(text: string | null): Partial<Record<keyof Preferences, unknown>
 
 /** Reads what was saved. Whatever cannot be used goes back to its default. */
 export function parsePreferences(text: string | null): Preferences {
-  const { hasSound, speed, skipped } = parsed(text);
+  const { hasSound, speed, skipped, scroll } = parsed(text);
   return {
     hasSound: typeof hasSound === 'boolean' ? hasSound : DEFAULT_PREFERENCES.hasSound,
     speed: SPEEDS.find((one) => one === speed) ?? DEFAULT_PREFERENCES.speed,
     skipped: Array.isArray(skipped) ? OPTIONAL_SCENES.filter((scene) => skipped.includes(scene)) : DEFAULT_PREFERENCES.skipped,
+    scroll: SCROLL_DEVICES.find((one) => one === scroll) ?? DEFAULT_PREFERENCES.scroll,
   };
 }
 

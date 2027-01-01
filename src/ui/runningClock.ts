@@ -1,7 +1,7 @@
 import { tick, type Clock, type Speed } from './clock.ts';
 
 export interface Frames { request(step: (now: number) => void): number; cancel(id: number): void }
-const screenFrames: Frames = { request: (step) => requestAnimationFrame(step), cancel: (id) => cancelAnimationFrame(id) };
+export const screenFrames: Frames = { request: (step) => requestAnimationFrame(step), cancel: (id) => cancelAnimationFrame(id) };
 
 /** The most a frame counts for, in ms: a computer that was asleep must not wake up a turn later. */
 const MAX_FRAME = 250;

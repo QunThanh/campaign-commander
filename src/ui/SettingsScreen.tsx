@@ -3,13 +3,14 @@ import { codeOf, hasModifier } from './keys.ts';
 import { PreferencesContext } from './preferences.ts';
 import { assign, DEFAULT_KEYS, GROUPS, keyProblem, type ShortcutId, type Shortcuts } from './shortcuts.ts';
 import { OPTIONAL_SCENES, type OptionalScene } from './stops.ts';
+import { SCROLL_DEVICES } from './wheel.ts';
 import { keyWords, SHORTCUT_WORDS, STOP_NAMES, TEXT } from './words.ts';
 
 interface Props { shortcuts: Shortcuts; onChange: (all: Shortcuts) => void; onBack: () => void }
 
 /** What stops the time, and which key does what: click a key, then press another one. */
 export function SettingsScreen({ shortcuts, onChange, onBack }: Props) {
-  const { preferences: { hasSound, skipped }, onPreferences } = useContext(PreferencesContext);
+  const { preferences: { hasSound, skipped, scroll }, onPreferences } = useContext(PreferencesContext);
   /** The action that waits for its new key. */
   const [waiting, setWaiting] = useState<ShortcutId | null>(null);
   const [note, setNote] = useState<{ id: ShortcutId; text: string } | null>(null);
@@ -73,6 +74,12 @@ export function SettingsScreen({ shortcuts, onChange, onBack }: Props) {
         <section aria-labelledby="settings-sound">
           <div className="title"><h2 id="settings-sound">{TEXT.settings.sound}</h2></div>
           <label className="check"><input type="checkbox" checked={hasSound} onChange={() => onPreferences({ hasSound: !hasSound })} />{TEXT.settings.hasSound}</label>
+        </section>
+        <section aria-labelledby="settings-scroll">
+          <div className="title"><div><h2 id="settings-scroll">{TEXT.settings.scroll}</h2><p className="muted">{TEXT.settings.scrollHelp}</p></div></div>
+          {SCROLL_DEVICES.map((device) => (
+            <label key={device} className="check"><input type="radio" name="scroll" checked={scroll === device} onChange={() => onPreferences({ scroll: device })} />{TEXT.settings.devices[device]}</label>
+          ))}
         </section>
         <section aria-labelledby="settings-stops">
           <Title id="settings-stops" name={TEXT.settings.stops} help={TEXT.settings.stopsHelp} reset={TEXT.settings.allStops} onReset={() => onPreferences({ skipped: [] })} />

@@ -40,18 +40,14 @@ export const ShortcutContext = createContext<Shortcuts>(DEFAULT_KEYS);
 /** False while the player is asked something: no shortcut may act behind the question. */
 export const ShortcutGate = createContext(true);
 
-const SPACE = 'Space';
 /** Keys that do the same as another. */
 const TWINS: Record<string, string> = { NumpadAdd: 'Equal', NumpadSubtract: 'Minus' };
 export const codeOf = ({ code }: KeyboardEvent): string => TWINS[code] ?? code;
 /** Shortcuts that go on while their key is held. */
 const REPEATING: ReadonlySet<ShortcutId> = new Set(['zoomIn', 'zoomOut']);
 
-const spaceTaps = new Set<() => void>();
-/** Space was let go without moving the map with it. Whoever has it as a shortcut acts now and not when it goes down. */
-export function tapSpace(): void {
-  for (const listener of [...spaceTaps]) listener();
-}
+/** Space works beside a slider too, which has no use for it. */
+const isBlocked = (event: KeyboardEvent): boolean => (event.key === ' ' ? !isFreeSpace(event) : isTaken(event));
 
 /** Runs an action when its key is pressed. Null while it cannot be used. */
 export function useShortcut(id: ShortcutId | undefined, action: (() => void) | null): void {
@@ -60,12 +56,8 @@ export function useShortcut(id: ShortcutId | undefined, action: (() => void) | n
   const code = id && shortcuts[id];
   useEffect(() => {
     if (!id || !action || !isOpen) return;
-    if (code === SPACE) {
-      spaceTaps.add(action);
-      return () => void spaceTaps.delete(action);
-    }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (codeOf(event) !== code || isTaken(event) || (event.repeat && !REPEATING.has(id))) return;
+      if (codeOf(event) !== code || isBlocked(event) || (event.repeat && !REPEATING.has(id))) return;
       event.preventDefault();
       action();
     };

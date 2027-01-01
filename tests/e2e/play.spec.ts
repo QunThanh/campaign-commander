@@ -108,32 +108,109 @@ test('a seat whose centre is in the sea can be picked', async () => {
 });
 
 /** Beside the panel of the province, which would take the click. */
-const drag = async (page: Page, button: 'left' | 'right') => {
+const drag = async (page: Page, button: 'left' | 'middle' | 'right') => {
   await page.mouse.move(700, 300);
   await page.mouse.down({ button });
   await page.mouse.move(750, 280, { steps: 7 });
   await page.mouse.move(800, 300, { steps: 7 });
   await page.mouse.up({ button });
 };
+const swipe = (page: Page, change: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) => page.evaluate((init) => {
+  document.querySelector('.stage')!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 700, clientY: 300, ...init }));
+}, change);
+/** What the system sends for fingers that go right. */
+const right = async (page: Page, pixels: number): Promise<number> => {
+  const isNatural: unknown = await page.evaluate('isScrollNatural()');
+  return isNatural === true ? -pixels : pixels;
+};
 
-test('dragging with the right button, or with Space, moves the map by the same distance and keeps the selection', async () => {
+test('dragging with the wheel pressed takes the map along and keeps the selection; the right button moves nothing', async () => {
   const { app, page } = await openCampaign();
   await clickProvince(page, 'hoa-lu');
   const before = await screenOf(page, 'hoa-lu');
-  await drag(page, 'right');
+  await drag(page, 'middle');
   const after = await screenOf(page, 'hoa-lu');
   expect(after.x - before.x).toBeCloseTo(100, 0);
   expect(after.y - before.y).toBeCloseTo(0, 0);
-  // Space must not press the button that was used last.
-  await page.getByRole('button', { name: 'Hết lượt', exact: true }).focus();
-  await page.mouse.move(700, 300);
-  await page.keyboard.down('Space');
-  await drag(page, 'left');
-  await page.keyboard.up('Space');
-  expect((await screenOf(page, 'hoa-lu')).x - after.x).toBeCloseTo(100, 0);
-  await page.waitForTimeout(700);
-  expect((await stateOf(page)).turn).toBe(1);
+  const view = await viewOf(page);
+  await drag(page, 'right');
+  expect(await viewOf(page)).toEqual(view);
   await expect(panel(page).getByRole('heading', { name: 'Hoa Lư' })).toBeVisible();
+  await app.close();
+});
+
+test('two fingers move the window the way they go, a pinch zooms', async () => {
+  const { app, page } = await openCampaign();
+  const before = await viewOf(page);
+  await swipe(page, { deltaX: await right(page, 30), deltaY: 0 });
+  const moved = await viewOf(page);
+  expect((moved.x - before.x) * before.k).toBeCloseTo(30);
+  expect([moved.y, moved.k]).toEqual([before.y, before.k]);
+  await swipe(page, { deltaY: -10, ctrlKey: true });
+  expect((await viewOf(page)).k).toBeGreaterThan(before.k);
+  await app.close();
+});
+
+test('a held arrow moves the window until it is let go, or until Cmd is pressed', async () => {
+  const { app, page } = await openCampaign();
+  const x = async () => (await viewOf(page)).x;
+  const before = await x();
+  await page.keyboard.down('ArrowRight');
+  await expect.poll(x).toBeGreaterThan(before);
+  await page.keyboard.up('ArrowRight');
+  await page.waitForTimeout(400);
+  const rested = await x();
+  await page.waitForTimeout(200);
+  expect(await x()).toBe(rested);
+  await page.keyboard.down('ArrowLeft');
+  await expect.poll(x).toBeLessThan(rested);
+  await page.keyboard.down('Meta');
+  await page.waitForTimeout(100);
+  const stopped = await x();
+  await page.waitForTimeout(300);
+  expect(await x()).toBe(stopped);
+  await page.keyboard.up('Meta');
+  await page.keyboard.up('ArrowLeft');
+  await app.close();
+});
+
+test('the right button goes back one step: first the order, then the corps', async () => {
+  const { app, page } = await openCampaign();
+  await page.keyboard.press('v');
+  const attack = page.getByRole('button', { name: 'Tiến công', exact: true });
+  await attack.click();
+  await expect(attack).toHaveAttribute('aria-pressed', 'true');
+  const click = async () => {
+    await page.mouse.move(900, 450);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(903, 450);
+    await page.mouse.up({ button: 'right' });
+  };
+  await click();
+  await expect(attack).toHaveAttribute('aria-pressed', 'false');
+  await click();
+  await expect(attack).toHaveCount(0);
+  await app.close();
+});
+
+test('Space does not move the map, nor press the button that was used last; the wheel pressed meanwhile leaves the box alone', async () => {
+  const { app, page } = await openCampaign();
+  const view = await viewOf(page);
+  await page.getByRole('button', { name: 'Toàn bản đồ' }).focus();
+  await page.keyboard.down('Space');
+  await page.mouse.move(700, 300);
+  await page.mouse.down();
+  await page.mouse.move(760, 340, { steps: 4 });
+  await expect(page.locator('.select-box')).toBeVisible();
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(800, 380, { steps: 4 });
+  await expect(page.locator('.select-box')).toBeVisible();
+  await page.mouse.up({ button: 'middle' });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  expect(await viewOf(page)).toEqual(view);
+  // It let the days run, once.
+  await expect(page.getByRole('button', { name: 'Dừng', exact: true })).toBeVisible();
   await app.close();
 });
 

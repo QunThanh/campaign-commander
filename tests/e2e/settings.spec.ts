@@ -75,6 +75,18 @@ test('another key holds in the game and after the app was closed', async () => {
   await again.close();
 });
 
+test('what the player scrolls with is kept after the app was closed', async () => {
+  const { app, page, userData } = await open();
+  await button(page, 'Cài đặt').click();
+  await expect(page.getByRole('radio', { name: 'Tự nhận' })).toBeChecked();
+  await page.getByRole('radio', { name: /^Chuột/ }).check();
+  await app.close();
+  const again = await open(userData);
+  await button(again.page, 'Cài đặt').click();
+  await expect(again.page.getByRole('radio', { name: /^Chuột/ })).toBeChecked();
+  await again.close();
+});
+
 test('a key that is taken changes places, a wrong one is refused, and all can go back', async () => {
   const { page, close } = await open();
   await button(page, 'Cài đặt').click();

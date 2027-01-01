@@ -1,8 +1,9 @@
 import path from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, systemPreferences } from 'electron';
 import { gameMenu } from './menu.ts';
 import { fsSource } from './packFiles.ts';
 import { saveStore } from './saves.ts';
+import { isNatural } from './scrollDirection.ts';
 
 function packsDir(): string {
   if (app.isPackaged) return path.join(process.resourcesPath, 'packs');
@@ -14,6 +15,12 @@ function servePacks(): void {
   ipcMain.handle('packs:list', (_event, dir: unknown) => source.list(String(dir)));
   ipcMain.handle('packs:readText', (_event, file: unknown) => source.readText(String(file)));
   ipcMain.handle('packs:readBytes', (_event, file: unknown) => source.readBytes(String(file)));
+}
+
+/** Whether the system scrolls a page along with the fingers. Only a Mac can be asked; elsewhere that is how touchpads come. */
+function isScrollNatural(): boolean {
+  if (process.platform !== 'darwin') return true;
+  return isNatural(systemPreferences.getUserDefault('com.apple.swipescrolldirection', 'string'));
 }
 
 const writes = new Set<Promise<boolean>>();
@@ -61,6 +68,7 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(gameMenu(!app.isPackaged && process.env.ELECTRON_RENDERER_URL !== undefined));
   servePacks();
   serveSaves();
+  ipcMain.handle('input:isScrollNatural', isScrollNatural);
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -3,9 +3,10 @@ import { joinable } from '../../core/founding.ts';
 import type { Box, Point } from '../../core/packs/types.ts';
 import type { World } from '../../core/rules.ts';
 import { playableLords } from '../../core/setup.ts';
-import { boxOf, fit, grow, panBy, resize, wheelFactor, zoomAt, type Limits, type View } from '../../core/view.ts';
+import { boxOf, fit, grow, panBy, resize, zoomAt, type Limits, type View } from '../../core/view.ts';
 import { MiniMap } from '../../render/miniMap.ts';
 import { Icon } from '../art.tsx';
+import { useMapWheel } from '../useMapWheel.ts';
 import { TEXT } from '../words.ts';
 import { namesOnMap, type Label } from './mapNames.ts';
 import { provincesOf, seatOf, type Land } from './pickLand.ts';
@@ -109,27 +110,26 @@ export function LandMap({ world, land, color, name, box, onPick }: Props) {
   }, [box, limits, target]);
 
   const isPicture = onPick === undefined;
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || isPicture) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const { left, top } = stage.getBoundingClientRect();
-      setView((now) => now && zoomAt(now, wheelFactor(event), event.clientX - left, event.clientY - top, limits));
-    };
-    // React listens to the wheel without the right to stop the page from scrolling.
-    stage.addEventListener('wheel', onWheel, { passive: false });
-    return () => stage.removeEventListener('wheel', onWheel);
-  }, [isPicture, limits]);
+  useMapWheel(stageRef, !isPicture, {
+    zoom: (factor, x, y) => setView((now) => now && zoomAt(now, factor, x, y, limits)),
+    pan: (dx, dy) => setView((now) => now && panBy(now, dx, dy, limits)),
+  });
 
   const onZoom = useCallback((factor: number) => setView((now) => now && zoomAt(now, factor, now.w / 2, now.h / 2, limits)), [limits]);
   const onPointerDown = useCallback((event: PointerEvent) => {
     wasDraggedRef.current = false;
-    dragRef.current = event.button === 0 ? { x: event.clientX, y: event.clientY, isMoving: false } : null;
+    // With the wheel too; Windows would begin to scroll by itself.
+    if (event.button === 1) event.preventDefault();
+    dragRef.current = event.button === 0 || event.button === 1 ? { x: event.clientX, y: event.clientY, isMoving: false } : null;
   }, []);
   const onPointerMove = useCallback((event: PointerEvent) => {
     const drag = dragRef.current;
     if (!drag) return;
+    // Let go where nobody heard of it.
+    if (event.buttons === 0) {
+      dragRef.current = null;
+      return;
+    }
     const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
     if (!drag.isMoving && Math.hypot(dx, dy) <= DRAG_START) return;
     // Only now: a captured pointer would click the whole map and not the province under it.

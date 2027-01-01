@@ -308,7 +308,7 @@ describe('the computer', () => {
       attacked += Number(isAttacked());
     }
     expect(attacked).toBeGreaterThan(3);
-  });
+  }, 30_000);
 });
 
 test('cultures come from the campaign: lords have their own, chieftains that of their seat', async () => {

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
 import { placeAt } from '../core/places.ts';
-import { boxOf, fit, grow, lodOf, panBy, resize, toScreen, toWorld, wheelFactor, zoomAt, type Limits, type View } from '../core/view.ts';
+import { boxOf, fit, grow, lodOf, panBy, resize, toScreen, toWorld, zoomAt, type Limits, type View } from '../core/view.ts';
 import { BattlePictures, battleKind } from '../render/battle/pictures.ts';
 import { BattlePlay, NOTHING_WATCHED, type Watched } from '../render/battle/play.ts';
 import { boxBetween, cardAt, corpsInBox } from '../render/cards.ts';
@@ -12,18 +12,20 @@ import { Overlay } from '../render/overlay.ts';
 import { SymbolSet } from '../render/symbols.ts';
 import { Icon } from './art.tsx';
 import { exposeForTests, packSource } from './bridge.ts';
+import { isArrow, KeyGlide } from './glide.ts';
 import type { IconName } from './icons.ts';
-import { isFreeSpace, isTaken, tapSpace, useButtonKey } from './keys.ts';
+import { isFreeSpace, isTaken, ShortcutGate, useButtonKey } from './keys.ts';
 import { COVERED, miniSizeOf, wholeMapOf } from './layout.ts';
 import type { ShortcutId } from './shortcuts.ts';
 import type { RunningClock } from './runningClock.ts';
+import { useMapWheel } from './useMapWheel.ts';
 import { BATTLE_WORDS, TEXT } from './words.ts';
 
 const DRAG_START = 6; // CSS pixels before a press becomes a drag
 const PICK_REACH = 14; // CSS pixels around a centre that still pick the province
-const KEY_PAN = 80;
 const BUTTON_ZOOM = 1.5;
 const LEFT = 0;
+const MIDDLE = 1;
 const RIGHT = 2;
 /** Adds a corps to the others: Cmd on a Mac, where Ctrl and a click are the right button, Ctrl elsewhere. */
 const IS_MAC = navigator.userAgent.includes('Mac');
@@ -31,7 +33,7 @@ const EMPTY_VIEW: View = { x: 0, y: 0, k: 1, w: 0, h: 0 };
 
 /** What a click hit. `corps` is only set for corps the player sees fully. */
 export interface Picked { province: number | null; corps: number | null; isAdding: boolean }
-/** A press of the mouse from where it began to where it is now, which moves the map or draws a box. */
+/** A press of the mouse from where it began to where it is now, which moves the map, draws a box or, with the right button, does nothing. */
 interface Drag { startX: number; startY: number; x: number; y: number; moving: boolean; button: number; pans: boolean }
 /** What the panels can ask of the map. */
 export interface MapHandle {
@@ -71,8 +73,10 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   const viewRef = useRef<View>(EMPTY_VIEW);
   const shownRef = useRef({ marks, corps: new Set(corps) as ReadonlySet<number> });
   const boxRef = useRef<HTMLDivElement>(null);
-  /** Space while it is held: whether the map was moved with it. */
-  const spaceRef = useRef<{ hasMoved: boolean } | null>(null);
+  const isOpen = useContext(ShortcutGate);
+  const glideRef = useRef<KeyGlide | null>(null);
+  /** Read when a key is pressed, so that a held arrow goes on when the game changes. */
+  const escapeRef = useRef(onEscape);
   const cardsRef = useRef<Overlay['cards']>([]);
   const dragRef = useRef<Drag | null>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -117,6 +121,14 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   }, [bundle]);
   useImperativeHandle(ref, () => ({ centreOn, play }), [centreOn, play]);
 
+  useEffect(() => {
+    escapeRef.current = onEscape;
+  }, [onEscape]);
+  useMapWheel(stageRef, true, {
+    zoom: (factor, x, y) => moveTo(zoomAt(viewRef.current, factor, x, y, limits)),
+    pan: (dx, dy) => moveTo(panBy(viewRef.current, dx, dy, limits)),
+  });
+
   const zoomCentre = useCallback((factor: number) => {
     const view = viewRef.current;
     moveTo(zoomAt(view, factor, view.w / 2, view.h / 2, limits));
@@ -156,10 +168,12 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
 
   const onPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const { button, clientX: x, clientY: y } = event;
-    if (dragRef.current || (button !== LEFT && button !== RIGHT)) return;
+    if (dragRef.current || ![LEFT, MIDDLE, RIGHT].includes(button)) return;
+    // Windows would begin to scroll by itself.
+    if (button === MIDDLE) event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const isRight = button === RIGHT || (IS_MAC && event.ctrlKey);
-    dragRef.current = { startX: x, startY: y, x, y, moving: false, button: isRight ? RIGHT : LEFT, pans: isRight || isPicking || spaceRef.current !== null };
+    dragRef.current = { startX: x, startY: y, x, y, moving: false, button: isRight ? RIGHT : button, pans: button === MIDDLE || (isPicking && !isRight) };
   }, [isPicking]);
 
   const onPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
@@ -169,7 +183,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     if (!drag.moving && Math.hypot(dx, dy) <= DRAG_START) return;
     const next = { ...drag, x: event.clientX, y: event.clientY, moving: true };
     dragRef.current = next;
-    if (next.pans && spaceRef.current) spaceRef.current.hasMoved = true;
+    if (next.button === RIGHT) return;
     if (next.pans) return moveTo(panBy(viewRef.current, dx, dy, limits));
     drawBox(next);
   }, [drawBox, limits, moveTo]);
@@ -178,6 +192,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     const drag = dragRef.current;
     dropDrag();
     if (!drag) return;
+    if (drag.button === RIGHT) return drag.moving ? undefined : onEscape();
     if (drag.moving && !drag.pans) return onBox(corpsBetween(drag));
     if (drag.moving || drag.button !== LEFT) return;
     const box = event.currentTarget.getBoundingClientRect();
@@ -188,7 +203,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     if (card) return onPick({ province: card.province, corps: card.corps, isAdding });
     const [x, y] = toWorld(view, sx, sy);
     onPick({ province: game.provinceAt(x, y, PICK_REACH / view.k), corps: null, isAdding });
-  }, [corpsBetween, dropDrag, game, onBox, onPick]);
+  }, [corpsBetween, dropDrag, game, onBox, onEscape, onPick]);
 
   const onShowProvince = useCallback(() => {
     const id = bundle.map.provinces[selected ?? -1]?.id;
@@ -275,13 +290,6 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     };
     onDensityChange();
 
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const box = stage.getBoundingClientRect();
-      moveTo(zoomAt(viewRef.current, wheelFactor(event), event.clientX - box.left, event.clientY - box.top, limits));
-    };
-    stage.addEventListener('wheel', onWheel, { passive: false });
-
     const fonts = ['600 16px "Saira Condensed"', '700 16px "Saira Condensed"'].map((font) => document.fonts.load(font, 'ĐĂÂÊÔƠƯ'));
     void Promise.all(fonts).then(() => {
       overlay.fontsChanged();
@@ -290,7 +298,6 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     exposeForTests({ game, moveTo, view: () => viewRef.current, missing: () => symbols.missing, cards: () => cardsRef.current });
 
     return () => {
-      stage.removeEventListener('wheel', onWheel);
       density?.removeEventListener('change', onDensityChange);
       observer.disconnect();
       stopGame();
@@ -305,47 +312,41 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   }, [bundle, clock, game, limits, moveTo, requestPaint, wholeMap]);
 
   useEffect(() => {
-    const pan = (dx: number, dy: number) => moveTo(panBy(viewRef.current, dx, dy, limits));
-    const actions: Record<string, () => void> = {
-      ArrowLeft: () => pan(KEY_PAN, 0),
-      ArrowRight: () => pan(-KEY_PAN, 0),
-      ArrowUp: () => pan(0, KEY_PAN),
-      ArrowDown: () => pan(0, -KEY_PAN),
-      Escape: () => (dragRef.current ? dropDrag() : onEscape()),
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      const held = spaceRef.current;
-      if (event.key !== ' ' || !held) return;
-      spaceRef.current = null;
-      event.preventDefault();
-      // Held while the map was dragged, it only moved the map.
-      if (!held.hasMoved && !dragRef.current) tapSpace();
-    };
-    const onBlur = () => {
-      spaceRef.current = null;
-    };
+    const glide = new KeyGlide((dx, dy) => moveTo(panBy(viewRef.current, dx, dy, limits)));
+    glideRef.current = glide;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isFreeSpace(event)) {
-        // It must not press the button that was used last.
+      // A Mac does not tell of keys that are let go while Cmd is held.
+      if (event.key === 'Meta') glide.stop();
+      // It must not press the button that was used last.
+      if (isFreeSpace(event)) return event.preventDefault();
+      if (event.key === 'Escape') {
         event.preventDefault();
-        spaceRef.current ??= { hasMoved: false };
-        return;
+        return dragRef.current ? dropDrag() : escapeRef.current();
       }
-      if (isTaken(event) && event.key !== 'Escape') return;
-      const action = actions[event.key];
-      if (!action) return;
+      if (isTaken(event) || !isArrow(event.key)) return;
       event.preventDefault();
-      action();
+      if (!event.repeat) glide.press(event.key);
     };
+    const onKeyUp = ({ key }: KeyboardEvent) => {
+      if (isArrow(key)) glide.release(key);
+    };
+    const onBlur = () => glide.stop();
     addEventListener('keydown', onKeyDown);
     addEventListener('keyup', onKeyUp);
     addEventListener('blur', onBlur);
     return () => {
+      glide.stop();
+      glideRef.current = null;
       removeEventListener('keydown', onKeyDown);
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onBlur);
     };
-  }, [dropDrag, limits, moveTo, onEscape]);
+  }, [dropDrag, limits, moveTo]);
+
+  // A question came up: the map stands still behind it.
+  useEffect(() => {
+    if (!isOpen) glideRef.current?.stop();
+  }, [isOpen]);
 
   return (
     <>

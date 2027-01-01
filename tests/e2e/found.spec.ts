@@ -105,7 +105,26 @@ test.describe('land', () => {
     await page.mouse.down();
     await page.mouse.move(map.x + map.width / 2 + 90, map.y + map.height / 2 + 60, { steps: 5 });
     await page.mouse.up();
-    expect(await seen()).not.toBe(zoomed);
+    const dragged = await seen();
+    expect(dragged).not.toBe(zoomed);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2, { steps: 5 });
+    await page.mouse.up({ button: 'middle' });
+    const grabbed = await seen();
+    expect(grabbed).not.toBe(dragged);
+    // Let go beside the map, which it does not hear of.
+    const beside = (await site(page).boundingBox())!;
+    const isRight = beside.x > map.x;
+    await page.mouse.move(isRight ? map.x + map.width - 3 : map.x + 3, map.y + map.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(beside.x + beside.width / 2, beside.y + beside.height / 2);
+    await page.mouse.up();
+    await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2, { steps: 5 });
+    expect(await seen()).toBe(grabbed);
+    await page.locator('.land-stage').dispatchEvent('wheel', { deltaX: 25, deltaY: 3 });
+    await expect.poll(seen).not.toBe(grabbed);
+    // Moved, not zoomed.
+    expect((await seen())?.split(' ').slice(2)).toEqual(grabbed?.split(' ').slice(2));
     await expect(site(page).getByRole('heading', { name: 'Thay Đinh Bộ Lĩnh' })).toBeVisible();
     await app.close();
   });

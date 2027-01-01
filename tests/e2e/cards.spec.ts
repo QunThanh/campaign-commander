@@ -50,7 +50,11 @@ test('occupied land keeps the colour of its owner under stripes of the occupier'
   await expect.poll(share).toEqual([true, true]);
   // The stripes belong to the map: after moving it, every point of the land has the colour it had.
   const before = await colorsAt(page, points);
-  await page.keyboard.press('ArrowRight');
+  // By whole pixels: between them the edges of the stripes are mixed anew.
+  await page.mouse.move(900, 450);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(820, 450, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
   await page.waitForTimeout(200);
   const after = await colorsAt(page, await Promise.all(Array.from({ length: 60 }, (_, i) => worldToPage(page, 3 + i * 0.05, 15))));
   const same = after.filter((color, i) => color.every((channel, j) => Math.abs(channel - (before[i]?.[j] ?? NaN)) <= 3)).length;

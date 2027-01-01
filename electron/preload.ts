@@ -15,4 +15,5 @@ const saves: SaveStore = {
 
 contextBridge.exposeInMainWorld('packs', packs);
 contextBridge.exposeInMainWorld('saves', saves);
+contextBridge.exposeInMainWorld('isScrollNatural', (): Promise<boolean> => ipcRenderer.invoke('input:isScrollNatural'));
 contextBridge.exposeInMainWorld('isE2E', process.env.E2E === '1');

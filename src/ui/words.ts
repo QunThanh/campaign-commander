@@ -1497,7 +1497,9 @@ export const TEXT = {
     paint: (what: string, color: string) => `${what} ${color}`, invented: 'Các chuyện này là hư cấu.',
   },
   settings: {
-    name: 'Cài đặt', sound: 'Âm thanh', hasSound: 'Bật tiếng', stops: 'Dừng khi', stopsHelp: 'Việc không chọn thì ngày vẫn chạy, tin nằm trong Nhật ký.', allStops: 'Dừng khi có mọi việc', offer: 'Đề nghị hòa (luôn dừng)', vote: 'Kết quả bầu cử (luôn dừng)', keys: 'Phím tắt',
+    name: 'Cài đặt', sound: 'Âm thanh', hasSound: 'Bật tiếng', scroll: 'Cuộn trên bản đồ', scrollHelp: 'Nếu game nhận nhầm thiết bị, hãy chọn ở đây.',
+    devices: { auto: 'Tự nhận', touchpad: 'Touchpad: hai ngón để di chuyển', mouse: 'Chuột: lăn để phóng to, thu nhỏ' },
+    stops: 'Dừng khi', stopsHelp: 'Việc không chọn thì ngày vẫn chạy, tin nằm trong Nhật ký.', allStops: 'Dừng khi có mọi việc', offer: 'Đề nghị hòa (luôn dừng)', vote: 'Kết quả bầu cử (luôn dừng)', keys: 'Phím tắt',
     help: 'Bấm vào một phím để đổi. Trong ván, giữ Cmd (Windows: Ctrl) để xem phím.', press: 'Nhấn phím…', reset: 'Về mặc định',
     swapped: (name: string) => `Đã đổi chỗ với ${name}.`,
     groups: { time: 'Thời gian', orders: 'Quân đang chọn', raise: 'Tuyển quân, xây dựng', lists: 'Mở bảng', map: 'Bản đồ' },
@@ -1516,8 +1518,8 @@ export const TEXT = {
     unsaved: 'Chưa lưu được ván này. Hãy kiểm tra ổ đĩa còn chỗ trống không; game sẽ thử lại sau lệnh hoặc lượt kế tiếp.',
     menu: 'Menu', saved: 'Ván được tự lưu',
     controls: [
-      ['Bấm', 'chọn tỉnh hoặc quân đoàn'], ['Kéo chuột', 'chọn nhiều quân đoàn'], ['Cmd hoặc Ctrl + bấm', 'thêm, bớt quân đoàn'], ['Kéo chuột phải', 'di chuyển bản đồ, hoặc giữ phím cách rồi kéo'],
-      ['Con lăn', 'phóng to, thu nhỏ'], ['Mũi tên', 'di chuyển bản đồ'], ['Esc', 'quay lại một bước'],
+      ['Bấm', 'chọn tỉnh hoặc quân đoàn'], ['Kéo chuột', 'chọn nhiều quân đoàn'], ['Cmd hoặc Ctrl + bấm', 'thêm, bớt quân đoàn'], ['Bấm chuột phải hoặc Esc', 'quay lại một bước'],
+      ['Mũi tên', 'di chuyển bản đồ'], ['Touchpad', 'hai ngón để di chuyển, chụm hoặc đẩy để thu nhỏ, phóng to'], ['Chuột', 'lăn để phóng to, thu nhỏ, giữ nút cuộn rồi kéo để di chuyển'],
     ] as [string, string][],
     provinces: 'Số tỉnh', people: 'Dân', men: 'Tổng quân', corps: 'Số quân đoàn', money: 'Tiền', tickets: 'Phiếu ngoại giao',
     listNames: { army: 'Quân của bạn', countries: 'Ngoại giao', log: 'Nhật ký' }, lists: 'Danh sách',
