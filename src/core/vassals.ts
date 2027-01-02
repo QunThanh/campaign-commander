@@ -1,5 +1,6 @@
-import { allied, alliesOf, dropHelpers, friendly, lordOf, recentlyRefused, vassalsOf } from './diplomacy.ts';
+import { allied, alliesOf, dropHelpers, friendly, headOf, lordOf, recentlyRefused, vassalsOf } from './diplomacy.ts';
 import { endWar, settle } from './peace.ts';
+import { succeed } from './punish.ts';
 import { random } from './random.ts';
 import { blame, opinionOf, pairKey, stopAnnexations } from './relations.ts';
 import type { World } from './rules.ts';
@@ -10,6 +11,16 @@ import type { GameState, TurnEvent } from './state.ts';
 const TOLERANCE = 1e-9;
 
 export type VassalProblem = 'badTarget' | 'ownVassal' | 'isVassal' | 'notAllied' | 'newAlly' | 'notWeaker' | 'tooSoon' | 'noTicket';
+
+/** Strength of every country together with its vassals. A vassal has that of its lord's group. */
+export function groupStrengths(w: World, s: GameState): number[] {
+  const sums = s.factions.map(() => 0);
+  w.rules.peace.strengths(w, s).forEach((strength, faction) => {
+    const head = headOf(s, faction);
+    sums[head] = (sums[head] ?? 0) + strength;
+  });
+  return s.factions.map((_, faction) => sums[headOf(s, faction)] ?? 0);
+}
 
 export function isWeaker(w: World, s: GameState, faction: number, than: number): boolean {
   const strengths = w.rules.peace.strengths(w, s);
@@ -53,6 +64,8 @@ export function askVassal(w: World, s: GameState, lord: number, to: number): Tur
 export function swear(w: World, s: GameState, lord: number, vassal: number, isForced: boolean): TurnEvent[] {
   const country = s.factions[vassal];
   if (!country) return [];
+  // Whoever obeys leads nobody.
+  const led = succeed(w, s, vassal);
   const isPair = ({ sides }: { sides: [number, number] }) => pairKey(...sides) === pairKey(lord, vassal);
   const left = alliesOf(s, vassal).filter((other) => other !== lord);
   const freed = vassalsOf(s, vassal).flatMap((other): TurnEvent[] => [...setFree(s, other), { type: 'vassalLeft', lord: vassal, vassal: other, why: 'lordGone' }]);
@@ -71,7 +84,7 @@ export function swear(w: World, s: GameState, lord: number, vassal: number, isFo
   const news = ended.flatMap(({ sides }): TurnEvent[] => [{ type: 'ceasefire', sides, payer: null, money: 0 }, ...endWar(w, s, ...sides)]);
   dropHelpers(s);
   settle(w, s);
-  return [{ type: 'sworn', lord, vassal, isForced, left }, ...freed, ...lost, ...news];
+  return [{ type: 'sworn', lord, vassal, isForced, left }, ...led, ...freed, ...lost, ...news];
 }
 
 /** A country obeys nobody any more. Whoever was its lord loses what it has paid for it. */

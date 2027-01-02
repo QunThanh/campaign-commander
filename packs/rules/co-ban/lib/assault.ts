@@ -1,4 +1,4 @@
-import { countriesAtWar, friendly, hostile } from '../../../../src/core/diplomacy.ts';
+import { bound, countriesAtWar, friendly, hostile } from '../../../../src/core/diplomacy.ts';
 import { heldByFriend } from '../../../../src/core/march.ts';
 import type { World } from '../../../../src/core/rules.ts';
 import { holderOf, type Corps, type GameState, type Order } from '../../../../src/core/state.ts';
@@ -95,7 +95,7 @@ function gather(w: World, s: GameState, lord: number, army: readonly Corps[], go
 
 /** What the free corps of every lord at war do together against one province, by corps id. Lords without a goal are left out. `isFree`: corps that nothing else keeps busy. */
 export function planAssaults(w: World, s: GameState, isFree: (corps: Corps) => boolean): Map<number, Order> {
-  const lords = [...countriesAtWar(s)].filter((faction) => s.factions[faction]?.kind === 'major' && !friendly(s, faction, s.player));
+  const lords = [...countriesAtWar(s)].filter((faction) => s.factions[faction]?.kind === 'major' && !bound(s, faction, s.player));
   const orders = new Map<number, Order>();
   if (lords.length === 0) return orders;
   const armies = new Map(lords.map((lord): [number, Corps[]] => [lord, []]));

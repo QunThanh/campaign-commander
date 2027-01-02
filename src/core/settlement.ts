@@ -1,17 +1,18 @@
 import { hasParley, holdCouncil, leavingOf, mayVote, needsPlayer, openParley, splitLeavers } from './council.ts';
-import { helpedBy, recentlyRefused, sideOfMain, warBetween } from './diplomacy.ts';
-import { endWar, mayDemand, moveCapital, provincesOf, restingIn, settle } from './peace.ts';
+import { helpedBy, punishedIn, recentlyRefused, sideOfMain, warBetween } from './diplomacy.ts';
+import { endWar, hasPrevailed, mayDemand, moveCapital, provincesOf, restingIn, settle } from './peace.ts';
 import { random } from './random.ts';
 import { changeOpinion, pairKey, pairOf } from './relations.ts';
 import type { World } from './rules.ts';
 import { pointsOf } from './spoils.ts';
 import { stabilityWhenTaken } from './stability.ts';
+import { addTyranny, gainOfLand } from './tyranny.ts';
 import { changeHands, type GameState, type Payment, type Terms, type TurnEvent, type War } from './state.ts';
 import { hasTicket, spendTicket } from './tickets.ts';
 
 // Peace before a war is won: a white one, after which all land goes back, or one with terms both sides agree on.
 
-export type TermsProblem = 'notAtWar' | 'mayDemand' | 'notTheirs' | 'notOurs' | 'landLeft' | 'badMoney' | 'money' | 'points' | 'tooSoon' | 'councilWait' | 'noTicket';
+export type TermsProblem = 'punished' | 'notAtWar' | 'mayDemand' | 'notTheirs' | 'notOurs' | 'landLeft' | 'badMoney' | 'money' | 'points' | 'tooSoon' | 'councilWait' | 'noTicket';
 
 /** Rounding errors in prices must not cost anybody a province. */
 const TOLERANCE = 1e-6;
@@ -41,6 +42,9 @@ export function compensation(w: World, s: GameState, a: number, b: number): { pa
   const difference = lost(a) - lost(b);
   if (difference === 0) return { payer: null, money: 0 };
   const payer = difference > 0 ? a : b;
+  // Whoever is punished gets nothing, and has paid enough when it has beaten the others.
+  const punished = punishedIn(war);
+  if (punished !== null && (payer !== punished || hasPrevailed(w, s, war, punished))) return { payer: null, money: 0 };
   const owed = Math.round(Math.abs(difference) * w.rules.peace.moneyPerPoint(w));
   const money = Math.min(owed, Math.floor(Math.max(0, s.factions[payer]?.money ?? 0)));
   const [all, helpers] = [lost(payer), partyOf(s, war, otherSide(war, payer)).slice(1)];
@@ -57,10 +61,10 @@ function pay(s: GameState, from: number, to: number, money: number): void {
   taker.money += money;
 }
 
-/** Ends a war without demands: whoever lost more land pays, then everything goes back. Whoever would not have it goes on alone. */
-export function acceptCeasefire(w: World, s: GameState, a: number, b: number): TurnEvent[] {
+/** Ends a war without demands: whoever lost more land pays, then everything goes back. Whoever would not have it goes on alone, if it `mayLeave`. */
+export function acceptCeasefire(w: World, s: GameState, a: number, b: number, mayLeave = true): TurnEvent[] {
   const war = warBetween(s, a, b);
-  const split = war ? splitLeavers(w, s, war) : [];
+  const split = war && mayLeave ? splitLeavers(w, s, war) : [];
   const { payer, money, shares } = compensation(w, s, a, b);
   const rest = war ? restingIn(war) : {};
   if (payer !== null) pay(s, payer, payer === a ? b : a, money - sumOf(shares));
@@ -126,7 +130,13 @@ function asksPlayer(s: GameState, proposer: number, other: number, terms: Terms 
 }
 
 export function proposeCeasefire(w: World, s: GameState, proposer: number, other: number, playerSays?: boolean): TurnEvent[] {
-  if (!warBetween(s, proposer, other) || !mayPropose(s, proposer, other)) return [];
+  const war = warBetween(s, proposer, other);
+  if (!war || !mayPropose(s, proposer, other)) return [];
+  if (hasPrevailed(w, s, war, proposer)) {
+    // Nobody is asked: they have lost.
+    spendTicket(s, proposer);
+    return acceptCeasefire(w, s, proposer, other, false);
+  }
   if (playerSays === undefined && asksPlayer(s, proposer, other, null)) return [];
   return propose(w, s, proposer, other, null, playerSays ?? true, () => w.rules.peace.ceasefireChance(w, s, proposer, other));
 }
@@ -146,10 +156,19 @@ export function valueOf(w: World, s: GameState, war: War, by: number, terms: Ter
   return price(terms.take, other) - price(terms.give, by) + (terms.money + sumOf(terms.helped)) / w.rules.peace.moneyPerPoint(w);
 }
 
+/** Whether a country that is punished would get anything by terms, as seen by `by`. */
+function rewardsPunished(war: War, by: number, { take, give, money, helped = [] }: Terms): boolean {
+  const punished = punishedIn(war);
+  if (punished === null) return false;
+  return punished === by ? take.length > 0 || money > 0 || helped.length > 0 : give.length > 0 || money < 0;
+}
+
 /** Why terms cannot be carried out as things stand, or null. Whether they may be offered is another question. */
-export function signProblem(w: World, s: GameState, by: number, other: number, { take, give, money, helped = [] }: Terms): TermsProblem | null {
+export function signProblem(w: World, s: GameState, by: number, other: number, terms: Terms): TermsProblem | null {
+  const { take, give, money, helped = [] } = terms;
   const war = warBetween(s, by, other);
   if (!war) return 'notAtWar';
+  if (rewardsPunished(war, by, terms)) return 'punished';
   const isPossible = (provinces: readonly number[], loser: number) => {
     const held = new Set(heldFrom(s, war, loser));
     return new Set(provinces).size === provinces.length && provinces.every((province) => held.has(province));
@@ -208,9 +227,10 @@ export function signTerms(w: World, s: GameState, by: number, other: number, ter
   const rest = restingIn(war);
   // Who holds what is forgotten with the war.
   const land = [...take.map((province) => ({ province, to: receiverOf(s, province), from: other })), ...give.map((province) => ({ province, to: receiverOf(s, province), from: by }))];
+  const gains = war.isPunitive ? [] : [...new Set(land.map(({ to }) => to))].map((to) => ({ to, by: gainOfLand(w, s, land.filter((one) => one.to === to).map(({ province }) => province)) }));
   const left = endWar(w, s, by, other);
   const lands = [...new Set(land.map(({ to }) => to))].filter((to) => to !== by && to !== other).map((to) => ({ faction: to, provinces: land.flatMap((one) => (one.to === to ? [one.province] : [])) }));
-  for (const key of new Set(land.map(({ to, from }) => pairKey(to, from)))) changeOpinion(w, s, ...pairOf(key), w.bundle.balance.relations.landTaken);
+  if (!war.isPunitive) for (const key of new Set(land.map(({ to, from }) => pairKey(to, from)))) changeOpinion(w, s, ...pairOf(key), w.bundle.balance.relations.landTaken);
   const handOver = (province: number, to: number) => {
     changeHands(s, province, { owner: to + 1, occupier: 0, stability: stabilityWhenTaken(w, s, province) });
     s.repairing[province] = false;
@@ -219,7 +239,8 @@ export function signTerms(w: World, s: GameState, by: number, other: number, ter
   moveCapital(w, s, other);
   moveCapital(w, s, by);
   settle(w, s);
-  return [...split, { type: 'settled', by, with: other, take, give, money, ...(sumOf(helped) > 0 ? { helped } : {}), ...(lands.length > 0 ? { lands } : {}), ...rest }, ...left];
+  const resented = gains.flatMap((gain) => addTyranny(w, s, gain.to, gain.by, 'land'));
+  return [...split, { type: 'settled', by, with: other, take, give, money, ...(sumOf(helped) > 0 ? { helped } : {}), ...(lands.length > 0 ? { lands } : {}), ...rest }, ...left, ...resented];
 }
 
 /** Offers terms, or does nothing when that is not possible. `playerSays` as in putForward(). */

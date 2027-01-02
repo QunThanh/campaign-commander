@@ -179,8 +179,8 @@ describe('the player who is called', () => {
 
   test.each<[string, (game: TestGame) => void]>([
     ['the war is over', ({ w, s }) => { signPeace(w, s, s.wars[0]!, PAL, { provinces: [], men: 0, money: 0 }); }],
-    ['the caller is gone', ({ s }) => { eliminate(s, PAL); }],
-    ['the enemy is gone', ({ s }) => { eliminate(s, FOE); }],
+    ['the caller is gone', ({ w, s }) => { eliminate(w, s, PAL); }],
+    ['the enemy is gone', ({ w, s }) => { eliminate(w, s, FOE); }],
     ['they are no allies any more', ({ s }) => { s.alliances = []; }],
   ])('a call is forgotten without a price when %s', (_, change) => {
     const game = called();

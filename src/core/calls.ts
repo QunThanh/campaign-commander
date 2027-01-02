@@ -1,5 +1,6 @@
-import { allied, alliesOf, friendly, headOf, hostile, lordOf, truceBetween, warsOf, type Side } from './diplomacy.ts';
+import { allied, alliesOf, friendly, headOf, hostile, lordOf, punishedIn, truceBetween, warsOf, type Side } from './diplomacy.ts';
 import { forgetDeals, settle } from './peace.ts';
+import { enlist, mayEnlist, punishmentOf } from './punish.ts';
 import { random } from './random.ts';
 import { changeOpinion } from './relations.ts';
 import type { World } from './rules.ts';
@@ -7,7 +8,7 @@ import { menOf, type Call, type GameState, type TurnEvent, type War } from './st
 
 // Allies fight only when they are called and willing. It is the head of a group who calls, also for the war of its vassal, and it calls allies of its own.
 
-export type CallProblem = 'notAtWar' | 'notAllied' | 'alreadyIn' | 'alliedWithThem' | 'truce' | 'tooSoon';
+export type CallProblem = 'notAtWar' | 'notAllied' | 'alreadyIn' | 'alliedWithThem' | 'truce' | 'tooSoon' | 'punitive';
 
 /** The war a country can call others to, and its side in it: one of its own or of its vassals against `on`. */
 const warFor = (s: GameState, by: number, on: number): { war: War; side: Side } | undefined => warsOf(s, by, on)[0];
@@ -17,7 +18,10 @@ export const waitOfCall = (s: GameState, by: number, to: number): number =>
   s.refusals.reduce((most, { sides, until, isCall }) => (isCall && sides[0] === by && sides[1] === to ? Math.max(most, until - s.turn) : most), 0);
 
 function problemOf(s: GameState, by: number, to: number, on: number, isPlanned: boolean): CallProblem | null {
-  if (!isPlanned && !warFor(s, by, on)) return 'notAtWar';
+  const found = warFor(s, by, on);
+  if (!isPlanned && !found) return 'notAtWar';
+  // Both sides of it are as they were when it began.
+  if (found && punishedIn(found.war) !== null) return 'punitive';
   if (!s.factions[to]?.alive || lordOf(s, to) !== null || !allied(s, by, to)) return 'notAllied';
   if (hostile(s, to, on)) return 'alreadyIn';
   if (friendly(s, to, on)) return 'alliedWithThem';
@@ -28,7 +32,10 @@ function problemOf(s: GameState, by: number, to: number, on: number, isPlanned: 
 /** Why a country cannot call another one to a war against `on`, or null. `isPlanned`: before that war is declared. */
 export const callProblem = (_w: World, s: GameState, by: number, to: number, on: number, isPlanned = false): CallProblem | null => problemOf(s, by, to, on, isPlanned);
 /** Calls the player can still answer: one that has lost its reason is not among them. */
-export const openCalls = (s: GameState): Call[] => s.calls.filter(({ from, on }) => problemOf(s, from, s.player, on, false) === null);
+export const openCalls = (s: GameState): Call[] => s.calls.filter((call) => {
+  const war = punishmentOf(s, call);
+  return war ? mayEnlist(s, war, s.player) : problemOf(s, call.from, s.player, call.on, false) === null;
+});
 
 /** An ally that is going to be called, and how likely it is to say yes. */
 interface Invitation { to: number; chance: number }
@@ -83,8 +90,15 @@ export function callEverybody(w: World, s: GameState, faction: number, on: numbe
 
 /** The answer of the player. A call that has lost its reason is forgotten without a price. */
 export function answerCall(w: World, s: GameState, from: number, on: number, accept: boolean): TurnEvent[] {
-  const isKnown = s.calls.some((call) => call.from === from && call.on === on);
+  const isOpen = openCalls(s).some((call) => call.from === from && call.on === on);
   s.calls = s.calls.filter((call) => call.from !== from || call.on !== on);
-  if (!isKnown || callProblem(w, s, from, s.player, on) !== null) return [];
+  if (!isOpen) return [];
+  const punishment = punishmentOf(s, { from, on });
+  if (punishment) {
+    // Nobody owes anything to those who punish a tyrant, and its feelings stay as they are.
+    const events = accept ? enlist(s, punishment, s.player) : [];
+    settle(w, s);
+    return events;
+  }
   return accept ? join(w, s, s.player, from, on) : refuse(w, s, s.player, from, on);
 }

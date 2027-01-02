@@ -128,10 +128,10 @@ describe('the end of it', () => {
   });
 
   test('the vassals of a country that is gone are free', () => {
-    const { s } = board(5000, { vassals: ['x-old', 'x-far'] });
+    const { w, s } = board(5000, { vassals: ['x-old', 'x-far'] });
     s.annexations = [{ by: X, of: OLD, left: 3, perTurn: 10, prices: {} }];
     Object.assign(s.factions[OLD]!, { restless: 2, sworn: 1 });
-    eliminate(s, X);
+    eliminate(w, s, X);
     expect(s.factions[OLD]!.sworn).toBe(0);
     expect([lordOf(s, OLD), lordOf(s, FAR), s.factions[OLD]!.restless, s.annexations]).toEqual([null, null, 0, []]);
   });
@@ -141,7 +141,7 @@ describe('the end of it', () => {
     Object.assign(s.factions[OLD]!, { isRebel: true, restless: 3, sworn: 1 });
     s.annexations = [{ by: ME, of: OLD, left: 3, perTurn: 10, prices: {} }];
     s.owner[p('d')] = FAR + 1;
-    eliminate(s, OLD);
+    eliminate(w, s, OLD);
     expect([lordOf(s, OLD), s.annexations]).toEqual([null, []]);
     const events: TurnEvent[] = [];
     secede({ w, s, events } as unknown as Parameters<typeof secede>[0], [p('e')]);
@@ -224,9 +224,9 @@ describe('a vassal that wants to leave', () => {
 test('vassals that lose their lord are told of', () => {
   const setup = { links: 'a-b b-c c-d d-e', factions: { me: 'a', lord: 'b', one: 'c', two: 'd', far: 'e' }, vassals: ['lord-one', 'lord-two'] };
   const gone = [2, 3].map((vassal) => ({ type: 'vassalLeft', lord: 1, vassal, why: 'lordGone' }));
-  const dead = testGame(setup).s;
+  const { w, s: dead } = testGame(setup);
   dead.annexations = [{ by: 0, of: 1, left: 2, perTurn: 5, prices: {} }];
-  expect(eliminate(dead, 1)).toEqual([{ type: 'annexStopped', by: 0, of: 1, why: 'lost' }, ...gone]);
+  expect(eliminate(w, dead, 1)).toEqual([{ type: 'annexStopped', by: 0, of: 1, why: 'lost' }, ...gone]);
   const obeying = testGame({ ...setup, alliances: ['me-lord'] });
   expect(swear(obeying.w, obeying.s, 0, 1, false).filter(({ type }) => type === 'vassalLeft')).toEqual(gone);
 });

@@ -185,7 +185,7 @@ describe('the answer of the player', () => {
 
   test.each<[string, (game: TestGame) => void]>([
     ['its war', ({ w, s }) => { signPeace(w, s, s.wars[0]!, LEAD, { provinces: [], men: 0, money: 0 }); }],
-    ['its country', ({ s }) => { eliminate(s, LEAD); }],
+    ['its country', ({ w, s }) => { eliminate(w, s, LEAD); }],
     ['the help of the player', ({ s }) => { s.wars[0]!.helpers[0] = []; }],
   ])('a parley that has lost %s is dropped', (_, change) => {
     const game = board();

@@ -10,7 +10,7 @@
   "cavalryClass": "co-dong",
   "combat": {"eraLagPenalty":0.12,"stableBonus":0.2,"wallBonus":0.25,"moatBonus":0.12,"towerBonus":0.05,"defendStance":1.25,"attackStance":0.7,"militia":1000,"openMilitia":500,"capitalMilitia":2000,"luck":0.12,"jointMinMen":1000,"minMen":300,"breakUpMen":20,"captureMen":21,"wallDamageMin":6,"wallDamageMax":60,"wallDamagePerMan":0.0035,"menPerEngine":500,"bombardDamage":5,"bombardMax":45,"bombardRange":2,"closeWinBonus":1,"wallRepair":25,"shellMen":0.0015,"shellMilitia":0.005,"militiaRecovery":0.1},
   "supply": {"cutOffFirst":0.04,"cutOffStep":0.02,"cutOffMax":0.12,"surroundedPerProvince":0.03,"surroundedMax":0.12,"totalMax":0.2},
-  "peace": {"capitalBase":10,"provinceBase":2,"perBuilding":1,"maxBuildings":4,"menPerPoint":1000,"capitalProgress":0.5,"demandAt":0.8,"normalPriceUpTo":50,"truceTurns":35,"ceasefireMin":0.05,"ceasefireMax":0.95,"ceasefireRetry":3,"chancePerPoint":0.03},
+  "peace": {"capitalBase":10,"provinceBase":2,"perBuilding":1,"maxBuildings":4,"menPerPoint":1000,"capitalProgress":0.5,"demandAt":0.8,"normalPriceUpTo":50,"truceTurns":35,"ceasefireMin":0.05,"ceasefireMax":0.95,"ceasefireRetry":3,"chancePerPoint":0.03,"wearyAfter":10,"wearyPerTurn":0.03},
   "difficulty": {
     "easy": {"garrison":200,"chieftainMen":1000,"power":0.9},
     "normal": {"garrison":600,"chieftainMen":1500,"power":1},
@@ -86,6 +86,7 @@
   "vote": {"base":50,"perOpinion":0.5,"culture":15,"religion":10,"stabilityFrom":75,"perStability":0.4,"peoplePerPoint":3000,"peopleMax":15,"capital":15,"passAt":50,"step":10,"stepPrice":0.1,"stepMost":3,"maxAdded":20,"spareTurns":5,"maxWishes":3,"warnTurns":3},
   "calls": {"base":0.5,"perPoint":0.01,"attacked":0.2,"hatesThem":0.2,"friendOfThem":-0.4,"unjust":-0.15,"busy":-0.2,"outmatched":-0.2,"min":0.05,"max":0.95,"refused":-15,"retry":5,"joined":-20},
   "council": {"base":0.6,"goodShare":0.25,"goodFrom":0.5,"nothing":-0.3,"losing":0.2,"bled":0.15,"bledFrom":0.3,"hatesThem":-0.2,"min":0.05,"max":0.95,"passAbove":0.5,"mostWeight":0.5,"splitAfter":2,"retry":3},
+  "tyranny": {"justWar":5,"unjustWar":15,"perLandPercent":6,"calm":0.5,"resentedAt":50,"resentment":-2,"warnAt":75,"punishedAt":100,"afterPeace":20,"restrainedAt":80,"chancePerPoint":0.06,"demandAt":0.5},
   "tickets": {"start":2,"most":4,"every":5},
   "founding": {"extra":2,"people":30000,"buildings":["thanh","tuong","trai","cho"]},
   "boons": {

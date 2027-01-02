@@ -65,8 +65,8 @@ const relations: Rules['relations'] = {
     const { council: numbers, calls, relations: levels } = w.bundle.balance;
     const side = war.helpers[1].some(({ faction }) => faction === helper) ? 1 : 0;
     const seat = war.helpers[side].find(({ faction }) => faction === helper);
-    // To join the war has cost some friendliness, which is no hatred of old.
-    const before = opinionOf(w, s, helper, war.sides[otherOf(side)]) - calls.joined;
+    // To join the war has cost some friendliness, which is no hatred of old. To punish somebody costs none.
+    const before = opinionOf(w, s, helper, war.sides[otherOf(side)]) - (war.isPunitive ? 0 : calls.joined);
     const reasons = [
       { reason: 'base' as const, value: numbers.base, applies: true },
       { reason: 'goodShare' as const, value: numbers.goodShare, applies: points > 0 && gets >= numbers.goodFrom * points },

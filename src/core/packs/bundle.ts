@@ -5,7 +5,7 @@ import { decodeRaster } from './raster.ts';
 import type { PackSource } from './source.ts';
 import { checkPictures, checkStoryCodes, readHeroes, readStories, type StoryPack } from './stories.ts';
 import {
-  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, CALL_NUMBERS, COUNCIL_NUMBERS, VOTE_NUMBERS, BATTLE_KINDS, TERRAINS, TOWN_LOOKS, TOWN_LOTS, WHOLE_KINDS, withNeeds,
+  ALLIANCE_NUMBERS, ASSIMILATION_NUMBERS, BOON_KINDS, BUILDING_ROLES, CHIEFTAIN_NUMBERS, COMBAT_NUMBERS, CUT_KINDS, DIFFICULTIES, DIFFICULTY_NUMBERS, ECONOMY_NUMBERS, MAX_RANKS, PEACE_NUMBERS, RAISE_NUMBERS, RECOVERY_NUMBERS, RELATION_NUMBERS, STABILITY_NUMBERS, START_NUMBERS, SUPPLY_NUMBERS, TAX_LEVELS, VASSAL_NUMBERS, CALL_NUMBERS, COUNCIL_NUMBERS, TYRANNY_NUMBERS, VOTE_NUMBERS, BATTLE_KINDS, TERRAINS, TOWN_LOOKS, TOWN_LOTS, WHOLE_KINDS, withNeeds,
 } from './types.ts';
 import type {
   Balance, Boon, Bundle, Calendar, Campaign, Catalog, Chieftains, Construction, Culture, Faction, FlagKit, FlagPart, Founding, Link, MapPack, Numbers, PackEntry, PackIssue, PackType, Point, Raster, Rank, SizeMark, Starts, SymbolStyle, Tile, Unification, UnitsPack,
@@ -344,6 +344,17 @@ function readTickets(value: unknown, check: Checker): Balance['tickets'] {
   return { start, most, every: check.integer(json.every, 'tickets.every', 1, 999) };
 }
 
+const MOST_RESENTED = 100;
+/** Levels lie between 0 and 100, and only the change of friendliness may be negative. */
+function readTyranny(value: unknown, check: Checker): Balance['tyranny'] {
+  const numbers = readNumbers(check, value, 'tyranny', TYRANNY_NUMBERS, true);
+  for (const key of TYRANNY_NUMBERS) if (key !== 'resentment' && numbers[key] < 0) check.error(`tyranny.${key}`, 'Cần số từ 0 trở lên.');
+  for (const key of ['resentedAt', 'warnAt', 'punishedAt', 'afterPeace', 'restrainedAt'] as const) if (numbers[key] > MOST_RESENTED) check.error(`tyranny.${key}`, 'Cần số từ 0 đến 100.');
+  if (numbers.demandAt > 1) check.error('tyranny.demandAt', 'Cần số từ 0 đến 1.');
+  if (numbers.afterPeace >= numbers.punishedAt) check.error('tyranny.afterPeace', 'Phải nhỏ hơn punishedAt, nếu không thì bị thảo phạt mãi.');
+  return numbers;
+}
+
 const MOST_FOUNDED = 99;
 function readFounding(value: unknown, check: Checker): Founding {
   const json = check.record(value, 'founding');
@@ -403,6 +414,7 @@ function readBalance({ json, check }: Document): Balance {
     vote: readNumbers(check, json.vote, 'vote', VOTE_NUMBERS),
     calls: readNumbers(check, json.calls, 'calls', CALL_NUMBERS, true),
     council: readNumbers(check, json.council, 'council', COUNCIL_NUMBERS, true),
+    tyranny: json.tyranny === undefined ? null : readTyranny(json.tyranny, check),
     boons: json.boons === undefined ? {} : check.dictionary(json.boons, 'boons', (v, path) => readBoon(v, path, check)),
     founding: json.founding === undefined ? null : readFounding(json.founding, check),
   };

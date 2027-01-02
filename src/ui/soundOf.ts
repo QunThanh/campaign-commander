@@ -12,7 +12,7 @@ export const EFFECTS: readonly SoundId[] = SOUNDS.filter((id) => !['opening', 'v
 /** A sound that goes with a picture, `after` ms from its beginning. */
 export interface Cue { id: SoundId; after: number }
 
-const SCENE_SOUNDS: Partial<Record<SceneId, SoundId>> = { war: 'war', truce: 'peace', allied: 'ally', sworn: 'vassal', call: 'war', called: 'declare' };
+const SCENE_SOUNDS: Partial<Record<SceneId, SoundId>> = { war: 'war', punished: 'war', truce: 'peace', allied: 'ally', sworn: 'vassal', call: 'war', called: 'declare' };
 
 /** The sound of a pop-up. `hasRung`: whether the small gong was heard this turn already. */
 export function stopSound({ scene }: Stop, hasRung: boolean): SoundId | null {

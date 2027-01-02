@@ -571,7 +571,7 @@ test('large numbers of a late game fit beside the button that ends the turn, in 
   });
   await expect(panel(page).getByRole('img', { name: /^Tiền: 123\.456/ })).toBeVisible();
   // Also right before and after the widths at which the bar changes.
-  for (const width of [960, 1080, 1081, 1200, 1201, 1280, 1420, 1421]) {
+  for (const width of [960, 1080, 1081, 1270, 1271, 1280, 1490, 1491]) {
     await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, 600), width);
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
     const stats = (await page.locator('.stats').boundingBox())!;

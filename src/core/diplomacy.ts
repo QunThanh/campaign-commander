@@ -13,11 +13,18 @@ export const lordOf = (s: GameState, faction: number): number | null => s.factio
 export const headOf = (s: GameState, faction: number): number => lordOf(s, faction) ?? faction;
 export const vassalsOf = (s: GameState, lord: number): number[] => s.factions.flatMap((faction, i) => (faction.lord === lord && faction.alive ? [i] : []));
 
-/** Of one group, or of two whose heads are allied. */
-export function friendly(s: GameState, a: number, b: number): boolean {
+/** Whether a group is among those who punish somebody in this war. */
+const punishesIn = (s: GameState, war: War, head: number): boolean => headOf(s, war.sides[0]) === head || war.helpers[0].some(({ faction }) => faction === head);
+/** Whether two heads of groups punish the same country. Asked very often, and there is hardly ever such a war. */
+const punishTogether = (s: GameState, a: number, b: number): boolean => s.wars.some((war) => war.isPunitive === true && punishesIn(s, war, a) && punishesIn(s, war, b));
+
+/** Of one group, or of two whose heads are allied. Those who only punish somebody together are not. */
+export function bound(s: GameState, a: number, b: number): boolean {
   const [first, second] = [headOf(s, a), headOf(s, b)];
   return first === second || allied(s, first, second);
 }
+/** Of one side: bound to each other, or punishing somebody together. */
+export const friendly = (s: GameState, a: number, b: number): boolean => bound(s, a, b) || punishTogether(s, headOf(s, a), headOf(s, b));
 /** Everybody a country fights together with. */
 export const friendsOf = (s: GameState, faction: number): number[] => s.factions.flatMap(({ alive }, i) => (alive && i !== faction && friendly(s, i, faction) ? [i] : []));
 
@@ -45,6 +52,9 @@ export const otherOf = (side: Side): Side => (side === 0 ? 1 : 0);
 /** The side of one of the two main countries. */
 export const sideOfMain = (war: War, main: number): Side => (war.sides[0] === main ? 0 : 1);
 
+/** Whom a war punishes, or null when it is like any other. It is always the second side. */
+export const punishedIn = (war: War): number | null => (war.isPunitive ? war.sides[1] : null);
+
 /** Factions of those who help a side, without the main country and without vassals. */
 export const helpedBy = (_s: GameState, war: War, side: Side): number[] => war.helpers[side].map(({ faction }) => faction);
 
@@ -65,6 +75,9 @@ function areOpposed(s: GameState, war: War, a: number, b: number): boolean {
   const [first, second] = [sideOf(s, war, a), sideOf(s, war, b)];
   return first !== null && second !== null && first !== second;
 }
+
+/** Whether one of two countries is punished and the other, or its lord, among those who do it. */
+export const punishmentBetween = (s: GameState, a: number, b: number): boolean => s.wars.some((war) => war.isPunitive === true && areOpposed(s, war, a, b));
 
 /** Whether any country of one group fights against any of the other. */
 export const groupsAtWar = (s: GameState, a: number, b: number): boolean => s.wars.some((war) => areOpposed(s, war, a, b));
@@ -124,11 +137,11 @@ function settleCredit(s: GameState, war: War, side: Side, { faction, men, lost }
   lord.lost += lost;
 }
 
-/** Looks at every helper again: whoever is gone, obeys somebody, is no longer an ally of the side it helps, or has become a friend of the other side or made peace with it helps no more. */
+/** Looks at every helper again: whoever is gone, obeys somebody, is no longer an ally of the side it helps, unless they punish somebody together, or has become a friend of the other side or made peace with it helps no more. */
 export function dropHelpers(s: GameState): void {
   for (const war of s.wars) for (const side of SIDES) {
     const [ours, theirs] = [headOf(s, war.sides[side]), headOf(s, war.sides[otherOf(side)])];
-    const stays = ({ faction }: Helper) => s.factions[faction]?.alive === true && lordOf(s, faction) === null && allied(s, faction, ours) && !friendly(s, faction, theirs) && !truceBetween(s, faction, war.sides[otherOf(side)]);
+    const stays = ({ faction }: Helper) => s.factions[faction]?.alive === true && lordOf(s, faction) === null && (war.isPunitive === true || allied(s, faction, ours)) && !friendly(s, faction, theirs) && !truceBetween(s, faction, war.sides[otherOf(side)]);
     const gone = war.helpers[side].filter((helper) => !stays(helper));
     if (gone.length === 0) continue;
     war.helpers[side] = war.helpers[side].filter(stays);
@@ -162,7 +175,8 @@ export function principalOf(s: GameState, faction: number, enemy: number): numbe
 export function foesGained(s: GameState, lord: number, vassal: number): number[] {
   const factions = s.factions.map((faction, i) => (i === vassal ? { ...faction, lord } : faction.lord === vassal ? { ...faction, lord: null } : faction));
   const before = { ...s, truces: [] };
-  const wars = structuredClone(s.wars.filter(({ sides }) => !isPair(sides, lord, vassal)));
+  // Whoever obeys leads no punishment any more: another goes on with it, and helps nobody by that.
+  const wars = structuredClone(s.wars.filter((war) => !isPair(war.sides, lord, vassal) && !(war.isPunitive && war.sides[0] === vassal)));
   const after = { ...before, factions, alliances: s.alliances.filter(({ sides }) => !sides.includes(vassal)), wars };
   dropHelpers(after);
   return s.factions.flatMap(({ alive }, i) => (alive && i !== vassal && hostile(after, lord, i) && !hostile(before, lord, i) ? [i] : []));

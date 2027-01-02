@@ -24,6 +24,8 @@ describe('what stops the time', () => {
 
   test.each<TurnEvent>([
     { type: 'warDeclared', by: foe, on: me, just: true },
+    { type: 'punished', faction: me, leader: foe, helpers: [other] },
+    { type: 'tyrannyWarning', faction: me },
     { type: 'becameEnemy', faction: foe, ours: me, theirs: other },
     { type: 'allianceEnded', sides: [foe, me], by: foe },
     { type: 'ceasefireOffered', by: foe, to: me, refused: false, terms: null },
@@ -56,6 +58,8 @@ describe('what stops the time', () => {
   ])('$type that has to do with the player', (event) => expect(stops(event)).toEqual([event]));
 
   test.each<TurnEvent>([
+    { type: 'punished', faction: foe, leader: me, helpers: [other] },
+    { type: 'tyrannyWarning', faction: foe },
     { type: 'warDeclared', by: foe, on: other, just: true },
     { type: 'joinedWar', faction: other, by: foe, on: me },
     { type: 'allianceEnded', sides: [foe, other], by: foe },

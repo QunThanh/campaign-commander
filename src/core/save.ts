@@ -53,7 +53,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
       homes: Object.fromEntries(Object.entries(one.homes).map(([index, weight]) => [province(Number(index)), weight])),
     })),
     nextCorpsId: s.nextCorpsId,
-    wars: s.wars.map((war) => ({ sides: sides(war.sides), since: war.since, stakes: war.stakes.map(stake), helpers: war.helpers.map((list) => list.map((one) => ({ ...one, faction: faction(one.faction) }))), quiet: war.quiet, ...(war.isUnjust ? { isUnjust: true } : {}) })),
+    wars: s.wars.map((war) => ({ sides: sides(war.sides), since: war.since, stakes: war.stakes.map(stake), helpers: war.helpers.map((list) => list.map((one) => ({ ...one, faction: faction(one.faction) }))), quiet: war.quiet, ...(war.isUnjust ? { isUnjust: true } : {}), ...(war.isPunitive ? { isPunitive: true } : {}) })),
     alliances: s.alliances.map((one) => ({ ...pact(one), since: one.since })), truces: s.truces.map(pact), refusals: s.refusals.map((one) => ({ ...pact(one), ...(one.isRenewal ? { isRenewal: true } : {}), ...(one.isCall ? { isCall: true } : {}) })),
     opinions: Object.entries(s.opinions).map(([key, value]) => ({ sides: sides(pairOf(key)), value })),
     efforts: s.efforts.map((one) => ({ ...one, from: faction(one.from), to: faction(one.to) })),
@@ -278,7 +278,7 @@ class Reader {
       // Older games are read by oldHelpers(), when everything else is known.
       helpers: json.helpers === undefined ? [[], []] : this.both<Helper[]>(json.helpers, `${path}.helpers`, (list, at) => this.check.list(list, at, this.helper), []),
       quiet: json.quiet === undefined ? [0, 0] : this.both(json.quiet, `${path}.quiet`, this.count, 0),
-      ...(json.isUnjust === true ? { isUnjust: true } : {}),
+      ...(json.isUnjust === true ? { isUnjust: true } : {}), ...(json.isPunitive === true ? { isPunitive: true } : {}),
     };
   };
 
@@ -394,6 +394,7 @@ class Reader {
       debt: json.debt === undefined ? 0 : this.count(json.debt, `${path}.debt`),
       isSinking: json.isSinking === undefined ? false : this.flag(json.isSinking, `${path}.isSinking`),
       tickets: json.tickets === undefined ? this.balance.tickets.start : this.count(json.tickets, `${path}.tickets`),
+      tyranny: this.percent(json.tyranny, `${path}.tyranny`),
       ...(json.king === undefined ? {} : { king: this.check.text(json.king, `${path}.king`) }), ...(json.flag === undefined ? {} : { flag: this.ownFlag(json.flag, `${path}.flag`) }),
     };
   };
@@ -445,6 +446,14 @@ class Reader {
     const stability = this.amount(value, path);
     if (stability > MOST_STABLE) this.check.error(path, 'more than content');
     return stability;
+  }
+
+  /** How resented a country is. Nobody was in older games. */
+  private percent(value: unknown, path: string): number {
+    if (value === undefined) return 0;
+    const found = this.amount(value, path);
+    if (found > 100) this.check.error(path, 'more than everything');
+    return found;
   }
 
   /** What the war has done to a province. Older games did not remember it: nothing. */

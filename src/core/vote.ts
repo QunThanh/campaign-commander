@@ -14,7 +14,7 @@ export function joinProvinces(w: World, s: GameState, by: number, of: number, pr
   if (provinces.length === 0) return [];
   if (provincesOf(s, of).every((province) => provinces.includes(province))) {
     const { provinces: joined, men } = handOver(s, of, by, 'joined');
-    return [{ type: 'annexed', by, of, provinces: joined, men }, ...eliminate(s, of)];
+    return [{ type: 'annexed', by, of, provinces: joined, men }, ...eliminate(w, s, of)];
   }
   for (const province of provinces) changeHands(s, province, { owner: by + 1, how: 'joined', ...(s.occupier[province] === by + 1 ? { occupier: 0 } : {}) });
   moveCapital(w, s, of);

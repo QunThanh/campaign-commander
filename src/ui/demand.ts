@@ -1,5 +1,5 @@
 import { isOpen, seatsOf, type Seat } from '../core/council.ts';
-import { warBetween } from '../core/diplomacy.ts';
+import { punishedIn, warBetween } from '../core/diplomacy.ts';
 import { isWeaker } from '../core/vassals.ts';
 import { connectedOf, demandProblem, priceOf, provincesOf, wouldOutgrow, type DemandProblem } from '../core/peace.ts';
 import type { World } from '../core/rules.ts';
@@ -110,7 +110,7 @@ export function viewDraft(w: World, s: GameState, draft: Draft): DraftView | nul
   const problem = demandProblem(w, s, war, main, demand);
   const { points } = w.rules.peace.score(w, s, war, main);
   return {
-    parts, price: open?.price ?? 0, points: open?.points ?? 0, vassalPrice: w.rules.peace.vassalPrice(w, points), canObey: parley === null && isWeaker(w, s, from, s.player),
+    parts, price: open?.price ?? 0, points: open?.points ?? 0, vassalPrice: w.rules.peace.vassalPrice(w, points), canObey: parley === null && !war.isPunitive && isWeaker(w, s, from, s.player),
     problem, outgrows: problem === null && demand.vassal === true && wouldOutgrow(w, s, war, main, demand), addable: new Set(land.filter(isAddable)),
   };
 }
@@ -153,22 +153,25 @@ export const talksOf = ({ by, on, terms }: Parley): TermsDraft => ({
   to: on, parley: by, take: terms?.take ?? [], give: terms?.give ?? [], asked: Math.max(0, terms?.money ?? 0), offered: Math.max(0, -(terms?.money ?? 0)),
   helped: Object.fromEntries((terms?.helped ?? []).map(({ faction, money }) => [faction, money])),
 });
-/** `value` is what is asked for and `lead` by how much that side is ahead, both in points; `chance` that they agree. `seats`: how the own side will vote, empty when nobody is asked. */
-export interface TermsView { terms: Terms; takeable: number[]; giveable: number[]; value: number; lead: number; chance: number; seats: Seat[]; problem: TermsProblem | null }
+/** `value` is what is asked for and `lead` by how much that side is ahead, both in points; `chance` that they agree. `seats`: how the own side will vote, empty when nobody is asked. Whoever is punished may not ask for anything (`mayAsk`), and whoever punishes may not give (`mayGive`). */
+export interface TermsView { terms: Terms; takeable: number[]; giveable: number[]; value: number; lead: number; chance: number; seats: Seat[]; mayAsk: boolean; mayGive: boolean; problem: TermsProblem | null }
 
 /** Provinces of the other side that the own one holds, those of the main country that the other side holds, and who helps it. */
-function tableOf(s: GameState, { to, parley }: TermsDraft): { takeable: number[]; giveable: number[]; helpers: number[] } {
+function tableOf(s: GameState, { to, parley }: TermsDraft): { takeable: number[]; giveable: number[]; helpers: number[]; mayAsk: boolean; mayGive: boolean } {
   const war = warOf(s, to, parley);
   const main = parley ?? s.player;
-  return war ? { takeable: heldFrom(s, war, to), giveable: heldFrom(s, war, main), helpers: partyOf(s, war, main).slice(1) } : { takeable: [], giveable: [], helpers: [] };
+  if (!war) return { takeable: [], giveable: [], helpers: [], mayAsk: false, mayGive: false };
+  const punished = punishedIn(war);
+  const [mayAsk, mayGive] = [punished !== main, punished !== to];
+  return { takeable: mayAsk ? heldFrom(s, war, to) : [], giveable: mayGive ? heldFrom(s, war, main) : [], helpers: partyOf(s, war, main).slice(1), mayAsk, mayGive };
 }
 
 /** The terms as they would be offered, without land that is no longer held. */
 export function termsOf(s: GameState, draft: TermsDraft): Terms {
   const { take, give, asked, offered } = draft;
-  const { takeable, giveable, helpers } = tableOf(s, draft);
+  const { takeable, giveable, helpers, mayAsk, mayGive } = tableOf(s, draft);
   const helped = helpers.map((faction) => ({ faction, money: draft.helped[faction] ?? 0 })).filter(({ money }) => money !== 0);
-  return { take: takeable.filter((province) => take.includes(province)), give: giveable.filter((province) => give.includes(province)), money: asked - offered, ...(helped.length > 0 ? { helped } : {}) };
+  return { take: takeable.filter((province) => take.includes(province)), give: giveable.filter((province) => give.includes(province)), money: (mayAsk ? asked : 0) - (mayGive ? offered : 0), ...(helped.length > 0 ? { helped } : {}) };
 }
 
 /** What terms are worth and how likely they are to be accepted, or null when that war is over. */
@@ -178,13 +181,13 @@ export function viewTerms(w: World, s: GameState, draft: TermsDraft): TermsView 
   if (!war) return null;
   const main = parley ?? s.player;
   const terms = termsOf(s, draft);
-  const { takeable, giveable, helpers } = tableOf(s, draft);
+  const { takeable, giveable, helpers, mayAsk, mayGive } = tableOf(s, draft);
   const [value, lead] = [valueOf(w, s, war, main, terms), leadOf(w, s, war, main)];
   const isMoney = [asked, offered, ...(terms.helped ?? []).map(({ money }) => money)].every((money) => Number.isInteger(money) && money >= 0);
   // Whether an ally may offer peace now is its own business.
   const problem = parley === null ? termsProblem(w, s, main, to, terms) : signProblem(w, s, main, to, terms);
   return {
-    terms, value, lead, takeable, giveable, chance: w.rules.peace.termsChance(w, s, main, to, value, lead), seats: helpers.length > 0 ? seatsOf(w, s, war, main, terms) : [], problem: isMoney ? problem : 'badMoney',
+    terms, value, lead, takeable, giveable, mayAsk, mayGive, chance: w.rules.peace.termsChance(w, s, main, to, value, lead), seats: helpers.length > 0 ? seatsOf(w, s, war, main, terms) : [], problem: isMoney ? problem : 'badMoney',
   };
 }
 

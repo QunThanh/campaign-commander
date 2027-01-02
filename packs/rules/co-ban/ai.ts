@@ -1,9 +1,9 @@
 import { assimilate, isWorthAssimilating } from '../../../src/core/assimilation.ts';
-import { enemiesOf, fightersOf, friendly, friendsOf, helpedBy, hostile, warBetween } from '../../../src/core/diplomacy.ts';
+import { bound, enemiesOf, fightersOf, friendly, helpedBy, hostile, punishedIn, warBetween } from '../../../src/core/diplomacy.ts';
 import { bombardTargets } from '../../../src/core/bombard.ts';
 import { sendHome, taxWait, wagesOf } from '../../../src/core/economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nearest, planOf, routeOf } from '../../../src/core/march.ts';
-import { connectedOf, demandProblem, priceOf, provincesOf, signPeace } from '../../../src/core/peace.ts';
+import { connectedOf, demandProblem, hasPrevailed, mayDemand, priceOf, provincesOf, signPeace } from '../../../src/core/peace.ts';
 import { random } from '../../../src/core/random.ts';
 import { corpsLimit, isHome, raiseCorps, reinforce, roomIn } from '../../../src/core/recruit.ts';
 import type { TaxLevel } from '../../../src/core/packs/types.ts';
@@ -18,7 +18,7 @@ import { affordable, buildingPlans, facesWalls, homesOf, purses, RESERVE_TURNS, 
 import { answerVotes, court, renewPacts } from './lib/court.ts';
 import { embarks, fleetRoom, landingFor, portsOf, seaOrder } from './lib/fleet.ts';
 import { pickWars, relate, seekProtectors } from './lib/rivals.ts';
-import { meansOf } from './peace.ts';
+import { meansAgainst } from './peace.ts';
 
 // How much stronger than the defence an attacker wants to be.
 const AGAINST_ENEMY = 1.1;
@@ -344,9 +344,14 @@ function demandLand(w: World, s: GameState): TurnEvent[] {
   const events: TurnEvent[] = [];
   for (const war of [...s.wars]) for (const winner of war.sides) {
     if (winner === s.player || !s.wars.includes(war)) continue;
+    if (punishedIn(war) === winner) {
+      if (hasPrevailed(w, s, war, winner)) events.push(...proposeCeasefire(w, s, winner, war.sides[0]));
+      continue;
+    }
     const { progress } = w.rules.peace.score(w, s, war, winner);
-    if (progress < w.bundle.balance.peace.demandAt) continue;
-    const demand = claims(w, s, war, winner);
+    if (!mayDemand(w, s, war, winner)) continue;
+    // A chieftain holds its seat: a long war may end for it, but it takes nothing.
+    const demand = s.factions[winner]?.kind === 'chieftain' ? { provinces: [], men: 0, money: 0 } : claims(w, s, war, winner);
     // Without anything to gain it fights on until there is nothing left to win either.
     if (progress < 1 && ![demand, ...(demand.shares ?? [])].some(({ provinces }) => provinces.length > 0)) continue;
     if (needsPlayer(s, war, winner)) {
@@ -367,6 +372,8 @@ export function bestTerms(w: World, s: GameState, war: War, by: number, isGiving
   const lead = leadOf(w, s, war, by);
   if (!isGivingIn && lead < WORTH_ASKING) return null;
   const [taker, loser, limit] = isGivingIn ? [other, by, -lead] : [by, other, lead];
+  // Nobody gives anything to whoever is punished.
+  if (punishedIn(war) === taker) return null;
   // Whoever helps gets no more than it has earned.
   const budgets = new Map(partyOf(s, war, taker).slice(1).map((faction) => [faction, pointsOf(w, s, war, faction)]));
   const price = (province: number) => w.rules.peace.landPrice(w, war, loser, province);
@@ -392,18 +399,17 @@ function yieldTo(w: World, s: GameState, war: War, by: number, other: number): T
 
 /** Whoever is ahead asks for land. Against the player only the hopeless give in. Between two of the computer the weaker one does, or they would fight for ever. */
 function giveUp(w: World, s: GameState): TurnEvent[] {
-  const strength = meansOf(w, s, s.player);
   const toPlayer = enemiesOf(s, s.player).flatMap((enemy) => {
     const war = warBetween(s, enemy, s.player);
     if (!war || s.turn - war.since < FOUGHT_ENOUGH || random(s) >= OFFER_CHANCE) return [];
     const wish = bestTerms(w, s, war, enemy, false);
     if (wish) return proposeTerms(w, s, enemy, s.player, wish);
-    return strength < HOPELESS * meansOf(w, s, enemy) ? [] : yieldTo(w, s, war, enemy, s.player);
+    return meansAgainst(w, s, s.player, enemy) < HOPELESS * meansAgainst(w, s, enemy, s.player) ? [] : yieldTo(w, s, war, enemy, s.player);
   });
   const others = s.wars.filter(({ sides, since }) => !sides.includes(s.player) && s.turn - since >= FOUGHT_ENOUGH);
   return [...toPlayer, ...others.flatMap((war) => {
     const [a, b] = war.sides;
-    const [weaker, stronger] = meansOf(w, s, a) <= meansOf(w, s, b) ? [a, b] : [b, a];
+    const [weaker, stronger] = meansAgainst(w, s, a, b) <= meansAgainst(w, s, b, a) ? [a, b] : [b, a];
     const [begs, asks] = [random(s) < CEASEFIRE_CHANCE, random(s) < OFFER_CHANCE];
     if (asks) {
       const wish = bestTerms(w, s, war, stronger, false);
@@ -445,12 +451,12 @@ const ai: Rules['ai'] = {
   orders(w, s) {
     withCorpsIndex(s, () => {
       const guarding = guards(s);
-      const others = s.factions.flatMap((faction, i) => (faction.alive && !friendly(s, i, s.player) ? [i] : []));
+      const others = s.factions.flatMap((faction, i) => (faction.alive && !bound(s, i, s.player) ? [i] : []));
       const room = roomMakers(w, s, guarding, others);
       const fleet = fleetOf(w, s);
       const plan = planAssaults(w, s, (corps) => !room.has(corps.id) && !guarding.has(corps.id) && isFit(w, s, corps));
       for (const corps of s.corps) {
-        if (corps.engaged || friendly(s, corps.faction, s.player)) continue;
+        if (corps.engaged || bound(s, corps.faction, s.player)) continue;
         corps.order = fleet.keep(corps, room.get(corps.id) ?? plan.get(corps.id) ?? lordOrder(w, s, corps, guarding.has(corps.id), fleet));
       }
       ai.joinPlayer(w, s);
@@ -458,7 +464,8 @@ const ai: Rules['ai'] = {
   },
 
   joinPlayer(w, s) {
-    const allies = friendsOf(s, s.player);
+    // Those who only punish somebody together with the player make their own plans.
+    const allies = s.factions.flatMap(({ alive }, i) => (alive && i !== s.player && bound(s, i, s.player) ? [i] : []));
     if (allies.length === 0) return;
     withCorpsIndex(s, () => {
       const guarding = guards(s);

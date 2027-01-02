@@ -96,6 +96,8 @@ export interface Setup {
   helpers?: string[];
   /** "lord-vassal" */
   vassals?: string[];
+  /** Countries are resented and punished for conquests; without it the rules are as if there was no such thing. */
+  tyrants?: boolean;
   /** Use the shipped computer player instead of an idle one. */
   thinking?: boolean;
 }
@@ -138,7 +140,7 @@ export function testGame(setup: Setup): TestGame {
   const f = (id: string) => names.indexOf(id);
   const lands = names.map((name) => (setup.factions[name] ?? '').split(/\s+/).filter(Boolean));
   const factions: Faction[] = names.map((id, i) => ({
-    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false,
+    id, name: id, color: '#112233', kind: setup.chieftains?.includes(id) ? 'chieftain' : 'major', capital: lands[i]?.[0] === undefined ? 0 : p(lands[i][0]), alive: true, culture: 'one', taxLevel: 'normal', taxed: { level: 'normal', turns: 5 }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false, tyranny: 0,
     money: setup.chieftains?.includes(id) ? 0 : (setup.money?.[id] ?? 1_000_000), tickets: setup.tickets?.[id] ?? 99,
   }));
   const owner = map.provinces.map((province) => lands.findIndex((list) => list.includes(province.id)) + 1);
@@ -154,7 +156,7 @@ export function testGame(setup: Setup): TestGame {
       buildings: Object.fromEntries(map.provinces.map((province, i) => [province.id, buildings[i] ?? []])),
       population: Object.fromEntries(map.provinces.map(({ id }, i) => [id, people[i] ?? 0])),
     },
-    map, hills: null, outlines: {}, rasters: [], balance: testBalance(),
+    map, hills: null, outlines: {}, rasters: [], balance: { ...testBalance(), ...(setup.tyrants ? {} : { tyranny: null }) },
     units: {
       eras: [{ id: 'now', name: 'Now' }],
       classes: Object.keys(CLASSES).map((id) => ({ id, name: id, eras: { now: id } })),

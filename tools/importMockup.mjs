@@ -231,7 +231,7 @@ json('rules/co-ban/balance.json', {
   },
   peace: {
     capitalBase: 10, provinceBase: 2, perBuilding: 1, maxBuildings: 4, menPerPoint: 1000, capitalProgress: 0.5, demandAt: 0.8, normalPriceUpTo: 50,
-    truceTurns: 35, ceasefireMin: 0.05, ceasefireMax: 0.95, ceasefireRetry: 3, chancePerPoint: 0.03,
+    truceTurns: 35, ceasefireMin: 0.05, ceasefireMax: 0.95, ceasefireRetry: 3, chancePerPoint: 0.03, wearyAfter: 10, wearyPerTurn: 0.03,
   },
   difficulty: {
     easy: { garrison: 200, chieftainMen: 1000, power: 0.9 }, normal: { garrison: 600, chieftainMen: 1500, power: 1 },
@@ -302,6 +302,8 @@ json('rules/co-ban/balance.json', {
     base: 0.6, goodShare: 0.25, goodFrom: 0.5, nothing: -0.3, losing: 0.2, bled: 0.15, bledFrom: 0.3, hatesThem: -0.2, min: 0.05, max: 0.95,
     passAbove: 0.5, mostWeight: 0.5, splitAfter: 2, retry: 3,
   },
+  // What conquests cost, and when others go to war together against a country.
+  tyranny: { justWar: 5, unjustWar: 15, perLandPercent: 6, calm: 0.5, resentedAt: 50, resentment: -2, warnAt: 75, punishedAt: 100, afterPeace: 20, restrainedAt: 80, chancePerPoint: 0.06, demandAt: 0.5 },
   // Whatever a country begins with another one costs a ticket.
   tickets: { start: 2, most: 4, every: 5 },
   // A country of the player's own on empty land: provinces besides its capital, and what the capital has at least.

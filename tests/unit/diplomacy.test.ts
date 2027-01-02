@@ -283,7 +283,7 @@ describe('helpers in a war', () => {
   });
 
   test.each<[string, (game: ReturnType<typeof testGame>) => void]>([
-    ['is gone', ({ s }) => { eliminate(s, ALLY); }],
+    ['is gone', ({ w, s }) => { eliminate(w, s, ALLY); }],
     ['obeys somebody', ({ w, s }) => { swear(w, s, FAR, ALLY, true); }],
     ['is no ally any more', ({ w, s }) => { breakAlliance(w, s, ME, ALLY); }],
     ['is an ally of the other side as well', ({ s }) => { s.alliances.push({ sides: [ALLY, FOE], until: 99, since: 0 }); dropHelpers(s); }],

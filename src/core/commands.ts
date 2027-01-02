@@ -1,8 +1,8 @@
 import { startAnnexation, type AnnexProblem } from './annex.ts';
 import { assimilate, assimilateAll, stopAssimilation, type AssimilationProblem } from './assimilation.ts';
 import { bombardProblem, type BombardProblem } from './bombard.ts';
-import { answerCall, callAllies, callProblem, type CallProblem } from './calls.ts';
-import { allied, friendly, isHelping, lordOf, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
+import { answerCall, callAllies, callProblem, openCalls, type CallProblem } from './calls.ts';
+import { allied, friendly, headOf, isHelping, lordOf, punishmentBetween, recentlyRefused, truceBetween, warBetween } from './diplomacy.ts';
 import { rememberPeak, taxWait } from './economy.ts';
 import { attackable, canCapture, heldByFriend, routeOf } from './march.ts';
 import type { TaxLevel } from './packs/types.ts';
@@ -64,7 +64,7 @@ export type Command =
 export type Problem =
   | DemandProblem | 'gameOver' | 'noCorps' | 'engaged' | 'badTarget' | 'friendly' | 'notFriendly' | 'needsWar' | 'noRoute' | 'atSea' | 'hasEngines' | 'tooFew' | 'tooFewToAttack' | 'notYours'
   | RaiseProblem | ReinforceProblem | BombardProblem | 'atWar' | 'notAtWar' | 'truce' | 'allysVassal' | 'notAllied' | PactProblem | VassalProblem | AnnexProblem | VoteProblem | 'notAnnexing'
-  | CallProblem | 'helping' | EffortProblem | TermsProblem | RenewProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept' | 'noTicket';
+  | CallProblem | 'helping' | 'punishingTogether' | EffortProblem | TermsProblem | RenewProblem | WorkProblem | AssimilationProblem | 'notActing' | 'tooSoon' | 'noOffer' | 'notDamaged' | 'taxKept' | 'noTicket';
 
 type Result = TurnEvent[] | Problem;
 
@@ -161,7 +161,8 @@ export function warProblem(s: GameState, on: number): Problem | null {
   if (warBetween(s, s.player, on)) return 'atWar';
   if (lordOf(s, on) === s.player) return 'ownVassal';
   if (allied(s, s.player, on)) return 'alreadyAllied';
-  if (friendly(s, s.player, on)) return 'allysVassal';
+  if (punishmentBetween(s, s.player, on)) return 'atWar';
+  if (friendly(s, s.player, on)) return allied(s, s.player, headOf(s, on)) ? 'allysVassal' : 'punishingTogether';
   if (truceBetween(s, s.player, on)) return 'truce';
   if (isHelping(s, s.player, on)) return 'helping';
   return canDeclareWar(s, s.player, on) ? null : 'badTarget';
@@ -175,7 +176,7 @@ function callThem(w: World, s: GameState, on: number, allies: readonly number[])
 }
 
 function answerThem(w: World, s: GameState, from: number, on: number, accept: boolean): Result {
-  const isOpen = s.calls.some((call) => call.from === from && call.on === on) && callProblem(w, s, from, s.player, on) === null;
+  const isOpen = openCalls(s).some((call) => call.from === from && call.on === on);
   return isOpen ? answerCall(w, s, from, on, accept) : 'noOffer';
 }
 

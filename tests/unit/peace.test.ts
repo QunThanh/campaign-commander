@@ -287,8 +287,8 @@ test('a player that lost its capital plays on from another province, and has los
 });
 
 test('eliminate removes alliances', () => {
-  const { s } = testGame({ links: 'a-b', factions: { me: 'a', ally: 'b' }, alliances: ['me-ally'] });
-  eliminate(s, 1);
+  const { w, s } = testGame({ links: 'a-b', factions: { me: 'a', ally: 'b' }, alliances: ['me-ally'] });
+  eliminate(w, s, 1);
   expect([s.alliances, s.factions[1]?.alive]).toEqual([[], false]);
 });
 

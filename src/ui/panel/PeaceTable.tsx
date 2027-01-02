@@ -2,9 +2,11 @@ import { warBetween } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import { Banner } from '../art.tsx';
 import { setPart, toggleProvince, type Draft, type DraftView } from '../demand.ts';
+import { gainInWar } from '../tyranny.ts';
 import { foesWords, numberWords, PROBLEM_WORDS, placeName, pointWords, takenWords, TEXT } from '../words.ts';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { ShareTabs } from './ShareTabs.tsx';
+import { TyrannyBar } from './Tyranny.tsx';
 
 interface Props {
   game: Game;
@@ -44,8 +46,10 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
     return [held, other ? TEXT.peace.partOf(inside(other.faction)) : ''].filter(Boolean).join(', ');
   };
 
+  const mine = view.parts.find(({ faction }) => faction === player)?.provinces ?? [];
   const foot = (
     <>
+      {war.isPunitive ? <p className="muted">{TEXT.tyranny.free}</p> : <TyrannyBar game={game} faction={player} name={TEXT.tyranny.grows} gain={gainInWar.land(world, state, war, mine)} />}
       <Tiles tiles={[{ name: TEXT.peace.price, value: pointWords(view.price) }, { name: TEXT.peace.points, value: pointWords(view.points) }, { name: TEXT.peace.left, value: pointWords(view.points - view.price) }]} />
       {why && <p className="problem">{why}</p>}
       <div className="buttons">
@@ -61,7 +65,7 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
         <ShareTabs game={game} parts={view.parts} tab={draft.tab} onTab={(tab) => onDraft({ ...draft, tab })} />
         <p className="muted">{TEXT.peace.how} {TEXT.peace.returned}{view.parts.length > 1 && ` ${TEXT.peace.helper}`}</p>
         <ul className="demands">
-          {loser.kind === 'major' && isOwn && main === player && (
+          {loser.kind === 'major' && isOwn && main === player && !war.isPunitive && (
             <li>
               <label>
                 <input type="checkbox" checked={draft.vassal} disabled={isLocked || (!draft.vassal && !view.canObey)} onChange={() => onDraft({ ...draft, vassal: !draft.vassal })} />

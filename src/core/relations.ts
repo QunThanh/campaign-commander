@@ -1,4 +1,4 @@
-import { allied, alliesOf, dropHelpers, fightTogether, groupsAtWar, isHelping, lordOf, truceBetween, warBetween, warsBehind } from './diplomacy.ts';
+import { allied, alliesOf, dropHelpers, fightTogether, groupsAtWar, hostile, isHelping, lordOf, truceBetween, warBetween, warsBehind } from './diplomacy.ts';
 import type { World } from './rules.ts';
 import { random } from './random.ts';
 import { hasTicket, spendTicket } from './tickets.ts';
@@ -26,15 +26,19 @@ export const changeOpinion = (w: World, s: GameState, a: number, b: number, by: 
   if (a !== b) setOpinion(w, s, pairKey(a, b), opinionOf(w, s, a, b) + by);
 };
 
-export const isHated = (w: World, s: GameState, a: number, b: number): boolean => warBetween(s, a, b) !== undefined || opinionOf(w, s, a, b) <= w.bundle.balance.relations.hatred;
+/** At war, or as good as that. To punish somebody is nothing personal. */
+export function isHated(w: World, s: GameState, a: number, b: number): boolean {
+  const war = warBetween(s, a, b);
+  return (war !== undefined && !war.isPunitive) || opinionOf(w, s, a, b) <= w.bundle.balance.relations.hatred;
+}
 export const isFriend = (w: World, s: GameState, a: number, b: number): boolean => !warBetween(s, a, b) && opinionOf(w, s, a, b) >= w.bundle.balance.relations.friend;
 
-/** Every pair of countries that are friends. Pairs still as on the first day are only looked at when that makes them friends. */
+/** Every pair of countries that are friends and do not fight each other for any reason. Pairs still as on the first day are only looked at when that makes them friends. */
 export function friendlyPairs(w: World, s: GameState): [number, number][] {
   const { start, friend } = w.bundle.balance.relations;
   const all = () => s.factions.flatMap((_, a) => s.factions.slice(a + 1).map((__, i): [number, number] => [a, a + 1 + i]));
   const pairs = start >= friend ? all() : Object.keys(s.opinions).map(pairOf);
-  return pairs.filter(([a, b]) => isFriend(w, s, a, b));
+  return pairs.filter(([a, b]) => isFriend(w, s, a, b) && !hostile(s, a, b));
 }
 
 /** Countries whose land touches the land of a faction. */

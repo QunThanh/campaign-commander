@@ -31,7 +31,7 @@ test('what each side has reached, whoever began', () => {
   const [foe, third] = frontsOf(w, s);
   const war = s.wars[0]!;
   expect(war.sides).toEqual([FOE, ME]);
-  expect(foe).toEqual({ id: '1-0', on: FOE, leader: null, since: 1, ours: w.rules.peace.score(w, s, war, ME).progress, theirs: w.rules.peace.score(w, s, war, FOE).progress, canDemand: false });
+  expect(foe).toEqual({ id: '1-0', on: FOE, leader: null, since: 1, ours: w.rules.peace.score(w, s, war, ME).progress, theirs: w.rules.peace.score(w, s, war, FOE).progress, goals: [0.8, 0.8], weary: 0, punished: null, canDemand: false });
   expect(foe!.ours).toBeGreaterThan(foe!.theirs);
   expect(third).toMatchObject({ on: THIRD, ours: 0, theirs: 0 });
 });
@@ -43,8 +43,17 @@ test('demands can be made as soon as the rules say so', () => {
   expect(frontsOf(w, s).map(({ canDemand }) => canDemand)).toEqual([true, false]);
 });
 
+test('a long war shows what its length has added, and a punishment what each side needs', () => {
+  const { w, s } = board();
+  Object.assign(w.bundle.balance.peace, { wearyAfter: 10, wearyPerTurn: 0.03 });
+  w.bundle.balance.tyranny = testGame({ links: 'me', factions: { me: 'me' }, tyrants: true }).w.bundle.balance.tyranny;
+  s.wars[0]!.isPunitive = true;
+  s.turn = 15;
+  expect(frontsOf(w, s)[0]).toMatchObject({ on: FOE, goals: [0.8, 0.5], weary: expect.closeTo(0.12), punished: ME });
+});
+
 test('one war after the other, and then none', () => {
-  const fronts = ['0-4', '2-0', '0-7'].map((id): Front => ({ id, on: 1, leader: null, since: 1, ours: 0, theirs: 0, canDemand: false }));
+  const fronts = ['0-4', '2-0', '0-7'].map((id): Front => ({ id, on: 1, leader: null, since: 1, ours: 0, theirs: 0, goals: [0.8, 0.8], weary: 0, punished: null, canDemand: false }));
   expect([null, '0-4', '2-0', '0-7'].map((open) => nextFront(fronts, open))).toEqual(['0-4', '2-0', '0-7', null]);
   // The one that was open is over.
   expect(nextFront(fronts, '0-9')).toBe('0-4');
@@ -59,7 +68,7 @@ test('the war of an ally is listed once the player helps in it, and only that al
   war.helpers[0].push({ faction: ME, men: 0, lost: 0, against: 0 });
   s.occupier[p('f')] = ME + 1;
   const helped = frontsOf(w, s).find(({ leader }) => leader !== null);
-  expect(helped).toEqual({ id: `${ALLY}-${FAR}`, on: FAR, leader: ALLY, since: war.since, ours: 1, theirs: 0, canDemand: false });
+  expect(helped).toEqual({ id: `${ALLY}-${FAR}`, on: FAR, leader: ALLY, since: war.since, ours: 1, theirs: 0, goals: [0.8, 0.8], weary: 0, punished: null, canDemand: false });
   expect(frontsOf(w, s)).toHaveLength(3);
   // On the side of whoever was attacked it is the same.
   war.helpers = [[], [{ faction: ME, men: 0, lost: 0, against: 0 }]];

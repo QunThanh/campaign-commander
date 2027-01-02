@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 /** Still to be drawn. A pop-up without a picture says all the same. */
-const UNDRAWN: readonly SceneId[] = ['call', 'parley', 'renew', 'pledge', 'called'];
+const UNDRAWN: readonly SceneId[] = ['parley', 'renew', 'pledge', 'called'];
 
 test('those without a picture are exactly the ones still to be drawn', async () => {
   for (const { symbolsDirs, campaign } of bundles) {
@@ -32,7 +32,7 @@ test.each(SCENES.filter((scene) => !UNDRAWN.includes(scene)))('every campaign ha
     const svg = await readSymbol(source, symbolsDirs, campaign.era, 'events', scene) ?? '';
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[-\d. ]+"/);
     // Unrest among the own people has no flag at all, and a declaration of war only that of the other side.
-    if (scene !== 'riot') expect(svg).toMatch(/#CLOTH|#FIELD/);
+    if (scene !== 'riot' && scene !== 'tyranny') expect(svg).toMatch(/#CLOTH|#FIELD/);
     expect(svg.replace('http://www.w3.org/2000/svg', '')).not.toMatch(/<script|<animate|http|href|NaN|undefined/);
     expect(svg.length).toBeLessThan(40 * 1024);
   }

@@ -14,6 +14,7 @@ import { Pacts } from './Pacts.tsx';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { PeaceActs } from './PeaceActs.tsx';
 import { RealmActs } from './RealmActs.tsx';
+import { TyrannyBar } from './Tyranny.tsx';
 
 interface Props {
   game: Game;
@@ -44,7 +45,7 @@ export function FactionPanel({ game, faction: index, isLeaving, isLocked, onComm
   const faction = state.factions[index];
   if (!faction) return null;
 
-  const { relations } = bundle.balance;
+  const { relations, tyranny } = bundle.balance;
   const war = warBetween(state, player, index);
   const isAlly = allied(state, player, index);
   const opinion = opinionWords(world, state, index);
@@ -79,6 +80,7 @@ export function FactionPanel({ game, faction: index, isLeaving, isLocked, onComm
           name={LABEL.opinion} value={opinion.value} min={-100} max={100} text={LABEL.opinionOf(opinion.value, opinion.label)}
           marks={[{ at: relations.hatred, name: LABEL.hatred }, { at: relations.friend, name: LABEL.friend }, { at: relations.ally, name: LABEL.ally }]}
         />
+        {lord === null && tyranny && faction.kind === 'major' && <><TyrannyBar game={game} faction={index} /><p className="muted">{TEXT.tyranny.about(tyranny.punishedAt)}</p></>}
         <Pacts game={game} faction={index} onFaction={onFaction} />
         {isMine && <p className="muted">{LABEL.tribute(tribute)}</p>}
         {hostility && <p className="problem">{hostility}</p>}

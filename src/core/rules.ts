@@ -115,6 +115,8 @@ export interface Rules {
     /** Everything each country can throw into a war, land and men, in points; all of them in one pass. */
     strengths(w: World, s: GameState): number[];
     provincePoints(w: World, s: GameState, province: number, isCapital: boolean): number;
+    /** What the length of a war adds to the progress of both sides, from 0 to 1, so that none goes on for ever. */
+    weariness(w: World, s: GameState, war: War): number;
     /** How far the side of a country has come, and the points of that country alone: a main country or a helper. */
     score(w: World, s: GameState, war: War, country: number): { progress: number; points: number };
     landPrice(w: World, war: War, loser: number, province: number): number;

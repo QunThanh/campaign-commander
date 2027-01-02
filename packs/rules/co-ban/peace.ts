@@ -1,12 +1,24 @@
 import type { Rules, World } from '../../../src/core/rules.ts';
-import { otherOf, principalOf, type Side } from '../../../src/core/diplomacy.ts';
+import { otherOf, principalOf, punishedIn, sideOfMain, vassalsOf, warBetween, type Side } from '../../../src/core/diplomacy.ts';
+import { hasPrevailed } from '../../../src/core/peace.ts';
 import { holderOf, menOf, type GameState, type War } from '../../../src/core/state.ts';
 
 /** Everything a country can throw into a war: the land it holds and its men, in points. */
 export const strengthOf = (w: World, s: GameState, faction: number): number => peace.strengths(w, s)[faction] ?? 0;
 
 /** What counts when a ceasefire is considered: who has money can go on fighting. */
-export const meansOf = (w: World, s: GameState, faction: number): number => strengthOf(w, s, faction) + Math.max(0, s.factions[faction]?.money ?? 0) / peace.moneyPerPoint(w);
+function meansOfAll(w: World, s: GameState, factions: readonly number[]): number {
+  const strengths = w.rules.peace.strengths(w, s);
+  return factions.reduce((sum, faction) => sum + (strengths[faction] ?? 0) + Math.max(0, s.factions[faction]?.money ?? 0) / peace.moneyPerPoint(w), 0);
+}
+
+/** The means of a main country against another one. When one of the two is punished everybody on its side counts, vassals too: to be stronger than the leader alone is not enough. */
+export function meansAgainst(w: World, s: GameState, faction: number, other: number): number {
+  const war = warBetween(s, faction, other);
+  if (!war?.isPunitive) return meansOfAll(w, s, [faction]);
+  const party = [faction, ...war.helpers[sideOfMain(war, faction)].map((helper) => helper.faction)];
+  return meansOfAll(w, s, party.flatMap((one) => [one, ...vassalsOf(s, one)]));
+}
 
 /** The side a country fights on, as its main country or as a helper. */
 const sideIn = (war: War, country: number): Side => (war.sides[1] === country || war.helpers[1].some(({ faction }) => faction === country) ? 1 : 0);
@@ -39,6 +51,11 @@ const peace: Rules['peace'] = {
     return (isCapital ? capitalBase : provinceBase) + perBuilding * Math.min(maxBuildings, s.buildings[province]?.length ?? 0);
   },
 
+  weariness(w, s, war) {
+    const { wearyAfter, wearyPerTurn } = w.bundle.balance.peace;
+    return Math.min(1, Math.max(0, s.turn - war.since - wearyAfter) * wearyPerTurn);
+  },
+
   score(w, s, war, country) {
     const numbers = w.bundle.balance.peace;
     const side = otherOf(sideIn(war, country));
@@ -60,7 +77,8 @@ const peace: Rules['peace'] = {
     const everything = owned.length > 0 && taken.length === owned.length;
     // What is earned beyond 100% buys nothing.
     const points = (holdsCapital ? worth(capital) : 0) + Math.min(earned, total * (1 - share));
-    const progress = everything ? 1 : Math.min(1, share + (total > 0 ? earned / total : 0));
+    // Time brings the end closer, but it earns nothing.
+    const progress = everything ? 1 : Math.min(1, share + (total > 0 ? earned / total : 0) + peace.weariness(w, s, war));
     if (party.length === 1) return { progress, points };
 
     // Everybody has the part of it that it has done.
@@ -84,13 +102,18 @@ const peace: Rules['peace'] = {
 
   ceasefireChance(w, s, proposer, other) {
     const { ceasefireMin, ceasefireMax } = w.bundle.balance.peace;
-    const [asks, answers] = [meansOf(w, s, proposer) ** 2, meansOf(w, s, other) ** 2];
+    const war = warBetween(s, proposer, other);
+    if (war && hasPrevailed(w, s, war, proposer)) return 1;
+    const [asks, answers] = [meansAgainst(w, s, proposer, other) ** 2, meansAgainst(w, s, other, proposer) ** 2];
     const chance = asks + answers > 0 ? asks / (asks + answers) : 0.5;
     return Math.min(ceasefireMax, Math.max(ceasefireMin, chance));
   },
 
   termsChance(w, s, by, other, value, lead) {
-    const { ceasefireMin, ceasefireMax, chancePerPoint } = w.bundle.balance.peace;
+    const { peace: { ceasefireMin, ceasefireMax, chancePerPoint: usual }, tyranny } = w.bundle.balance;
+    const war = warBetween(s, by, other);
+    // Whoever is punished can buy its way out.
+    const chancePerPoint = war && punishedIn(war) === by ? (tyranny?.chancePerPoint ?? usual) : usual;
     const chance = peace.ceasefireChance(w, s, by, other) - chancePerPoint * (value - lead);
     return Math.min(ceasefireMax, Math.max(ceasefireMin, chance));
   },

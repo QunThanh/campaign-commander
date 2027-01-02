@@ -428,6 +428,7 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (deed.type === 'centre') return onShow(deed.province);
     if (deed.type === 'corps') return onCorps(deed.corps);
     if (deed.type === 'country') return onFaction(deed.faction);
+    if (deed.type === 'terms') return onTalk(deed.faction);
     if (deed.type === 'raise') {
       onShow(deed.province);
       return send({ type: 'page', page: 'raise' });

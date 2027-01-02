@@ -1,6 +1,6 @@
 import { answerCall } from './calls.ts';
 import { concludeParley } from './council.ts';
-import { fightersOf, hostile, warBetween, warsBehind } from './diplomacy.ts';
+import { fightersOf, hostile, punishmentBetween, warBetween, warsBehind } from './diplomacy.ts';
 import { payAnnexations } from './annex.ts';
 import { advanceVassals } from './vassals.ts';
 import { advanceAssimilation } from './assimilation.ts';
@@ -10,6 +10,7 @@ import { balanceBooks, growPeople } from './economy.ts';
 import { attackable, canCapture, enemyAt, heldByFriend, nextStop, routeOf } from './march.ts';
 import { eliminate, settle } from './peace.ts';
 import { advancePledges } from './pledges.ts';
+import { punishTyrants } from './punish.ts';
 import { secede } from './rebels.ts';
 import { recoverCorps } from './recruit.ts';
 import { advanceRelations, expireAlliances } from './relations.ts';
@@ -17,6 +18,7 @@ import type { World } from './rules.ts';
 import { refuseCeasefire } from './settlement.ts';
 import { advanceStability, healScars, warnOfUnrest } from './stability.ts';
 import { advanceTickets } from './tickets.ts';
+import { advanceTyranny } from './tyranny.ts';
 import { holdVotes } from './vote.ts';
 import { advanceWorks, needsRepair, repairStep } from './works.ts';
 import { addUnit, FULL_WALL, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, withCorpsIndex, type Corps, type GameState, type TurnEvent } from './state.ts';
@@ -133,11 +135,11 @@ function repair({ w, s, events, assaulted, shelled }: Turn): void {
 }
 
 /** Factions without land leave the game. */
-function removeLost({ s, events }: Turn): void {
+function removeLost({ w, s, events }: Turn): void {
   const owners = new Set(s.owner);
   s.factions.forEach((faction, i) => {
     if (!faction.alive || owners.has(i + 1)) return;
-    events.push(...eliminate(s, i));
+    events.push(...eliminate(w, s, i));
     events.push({ type: 'eliminated', faction: i });
   });
 }
@@ -158,9 +160,9 @@ function expirePacts(s: GameState): void {
 
 const enemiesOfPlayer = (s: GameState): Set<number> => new Set(s.factions.flatMap(({ alive }, i) => (alive && hostile(s, s.player, i) ? [i] : [])));
 
-/** Tells the player of those who have turned against it because of the wars of others. */
+/** Tells the player of those who have turned against it because of the wars of others. Who punishes whom is told at once for all of them. */
 function tellOfEnemies(s: GameState, before: ReadonlySet<number>): TurnEvent[] {
-  return [...enemiesOfPlayer(s)].filter((faction) => !before.has(faction) && !warBetween(s, s.player, faction)).flatMap((faction): TurnEvent[] => {
+  return [...enemiesOfPlayer(s)].filter((faction) => !before.has(faction) && !warBetween(s, s.player, faction) && !punishmentBetween(s, s.player, faction)).flatMap((faction): TurnEvent[] => {
     const [war] = warsBehind(s, s.player, faction);
     return war ? [{ type: 'becameEnemy', faction, ...war }] : [];
   });
@@ -201,6 +203,10 @@ function play(t: Turn): void {
   events.push(...w.rules.ai.diplomacy(w, s));
   events.push(...advanceRelations(w, s));
   events.push(...advanceVassals(w, s));
+  advanceTyranny(w, s);
+  const punished = punishTyrants(w, s);
+  if (punished.length > 0) settle(w, s);
+  events.push(...punished);
   healScars(s);
   s.turn++;
   advanceTickets(w, s);

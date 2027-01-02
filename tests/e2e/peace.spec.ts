@@ -157,7 +157,7 @@ test('relations are worked on, and a war starts from the panel of a country', as
   await button(page, 'Cải thiện').click();
   await expect(panel.getByText('Đang cải thiện quan hệ, còn 30 lượt.')).toBeVisible();
   await button(page, 'Hết lượt').click();
-  await expect(panel.getByRole('meter')).toHaveAttribute('aria-valuenow', '12');
+  await expect(panel.getByRole('meter', { name: 'Thân thiện với bạn' })).toHaveAttribute('aria-valuenow', '12');
   await button(page, 'Dừng').click();
   await button(page, 'Tuyên chiến').click();
   await side(page).getByRole('alertdialog').getByRole('button', { name: 'Tuyên chiến' }).click();

@@ -11,7 +11,7 @@ import { assimilateEverywhere } from '../src/core/assimilation.ts';
 import { annexOffer, annexProblem } from '../src/core/annex.ts';
 import { callProblem } from '../src/core/calls.ts';
 import { allianceProblem, applyCommand, realmCommand, realmProblem, type Command } from '../src/core/commands.ts';
-import { alliesOf, enemiesOf, headOf, warBetween } from '../src/core/diplomacy.ts';
+import { alliesOf, enemiesOf, headOf, punishedIn, warBetween } from '../src/core/diplomacy.ts';
 import { buildGraph } from '../src/core/graph.ts';
 import { booksOf as treasuryOf, wagesOf } from '../src/core/economy.ts';
 import { rankOf } from '../src/core/experience.ts';
@@ -26,10 +26,11 @@ import { borderingFactions, isFriend, isHated } from '../src/core/relations.ts';
 import { endingWith, renewProblem } from '../src/core/renewal.ts';
 import { resolveRules, type World } from '../src/core/rules.ts';
 import { startGame } from '../src/core/setup.ts';
+import { punishmentOf } from '../src/core/punish.ts';
 import { holderOf, isSea, menOf, type Corps, type CorpsKind, type Demand, type GameState, type TurnEvent, type War } from '../src/core/state.ts';
 import { boonsOf, chooseForMe, drawStories } from '../src/core/story.ts';
 import { runTurn } from '../src/core/turn.ts';
-import { bestDemand, taxFor } from '../packs/rules/co-ban/ai.ts';
+import { bestDemand, bestTerms, taxFor } from '../packs/rules/co-ban/ai.ts';
 import { affordable, buildingPlans, purses, RESERVE_TURNS, type Purse } from '../packs/rules/co-ban/lib/budget.ts';
 import { answerTo, canWin, courted, openVotes } from '../packs/rules/co-ban/lib/court.ts';
 import { strengthOf } from '../packs/rules/co-ban/peace.ts';
@@ -101,7 +102,8 @@ class Player {
   makePeace(): void {
     for (const enemy of enemiesOf(this.s, this.s.player)) {
       const war = warBetween(this.s, this.s.player, enemy);
-      if (!war) continue;
+      // Whoever is punished may not demand anything.
+      if (!war || punishedIn(war) === this.s.player) continue;
       const own = this.demandOf(war);
       const demand = { ...own, shares: this.w.rules.ai.shares(this.w, this.s, war, this.s.player, own) };
       // Land that does not touch the player's cannot be demanded; a war that is won completely ends all the same.
@@ -120,9 +122,9 @@ class Player {
     return bestDemand(w, s, war, s.player, true);
   }
 
-  /** Comes whenever an ally calls, and calls its own when somebody attacks it. */
+  /** Comes whenever an ally calls, but not against a tyrant, and calls its own when somebody attacks it. */
   answerCalls(): void {
-    for (const { from, on } of [...this.s.calls]) this.send({ type: 'answerCall', from, on, accept: true });
+    for (const { from, on } of [...this.s.calls]) this.send({ type: 'answerCall', from, on, accept: punishmentOf(this.s, { from, on }) === undefined });
     for (const { sides: [by, on], since } of [...this.s.wars]) if (HAS_COURT && on === this.s.player && since >= this.s.turn - 1) this.send({ type: 'callAllies', on: by, allies: this.willing(by) });
   }
 
@@ -188,6 +190,15 @@ class Player {
     for (const { kind, with: other } of endingWith(this.s, player)) {
       const isOffered = this.s.renewals.some(({ by }) => by === other);
       if ((kind === 'alliance' || isOffered) && renewProblem(this.w, this.s, player, other) === null) this.send({ type: 'renew', with: other });
+    }
+  }
+
+  /** Nothing can be won while it is punished, so it wants out: it offers the land it is behind by, and a white peace when there is none to give. */
+  submit(): void {
+    const { player } = this.s;
+    for (const war of [...this.s.wars].filter((one) => punishedIn(one) === player)) {
+      const terms = bestTerms(this.w, this.s, war, player, true);
+      this.send(terms ? { type: 'negotiate', to: war.sides[0], terms } : { type: 'proposeCeasefire', to: war.sides[0] });
     }
   }
 
@@ -387,6 +398,7 @@ class Player {
     this.makePeace();
     if (this.s.outcome) return;
     this.answerCalls();
+    this.submit();
     this.giveUp();
     if (HAS_COURT) {
       this.answerVotes();
@@ -436,7 +448,11 @@ function broken(w: World, s: GameState): string | null {
 }
 
 interface Conquest { size: number; turns: number; taken: number }
-interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; talks: Record<TalkCount, Sides>; largest: Largest[]; rivalries: Rivalry[]; joined: number }
+interface Result { outcome: 'won' | 'lost' | 'late' | 'stuck'; turns: number; conquests: Conquest[]; attacked: number; end: string; game: number; ranks: { player: number[]; computer: number[] }; books: Books[]; deserted: Sides; bankrupt: Sides; seceded: { player: number; computer: number }; landings: number; seaFights: number; longestIdle: number; realm: Record<RealmCount, Sides>; talks: Record<TalkCount, Sides>; largest: Largest[]; rivalries: Rivalry[]; joined: number; punished: Punished; lengths: { player: number[]; computer: number[] } }
+/** Turns in which others went to war together against the player, how often that happened to the computer, and whether the player lost the game soon after one. */
+interface Punished { player: number[]; computer: number; ruined: number }
+/** Turns after a punishment that count as its consequence. */
+const SOON = 35;
 
 interface Sides { player: number; computer: number }
 /** Countries that became vassals, that were annexed, purchases that failed, and vassals that left. */
@@ -563,6 +579,15 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
   const rivalries = new Rivalries();
   /** How often an ally came to a war between two countries of the computer. */
   let joined = 0;
+  const punished: Punished = { player: [], computer: 0, ruined: 0 };
+  /** How many turns the wars have taken, those of the player and the others, also those the game ended in. */
+  const lengths: Result['lengths'] = { player: [], computer: [] };
+  let open: War[] = [];
+  const close = (left: readonly War[]) => {
+    const isOpen = (war: War) => left.some(({ sides, since }) => since === war.since && sides[0] === war.sides[0] && sides[1] === war.sides[1]);
+    for (const war of open) if (!isOpen(war)) lengths[war.sides.includes(game.s.player) ? 'player' : 'computer'].push(game.s.turn - war.since);
+    open = [...left];
+  };
   while (!game.s.outcome && game.s.turn <= MAX_TURNS) {
     const { turn } = game.s;
     const sizes = game.s.factions.map((_, i) => game.s.owner.filter((owner) => owner === i + 1).length);
@@ -587,6 +612,8 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
       if (event.type === 'seceded') seceded[event.from.includes(game.s.player) ? 'player' : 'computer']++;
       if (event.type === 'assault' && event.landed && event.attacker !== game.s.player) landings++;
       if (event.type === 'clash' && isSea(game.s, event.province)) seaFights++;
+      if (event.type === 'punished' && event.faction === game.s.player) punished.player.push(turn);
+      if (event.type === 'punished' && event.faction !== game.s.player) punished.computer++;
       if (event.type === 'warDeclared') {
         const enemy = [event.by, event.on].find((one) => one !== game.s.player) ?? -1;
         if ([event.by, event.on].includes(game.s.player)) wars.set(enemy, { size: sizes[enemy] ?? 0, turn });
@@ -599,6 +626,7 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
       if (war) conquests.push({ size: war.size, turns: turn - war.turn, taken: event.provinces.length });
     }
     rivalries.update(game.s);
+    close(game.s.wars);
     for (const { id, at, faction, engaged, resting } of game.s.corps) {
       if (!isSea(game.s, at) || engaged || resting || faction === game.s.player) {
         afloat.delete(id);
@@ -615,8 +643,10 @@ function playGame(w: World, player: string, difficulty: Difficulty, seed: number
     const problem = broken(w, game.s);
     if (problem) throw new Error(`${difficulty}, seed ${seed}, turn ${turn}: ${problem}`);
   }
+  close([]);
+  if (game.s.outcome === 'lost') punished.ruined = Number(punished.player.some((turn) => game.s.turn - turn <= SOON));
   const unfinished = game.s.turn - lastChange > STUCK_AFTER ? 'stuck' : 'late';
-  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, talks, largest, rivalries: rivalries.over, joined, end: describe(w, game.s) };
+  return { outcome: game.s.outcome ?? unfinished, turns: game.s.turn, conquests, attacked, ranks, books, deserted, bankrupt, seceded, landings, seaFights, longestIdle, realm, talks, largest, rivalries: rivalries.over, joined, punished, lengths, end: describe(w, game.s) };
 }
 
 const mean = (list: number[]): string => (list.length > 0 ? (list.reduce((sum, n) => sum + n, 0) / list.length).toFixed(1) : '-');
@@ -742,6 +772,25 @@ function printRivalries(difficulty: Difficulty, results: Result[]): void {
   console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
 }
 
+/** How often tyrants were punished, and how many of the players it happened to lost the game soon after. */
+function printPunished(difficulty: Difficulty, results: Result[]): void {
+  const hit = results.filter(({ punished }) => punished.player.length > 0);
+  const share = (part: number, all: number) => (all > 0 ? `${Math.round((part / all) * 100)}%` : '-');
+  const first = hit.map(({ punished }) => punished.player[0] ?? 0);
+  const cells = [mean(results.map(({ punished }) => punished.player.length)), share(hit.length, results.length), first.length > 0 ? String(median(first)) : '-', share(hit.filter(({ punished }) => punished.ruined > 0).length, hit.length), mean(results.map(({ attacked }) => attacked)), mean(results.map(({ punished }) => punished.computer))];
+  console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
+}
+
+/** How long the wars took, and how many of them dragged on. */
+function printLengths(difficulty: Difficulty, results: Result[]): void {
+  const cells = (['player', 'computer'] as const).flatMap((side) => {
+    const all = results.flatMap(({ lengths }) => lengths[side]);
+    const over = (turns: number) => `${((all.filter((one) => one > turns).length / (all.length || 1)) * 100).toFixed(1)}%`;
+    return [all.length > 0 ? String(median(all)) : '-', [10, 20, 30].map(over).join(' / '), String(Math.max(0, ...all))];
+  });
+  console.log(`| ${[NAMES[difficulty], ...cells].join(' | ')} |`);
+}
+
 /** Games won by every lord, over all difficulties: some begin with far less than others. */
 function printLords(names: string[], results: Result[]): void {
   const cells = names.map((name, i) => {
@@ -775,6 +824,10 @@ async function printTable(): Promise<void> {
   for (const { difficulty, results } of all) printCalls(difficulty, results);
   console.log('\n| Chiến tranh giữa các nước máy | Mỗi ván | Mỗi 200 lượt | Bên đánh lấy được đất | Bên đánh mất đất | Số lượt (trung vị) | Đồng minh tham chiến mỗi ván |\n|---|---|---|---|---|---|---|');
   for (const { difficulty, results } of all) printRivalries(difficulty, results);
+  console.log(`\n| Thảo phạt | Người chơi bị, mỗi ván | Số ván bị | Lượt bị lần đầu (trung vị) | Mất ván trong ${SOON} lượt sau đó | Bị tuyên chiến thường mỗi ván | Nước máy bị, mỗi ván |\n|---|---|---|---|---|---|---|`);
+  for (const { difficulty, results } of all) printPunished(difficulty, results);
+  console.log('\n| Độ dài chiến tranh, số lượt | Người chơi: trung vị | trên 10 / 20 / 30 lượt | dài nhất | Nước máy: trung vị | trên 10 / 20 / 30 lượt | dài nhất |\n|---|---|---|---|---|---|---|');
+  for (const { difficulty, results } of all) printLengths(difficulty, results);
   for (const { difficulty, results } of all) {
     for (const { game, end } of results.filter((result) => result.outcome === 'stuck').slice(0, STUCK_SHOWN)) console.log(`\nKẹt. ${NAMES[difficulty]}, ván ${game}: ${end}`);
   }

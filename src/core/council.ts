@@ -97,7 +97,7 @@ export function splitOff(w: World, s: GameState, war: War, faction: number): Tur
   theirs.killed -= killed;
   delete theirs.killedBy[faction];
   const [own, enemy] = [stakeOf(w, s, faction), { ...structuredClone(theirs), killed, killedBy: {} }];
-  s.wars.push({ sides: side === 0 ? [faction, on] : [on, faction], since: war.since, stakes: side === 0 ? [own, enemy] : [enemy, own], helpers: [[], []], quiet: [0, 0] });
+  s.wars.push({ sides: side === 0 ? [faction, on] : [on, faction], since: war.since, stakes: side === 0 ? [own, enemy] : [enemy, own], helpers: [[], []], quiet: [0, 0], ...(war.isPunitive ? { isPunitive: true } : {}) });
   return [{ type: 'splitOff', faction, from, on }];
 }
 

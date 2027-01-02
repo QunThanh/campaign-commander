@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import type { TestGame, Setup } from '../helpers/world.ts';
 import { testGame } from '../helpers/world.ts';
 import type { Effort, GameState, TurnEvent } from '../../src/core/state.ts';
-import { armyOdds, groupStrengths, pickWars, relate, seekProtectors } from '../../packs/rules/co-ban/lib/rivals.ts';
+import { groupStrengths } from '../../src/core/vassals.ts';
+import { armyOdds, partnersAgainst, pickWars, relate, seekProtectors } from '../../packs/rules/co-ban/lib/rivals.ts';
 
 const FACTIONS: Record<string, string> = { me: 'me', big: 'a b', foe: 'c d' };
 /** The player beside a lord, and that one beside another. */
@@ -163,17 +164,22 @@ describe('going to war', () => {
     for (const more of [{ ...other, vassals: ['lord-big'] }, { ...other, vassals: ['lord-foe'] }, { chieftains: ['big'] }, { chieftains: ['foe'] }]) expect(wars(ready(90_000, more))).toEqual(PEACE);
   });
 
-  test('two lords against the player are enough, but others can still be attacked', () => {
-    const besieged = { links: 'me-a a-b b-c c-d x-y', factions: { ...FACTIONS, one: 'x', two: 'y' } };
+  test('three lords against the player are enough, those who punish it aside, but others can still be attacked', () => {
+    const besieged = { links: 'me-a a-b b-c c-d x-y z', factions: { ...FACTIONS, one: 'x', two: 'y', three: 'z' } };
     const against = (enemies: string[], feeling: number) => {
       const game = ready(40_000, { ...besieged, wars: enemies });
       feel(game, 'me', 'big', -60);
       feel(game, 'big', 'foe', feeling);
       return wars(game);
     };
-    expect(against(['one-me'], 10)).toEqual(['big-me', 'none']);
-    expect(against(['one-me', 'two-me'], 10)).toEqual(PEACE);
-    expect(against(['one-me', 'two-me'], -60)).toEqual(WAR);
+    expect(against(['one-me', 'two-me'], 10)).toEqual(['big-me', 'none']);
+    expect(against(['one-me', 'two-me', 'three-me'], 10)).toEqual(PEACE);
+    expect(against(['one-me', 'two-me', 'three-me'], -60)).toEqual(WAR);
+    const game = ready(40_000, { ...besieged, wars: ['one-me', 'two-me', 'three-me'] });
+    feel(game, 'me', 'big', -60);
+    feel(game, 'big', 'foe', 10);
+    game.s.wars[2]!.isPunitive = true;
+    expect(wars(game)).toEqual(['big-me', 'none']);
   });
 
   test('begins once between two countries that both want it', () => {
@@ -190,6 +196,80 @@ describe('going to war', () => {
     game.corps('big', 'a', 50_000, { engines: 5 });
     feel(game, 'big', 'foe', -60);
     expect(wars(game)).toEqual(PEACE);
+  });
+});
+
+describe('going to war together', () => {
+  /** Three neighbours of a capital that needs 8,000 men for even odds; the first of each country stays at home. */
+  const around = (men: Record<string, number>, more: Partial<Setup> = {}): TestGame => {
+    const game = testGame({ links: 'big-foe pal-foe far-foe me', factions: { me: 'me', big: 'big', foe: 'foe', pal: 'pal', far: 'far' }, thinking: true, tyrants: true, ...more });
+    game.s.turn = 9;
+    for (const [id, count] of Object.entries(men)) {
+      game.corps(id, id, 100);
+      game.corps(id, id, count);
+      feel(game, id, 'foe', -60);
+    }
+    game.corps('foe', 'foe', 4000);
+    return game;
+  };
+  const TWO = { big: 6400, pal: 6000 };
+  const partners = (game: TestGame, on = 'foe') => partnersAgainst(game.w, game.s, game.f('big'), game.f(on))?.map((one) => game.s.factions[one]?.id) ?? null;
+  const declared = (game: TestGame) => overSeeds(game, (s) => pickWars(game.w, s).flatMap((event) => (event.type === 'warDeclared' ? [`${game.s.factions[event.by]?.id}-${game.s.factions[event.on]?.id}`] : [])).join(' ') || 'none');
+
+  test('two that are too weak alone declare war in the same turn, each its own', () => {
+    const game = around(TWO);
+    expect(partners(game)).toEqual(['big', 'pal']);
+    expect([...new Set(declared(game))].sort()).toEqual(['big-foe pal-foe', 'none', 'pal-foe big-foe']);
+    const s = overSeeds(game, (copy) => { pickWars(game.w, copy); return copy; }).find(({ wars }) => wars.length > 0)!;
+    expect(s.wars.map(({ sides, helpers }) => [sides[1], helpers])).toEqual([[2, [[], []]], [2, [[], []]]]);
+  });
+
+  test('even when they are allies', () => {
+    // With more men one of them would go alone and call the other.
+    const game = around({ big: 5500, pal: 5500 }, { alliances: ['big-pal'] });
+    expect(partners(game)).toEqual(['big', 'pal']);
+    expect([...new Set(declared(game))].filter((one) => one !== 'none').every((one) => one.split(' ').length === 2)).toBe(true);
+  });
+
+  test('whoever can do it alone does', () => {
+    expect(partners(around({ big: 10_500, pal: 6000 }))).toEqual(['big']);
+  });
+
+  test('no more than it takes, the strongest first', () => {
+    expect(partners(around({ big: 4000, pal: 5000, far: 7000 }))).toEqual(['big', 'far']);
+    expect(partners(around({ big: 3000, pal: 3000, far: 5000 }))).toEqual(['big', 'far', 'pal']);
+    expect(partners(around({ big: 3000, pal: 3000, far: 3000 }))).toBeNull();
+  });
+
+  test('not with those who do not hate it, are at war, have peace with it or hold back', () => {
+    const without = (change: (game: TestGame) => void, more: Partial<Setup> = {}) => { const game = around(TWO, more); change(game); return partners(game); };
+    expect(without((game) => feel(game, 'pal', 'foe', -59))).toBeNull();
+    expect(without(() => {}, { wars: ['pal-far'] })).toBeNull();
+    expect(without(({ s, f }) => { s.truces.push({ sides: [f('pal'), f('foe')], until: 99 }); })).toBeNull();
+    expect(without(() => {}, { links: 'big-foe foe-far far-pal me' })).toBeNull();
+    expect(without(({ s, f }) => { s.factions[f('pal')]!.tyranny = 80; })).toBeNull();
+    expect(without(({ s, f }) => { s.factions[f('pal')]!.tyranny = 79.5; })).toEqual(['big', 'pal']);
+  });
+
+  test('never with the player, and never more than three against it', () => {
+    const isMine = around({ big: 6400, me: 6000 }, { links: 'big-foe me-foe pal far' });
+    expect(partners(isMine)).toBeNull();
+    const against = (more: Partial<Setup>, men: Record<string, number>) => {
+      const game = testGame({ links: 'big-me pal-me far-me foe', factions: { me: 'me', big: 'big', foe: 'foe', pal: 'pal', far: 'far' }, thinking: true, ...more });
+      for (const [id, count] of Object.entries(men)) { game.corps(id, id, 100); game.corps(id, id, count); feel(game, id, 'me', -60); }
+      game.corps('me', 'me', 4000);
+      return partners(game, 'me');
+    };
+    const three = { big: 3000, pal: 3000, far: 5000 };
+    expect(against({}, three)).toEqual(['big', 'far', 'pal']);
+    expect(against({ wars: ['foe-me'] }, three)).toBeNull();
+  });
+
+  test('a lord that has taken too much begins no war, and one that is being punished neither', () => {
+    const wars = (change: (game: TestGame) => void) => { const game = around({ big: 20_000 }); change(game); return [...new Set(declared(game))].sort(); };
+    expect(wars(({ s, f }) => { s.factions[f('big')]!.tyranny = 79.5; })).toEqual(['big-foe', 'none']);
+    expect(wars(({ s, f }) => { s.factions[f('big')]!.tyranny = 80; })).toEqual(['none']);
+    expect(wars(({ s, f }) => { s.wars = [{ sides: [f('far'), f('big')], since: 1, stakes: [0, 1].map(() => ({ land: {}, capital: 0, landPoints: 0, men: 0, killed: 0, killedBy: {} })) as never, helpers: [[], []], quiet: [0, 0], isPunitive: true }]; })).toEqual(['none']);
   });
 });
 

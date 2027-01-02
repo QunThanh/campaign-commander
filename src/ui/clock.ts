@@ -25,6 +25,8 @@ type Rules = { [T in TurnEvent['type']]?: (event: EventOf<T>, me: number, s: Gam
 const RULES: Rules = {
   warDeclared: ({ on }, me) => on === me,
   becameEnemy: () => true,
+  punished: ({ faction }, me) => faction === me,
+  tyrannyWarning: ({ faction }, me) => faction === me,
   // One that has run its time was asked about a turn ahead.
   allianceEnded: ({ sides, by }, me) => by !== null && sides.includes(me),
   ceasefireOffered: ({ to, refused }, me) => to === me && !refused,

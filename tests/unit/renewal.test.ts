@@ -170,7 +170,7 @@ describe('the computer asks', () => {
 test('whoever has asked and is gone, or obeys somebody now, is forgotten', () => {
   const asked = () => { const game = board('truce'); game.s.renewals = [{ by: NEAR, kind: 'truce' }]; return game; };
   const [gone, sworn] = [asked(), asked()];
-  eliminate(gone.s, NEAR);
+  eliminate(gone.w, gone.s, NEAR);
   swear(sworn.w, sworn.s, FAR, NEAR, false);
   expect([gone.s.renewals, sworn.s.renewals]).toEqual([[], []]);
   // The peace has been replaced by a longer one: what was offered is no longer about anything.

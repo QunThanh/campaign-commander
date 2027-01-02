@@ -1,14 +1,16 @@
 import { inviteAllies, sendCalls } from './calls.ts';
-import { alliesOf, dropHelpers, friendly, headOf, helpedBy, hostile, isHelping, isPair, otherOf, takeCredit, truceBetween, vassalsOf, warBetween } from './diplomacy.ts';
+import { alliesOf, dropHelpers, friendly, headOf, helpedBy, hostile, isHelping, isPair, otherOf, punishedIn, punishmentBetween, takeCredit, truceBetween, vassalsOf, warBetween } from './diplomacy.ts';
 import { attackable, canCapture, heldByFriend } from './march.ts';
 import { changeOpinion, judgeWar, opinionOf, pairOf, stopAnnexations, stopEfforts } from './relations.ts';
 import type { World } from './rules.ts';
 import { stabilityWhenTaken } from './stability.ts';
+import { succeed } from './punish.ts';
+import { addTyranny, forgive, gainOfLand, gainOfWar } from './tyranny.ts';
 import { isTheirs, sharesProblem, trucesAfter } from './spoils.ts';
 import { isWeaker, swear } from './vassals.ts';
 import { addCorps, changeHands, holderOf, isSea, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type Demand, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
 
-export type DemandProblem = 'badTarget' | 'notWeaker' | 'landLeft' | 'progress' | 'points' | 'notAdjacent' | 'notTheirs' | 'men' | 'money' | 'badMoney';
+export type DemandProblem = 'punished' | 'badTarget' | 'notWeaker' | 'landLeft' | 'progress' | 'points' | 'notAdjacent' | 'notTheirs' | 'men' | 'money' | 'badMoney';
 
 /** Rounding errors in prices must not cost anybody a province. */
 const TOLERANCE = 1e-9;
@@ -75,17 +77,19 @@ export function settle(w: World, s: GameState): void {
 }
 
 /** Takes a faction out of the game: no corps, wars, pacts or occupied land of it remain, and its vassals are free. Tells who loses a purchase or a lord by it. */
-export function eliminate(s: GameState, faction: number): TurnEvent[] {
-  const events = [...stopAnnexations(s, faction, 'lost'), ...vassalsOf(s, faction).map((vassal): TurnEvent => ({ type: 'vassalLeft', lord: faction, vassal, why: 'lordGone' }))];
+export function eliminate(w: World, s: GameState, faction: number): TurnEvent[] {
+  const events = [...succeed(w, s, faction), ...stopAnnexations(s, faction, 'lost'), ...vassalsOf(s, faction).map((vassal): TurnEvent => ({ type: 'vassalLeft', lord: faction, vassal, why: 'lordGone' }))];
   const lost = s.factions[faction];
-  if (lost) Object.assign(lost, { alive: false, lord: null, sworn: 0, restless: 0 });
+  if (lost) Object.assign(lost, { alive: false, lord: null, sworn: 0, restless: 0, tyranny: 0 });
   for (const vassal of s.factions) if (vassal.lord === faction) Object.assign(vassal, { lord: null, sworn: 0, restless: 0 });
   s.annexations = s.annexations.filter(({ by }) => by !== faction);
   const isLeft = ({ by, of }: { by: number; of: number }) => by !== faction && of !== faction;
   [s.consents, s.ballots] = [s.consents.filter(isLeft), s.ballots.filter(isLeft)];
   for (const corps of corpsOf(s, faction)) removeCorps(s, corps);
   const without = <T extends { sides: [number, number] }>(list: T[]): T[] => list.filter(({ sides }) => !sides.includes(faction));
+  const punished = s.wars.flatMap((war) => (war.sides.includes(faction) ? (punishedIn(war) ?? []) : []));
   s.wars = without(s.wars);
+  for (const one of punished) forgive(w, s, one);
   s.truces = without(s.truces);
   s.refusals = without(s.refusals);
   s.alliances = without(s.alliances);
@@ -114,7 +118,7 @@ export function stakeOf(w: World, s: GameState, faction: number): Stake {
 
 export function canDeclareWar(s: GameState, a: number, b: number): boolean {
   const alive = s.factions[a]?.alive && s.factions[b]?.alive;
-  return Boolean(alive) && a !== b && !warBetween(s, a, b) && !friendly(s, a, b) && !truceBetween(s, a, b) && !isHelping(s, a, b);
+  return Boolean(alive) && a !== b && !warBetween(s, a, b) && !friendly(s, a, b) && !truceBetween(s, a, b) && !isHelping(s, a, b) && !punishmentBetween(s, a, b);
 }
 
 /** Whoever has a war of its own with a country no longer fights it for somebody else, and takes the men it has killed so far along. */
@@ -137,9 +141,11 @@ export function forgetDeals(s: GameState, a: number, b: number): TurnEvent[] {
 }
 
 /** Writes down a war and what both countries are worth now. What others think of it is not looked at. */
-export function startWar(w: World, s: GameState, a: number, b: number): void {
+export function startWar(w: World, s: GameState, a: number, b: number): War {
   const [byA, byB] = [stopHelping(s, a, b), stopHelping(s, b, a)];
-  s.wars.push({ sides: [a, b], since: s.turn, stakes: [{ ...stakeOf(w, s, a), killed: byB }, { ...stakeOf(w, s, b), killed: byA }], helpers: [[], []], quiet: [0, 0] });
+  const war: War = { sides: [a, b], since: s.turn, stakes: [{ ...stakeOf(w, s, a), killed: byB }, { ...stakeOf(w, s, b), killed: byA }], helpers: [[], []], quiet: [0, 0] };
+  s.wars.push(war);
+  return war;
 }
 
 /**
@@ -154,11 +160,11 @@ export function declareWar(w: World, s: GameState, a: number, b: number, call?: 
   const defenders = inviteAllies(w, s, theirs, a, everybody(theirs), true, true);
   const just = judgeWar(w, s, a, b);
   const stopped = forgetDeals(s, a, b);
-  startWar(w, s, a, b);
-  const war = warBetween(s, a, b);
-  if (war && !just) war.isUnjust = true;
+  const war = startWar(w, s, a, b);
+  if (!just) war.isUnjust = true;
   settle(w, s);
-  return [{ type: 'warDeclared', by: a, on: b, just }, ...stopped, ...sendCalls(w, s, ours, b, helpers), ...sendCalls(w, s, theirs, a, defenders)];
+  const resented = addTyranny(w, s, a, gainOfWar(w, just), just ? 'war' : 'unjustWar');
+  return [{ type: 'warDeclared', by: a, on: b, just }, ...resented, ...stopped, ...sendCalls(w, s, ours, b, helpers), ...sendCalls(w, s, theirs, a, defenders)];
 }
 
 /** Those who will have peace together with the two main countries, for the news of it. Left out when there are none. */
@@ -172,6 +178,8 @@ export function endWar(w: World, s: GameState, a: number, b: number): TurnEvent[
   const war = warBetween(s, a, b);
   const pairs = war ? trucesAfter(s, war) : [];
   s.wars = s.wars.filter((one) => one !== war);
+  const punished = war ? punishedIn(war) : null;
+  if (punished !== null) forgive(w, s, punished);
   for (const sides of pairs) s.truces.push({ sides, until: s.turn + w.bundle.balance.peace.truceTurns });
   const before = s.wars.map(({ helpers }) => helpers.map((list) => list.map(({ faction }) => faction)));
   dropHelpers(s);
@@ -207,20 +215,30 @@ export function connectedOf(w: World, s: GameState, winner: number, provinces: n
 export const canGiveUp = (w: World, s: GameState, loser: number, men: number, gone = 0): boolean =>
   men === 0 || (Number.isInteger(men) && men >= w.bundle.balance.combat.minMen && men <= totalMen(corpsOf(s, loser)) - gone);
 
-/** Whether the war has gone far enough for the winner to demand anything. */
-export const mayDemand = (w: World, s: GameState, war: War, winner: number): boolean =>
-  w.rules.peace.score(w, s, war, winner).progress + TOLERANCE >= w.bundle.balance.peace.demandAt;
+/** The progress from which on a country can end a war, as a share. Those who punish somebody need less. */
+export function goalOf(w: World, war: War, faction: number): number {
+  const { peace, tyranny } = w.bundle.balance;
+  const punished = punishedIn(war);
+  return punished === null || punished === faction ? peace.demandAt : (tyranny?.demandAt ?? peace.demandAt);
+}
+const isFarAhead = (w: World, s: GameState, war: War, winner: number): boolean => w.rules.peace.score(w, s, war, winner).progress + TOLERANCE >= goalOf(w, war, winner);
+/** Whether the war has gone far enough for the winner to demand anything. Whoever is punished never may. */
+export const mayDemand = (w: World, s: GameState, war: War, winner: number): boolean => punishedIn(war) !== winner && isFarAhead(w, s, war, winner);
+/** Whether a country that is punished has beaten the leader of the others: then they have to let it go, and that is all it gets. */
+export const hasPrevailed = (w: World, s: GameState, war: War, faction: number): boolean => punishedIn(war) === faction && isFarAhead(w, s, war, faction);
 
 export function demandProblem(w: World, s: GameState, war: War, winner: number, demand: Demand): DemandProblem | null {
+  if (punishedIn(war) === winner) return 'punished';
   const loser = loserOf(war, winner);
-  const { points } = w.rules.peace.score(w, s, war, winner);
-  if (!mayDemand(w, s, war, winner)) return 'progress';
+  // Worked out once: it goes over the whole map.
+  const { points, progress } = w.rules.peace.score(w, s, war, winner);
+  if (progress + TOLERANCE < goalOf(w, war, winner)) return 'progress';
   // Land held by a third country is not the loser's to give.
   if (new Set(demand.provinces).size !== demand.provinces.length || !demand.provinces.every((province) => isTheirs(s, war, loser, province))) return 'notTheirs';
   if (connectedOf(w, s, winner, demand.provinces).length !== demand.provinces.length) return 'notAdjacent';
   if (demand.vassal) {
     // A chieftain who loses its seat joins the winner anyway.
-    if (s.factions[loser]?.kind !== 'major') return 'badTarget';
+    if (s.factions[loser]?.kind !== 'major' || war.isPunitive) return 'badTarget';
     if (!isWeaker(w, s, loser, winner)) return 'notWeaker';
     const taken = (demand.shares ?? []).reduce((sum, share) => sum + share.provinces.length, demand.provinces.length);
     if (taken >= provincesOf(s, loser).length) return 'landLeft';
@@ -288,6 +306,7 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
   const given = [{ faction: winner, men: demand.men }, ...shares].map(({ faction, men = 0 }) => ({ faction, men, ...takeMen(s, loser, men) }));
   const isShort = given.some(({ men }) => men > 0);
   const rest = restingIn(war);
+  const gains = war.isPunitive ? [] : [{ faction: winner, provinces: demand.provinces }, ...shares].map(({ faction, provinces }) => ({ faction, by: gainOfLand(w, s, provinces) }));
   const left = endWar(w, s, winner, loser);
   for (const { faction, provinces, money } of [{ faction: winner, provinces: demand.provinces, money: demand.money }, ...shares]) {
     const [payer, taker] = [s.factions[loser], s.factions[faction]];
@@ -295,16 +314,17 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
       payer.money -= money;
       taker.money += money;
     }
-    if (provinces.length > 0) changeOpinion(w, s, faction, loser, w.bundle.balance.relations.landTaken);
+    if (provinces.length > 0 && !war.isPunitive) changeOpinion(w, s, faction, loser, w.bundle.balance.relations.landTaken);
     for (const province of provinces) {
       changeHands(s, province, { owner: faction + 1, occupier: 0, stability: stabilityWhenTaken(w, s, province) });
       s.repairing[province] = false;
     }
   }
   const events: TurnEvent[] = [{ type: 'peace', winner, loser, provinces: demand.provinces, men: demand.men, money: demand.money, ...(demand.vassal ? { vassal: true } : {}), ...(shares.length > 0 ? { shares } : {}), ...rest }, ...left];
+  for (const { faction, by } of gains) events.push(...addTyranny(w, s, faction, by, 'land'));
   moveCapital(w, s, loser);
   if (provincesOf(s, loser).length === 0) {
-    events.push(...eliminate(s, loser));
+    events.push(...eliminate(w, s, loser));
     events.push({ type: 'eliminated', faction: loser });
   }
   for (const corps of isShort ? corpsOf(s, loser) : []) {

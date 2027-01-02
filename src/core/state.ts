@@ -67,6 +67,8 @@ export interface Faction {
   isSinking: boolean;
   /** What it has left to begin something with other countries. */
   tickets: number;
+  /** From 0 to 100, with two decimals: how much everybody resents its conquests. Counted for the head of a group only. */
+  tyranny: number;
   /** Only of a country the player has founded. */
   king?: string;
   flag?: OwnFlag;
@@ -97,9 +99,9 @@ export interface Stake { land: Record<number, number>; capital: number; landPoin
 export interface Helper { faction: number; men: number; lost: number; against: number }
 /** What a helper gets from the loser of a war. `men`: only the player may ask for them. */
 export interface Share { faction: number; provinces: number[]; money: number; men?: number }
-/** stakes[i] and helpers[i] belong to sides[i], the main countries. `quiet`: from which turn on each side may vote on peace again. `isUnjust`: sides[0] declared it without a reason. */
-export interface War { sides: [number, number]; since: number; stakes: [Stake, Stake]; helpers: [Helper[], Helper[]]; quiet: [number, number]; isUnjust?: true }
-/** An ally asks the player to fight against `on` as well. */
+/** stakes[i] and helpers[i] belong to sides[i], the main countries. `quiet`: from which turn on each side may vote on peace again. `isUnjust`: sides[0] declared it without a reason. `isPunitive`: sides[0] and its helpers punish sides[1], see punish.ts. */
+export interface War { sides: [number, number]; since: number; stakes: [Stake, Stake]; helpers: [Helper[], Helper[]]; quiet: [number, number]; isUnjust?: true; isPunitive?: true }
+/** An ally asks the player to fight against `on` as well, or the leader of those who punish `on` does. */
 export interface Call { from: number; on: number }
 /** A country works on its relations with another, up to and including the turn before `until`. */
 export interface Effort { from: number; to: number; kind: 'improve' | 'provoke'; until: number }
@@ -196,6 +198,8 @@ export interface GameState {
   history: History;
 }
 
+export type TyrannyReason = 'war' | 'unjustWar' | 'land';
+
 /** What happened, for the interface to put into words. Factions and provinces are indexes; `null` stands for land nobody owns. */
 /** `factions` of a fight is everybody who took part, noted when it happened: the beaten leave or die in the same turn. */
 export type TurnEvent =
@@ -275,6 +279,14 @@ export type TurnEvent =
   /** A negotiated peace, as seen by `by`: what it took, what it gave, and the money it got, or paid when below 0. */
   | { type: 'settled'; by: number; with: number; take: number[]; give: number[]; money: number; helped?: Payment[]; /** What of `take` and `give` went to helpers. */ lands?: { faction: number; provinces: number[] }[]; resting?: number[] }
   | { type: 'peace'; winner: number; loser: number; provinces: number[]; men: number; money: number; vassal?: boolean; /** What its helpers got, if anything. */ shares?: Share[]; resting?: number[] }
+  /** It is resented more, by that much. */
+  | { type: 'tyranny'; faction: number; by: number; why: TyrannyReason }
+  /** It has come close to being punished. */
+  | { type: 'tyrannyWarning'; faction: number }
+  /** Others have gone to war together against it. */
+  | { type: 'punished'; faction: number; leader: number; helpers: number[] }
+  /** Those who punish `on` have another leader, since the one before is gone or obeys somebody. */
+  | { type: 'leads'; faction: number; on: number }
   | { type: 'eliminated'; faction: number }
   | { type: 'gameOver'; outcome: 'won' | 'lost' };
 

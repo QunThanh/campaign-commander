@@ -367,6 +367,20 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .purse > span { display: flex; justify-content: space-between; gap: 18px; }
 .purse b { font: 600 17px/1.2 var(--title); }
 .purse em { max-width: 230px; color: var(--bad); font-style: normal; white-space: normal; }
+/* Tyranny: a number with a thin bar below it. */
+.tyrant { --fill: #aab4be; }
+.tyrant::before { content: ""; position: absolute; left: 4px; right: 4px; bottom: 3px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--fill) var(--at), #2a323c var(--at)); }
+.tyrant.warm { --fill: #f0c04f; color: #ffd978; }
+.tyrant.hot { --fill: #f0563f; color: #ff9a83; }
+.tyrant svg.icon { margin-top: -3px; }
+.tyrant .purse { left: auto; right: 0; min-width: 290px; white-space: normal; }
+.tyrant:hover .purse, .tyrant:focus-visible .purse { display: grid; }
+.purse .title { color: var(--gold-light); font-weight: 600; }
+.purse hr { width: 100%; height: 1px; margin: 3px 0; border: 0; background: var(--hair); }
+.purse .step { color: var(--mute); }
+.purse .step.now { color: var(--ink); }
+.purse .step b { white-space: nowrap; }
+.purse .bad { color: #ff9a83; }
 .money.short { color: var(--bad); }
 .turn { display: grid; justify-items: end; gap: 2px; font: 700 23px/1 var(--title); font-variant-numeric: lining-nums; text-shadow: 0 2px 3px #000; white-space: nowrap; }
 /* Under a date the number of the turn steps back. */
@@ -472,6 +486,8 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .front .flag { width: 52px; height: 36px; }
 .front .sign { right: -7px; width: 23px; height: 23px; border-width: 1.5px; }
 .front .sign svg.icon { width: 15px; height: 15px; }
+.front.punish .sign { --of: #7a1f6a; }
+.front .kind { color: var(--gold-light); font: 600 13.5px/1 var(--title); }
 .front .share { display: flex; gap: 8px; font: 700 18px/1 var(--title); font-variant-numeric: tabular-nums; }
 .share .ours { color: #a5dc95; }
 .share .theirs { color: #ff9a83; }
@@ -538,6 +554,15 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .track .fill { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: linear-gradient(#b4e6a4, #4c9a4c); }
 .track .fill.bad { background: linear-gradient(#ff8a6b, #b3261e); }
 .track .mark { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--leaf); }
+.track .fill.calm { background: linear-gradient(#cfd6dc, #77838f); }
+.track .fill.warm { background: linear-gradient(#ffe08a, #b98316); }
+.track .fill.more { opacity: .75; background: repeating-linear-gradient(115deg, #ff8a6b 0 5px, #6b1a12 5px 9px); border-radius: 0 5px 5px 0; }
+.bar .gain { color: #ff9a83; }
+/* Those who go to war together, as flags with names. */
+.party { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.party li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid #000; border-radius: 3px; background: var(--slot); box-shadow: inset 0 2px 5px #000, 0 1px 0 #ffffff1f; font-size: 14px; font-weight: 600; line-height: 1.2; }
+.party small { display: block; color: var(--mute); font-size: 12.5px; font-weight: 400; }
+.party .flag { width: 36px; height: 25px; }
 
 .lines:last-child { padding-bottom: 18px; }
 .lines .body { padding: 2px 16px 16px; }
@@ -760,7 +785,7 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .corner.right { right: 2px; bottom: 2px; transform: rotate(180deg); }
 .corner.left { left: 2px; bottom: 2px; transform: rotate(270deg); }
 
-@media (max-width: 1420px) {
+@media (max-width: 1490px) {
   .top-left { gap: 10px; padding-right: 28px; }
   .stats { gap: 4px; }
   .stat { gap: 4px; padding: 0 7px 0 4px; font-size: 18px; }
@@ -769,7 +794,7 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
   .turn { font-size: 20px; }
 }
 /* The flag tells the country as well, its page the people, and late in a game the numbers need the room. */
-@media (max-width: 1200px) { .home > span { display: none; } .turn { font-size: 16px; } .turn span + span { font-size: 14px; } }
+@media (max-width: 1270px) { .stat { gap: 3px; padding: 0 5px 0 3px; } .home > span { display: none; } .turn { font-size: 16px; } .turn span + span { font-size: 14px; } }
 @media (max-width: 1080px) { .stat.extra { display: none; } }
 /* Where a notice in the middle would lie on an open panel, it stands beside it, below the button that ends the turn. */
 @container (max-width: 1450px) {

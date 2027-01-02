@@ -121,7 +121,7 @@ test('without founding nothing changes', () => {
   const hashOf = (seed: number) => {
     // What came later is left out.
     const { scars: _scars, ...state } = startGame(real, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
-    return createHash('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 16);
+    return createHash('sha256').update(JSON.stringify({ ...state, factions: state.factions.map(({ tyranny: _tyranny, ...rest }) => rest) })).digest('hex').slice(0, 16);
   };
   expect([1, 2, 3, 4, 5].map(hashOf)).toEqual(HASHES);
 });

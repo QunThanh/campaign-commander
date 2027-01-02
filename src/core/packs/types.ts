@@ -55,9 +55,10 @@ export const COMBAT_NUMBERS = [
 export const SUPPLY_NUMBERS = [
   'cutOffFirst', 'cutOffStep', 'cutOffMax', 'surroundedPerProvince', 'surroundedMax', 'totalMax',
 ] as const;
+/** After `wearyAfter` turns of war the progress of both sides grows by `wearyPerTurn`, a share, every turn. */
 export const PEACE_NUMBERS = [
   'capitalBase', 'provinceBase', 'perBuilding', 'maxBuildings', 'menPerPoint', 'capitalProgress', 'demandAt', 'normalPriceUpTo', 'truceTurns',
-  'ceasefireMin', 'ceasefireMax', 'ceasefireRetry', 'chancePerPoint',
+  'ceasefireMin', 'ceasefireMax', 'ceasefireRetry', 'chancePerPoint', 'wearyAfter', 'wearyPerTurn',
 ] as const;
 export const DIFFICULTY_NUMBERS = ['garrison', 'chieftainMen', 'power'] as const;
 export const CHIEFTAIN_NUMBERS = ['minProvinces', 'maxProvinces', 'share'] as const;
@@ -104,6 +105,13 @@ export const CALL_NUMBERS = ['base', 'perPoint', 'attacked', 'hatesThem', 'frien
 export const COUNCIL_NUMBERS = ['base', 'goodShare', 'goodFrom', 'nothing', 'losing', 'bled', 'bledFrom', 'hatesThem', 'min', 'max', 'passAbove', 'mostWeight', 'splitAfter', 'retry'] as const;
 /** How many tickets a country begins with and can keep, and after how many turns there is another one. */
 export const TICKET_NUMBERS = ['start', 'most', 'every'] as const;
+/**
+ * How resented conquests make a country, from 0 to 100: a war with and without a reason, one percent of the points of the whole map, and what a turn of peace takes away.
+ * From `resentedAt` on its neighbours like it less every turn by `resentment`, at `warnAt` the player is warned, at `punishedAt` others go to war together, after which `afterPeace` is left.
+ * From `restrainedAt` on the computer declares no war, and `chancePerPoint` is what a point given away adds to the chance of peace for whoever is punished.
+ * `demandAt` is the progress, as a share, from which on those who punish can end the war; the punished needs as much as in any other war.
+ */
+export const TYRANNY_NUMBERS = ['justWar', 'unjustWar', 'perLandPercent', 'calm', 'resentedAt', 'resentment', 'warnAt', 'punishedAt', 'afterPeace', 'restrainedAt', 'chancePerPoint', 'demandAt'] as const;
 /** What an advantage of the player changes. */
 export const BOON_KINDS = [
   'money', 'tax', 'wage', 'raise', 'build', 'attack', 'defence', 'cavalry', 'siege', 'joint', 'guard', 'veteran', 'recovery', 'hunger', 'opinion', 'pact', 'annex', 'stability', 'growth',
@@ -185,6 +193,8 @@ export interface Balance {
   vote: Numbers<typeof VOTE_NUMBERS>;
   calls: Numbers<typeof CALL_NUMBERS>;
   council: Numbers<typeof COUNCIL_NUMBERS>;
+  /** Without it nobody is resented or punished for conquests. */
+  tyranny: Numbers<typeof TYRANNY_NUMBERS> | null;
   /** By id. The stories before a campaign give them to the player. */
   boons: Record<string, Boon>;
   /** Without it no country can be founded. */

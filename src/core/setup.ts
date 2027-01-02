@@ -50,7 +50,7 @@ function placeChieftains(w: World, s: GameState): void {
     s.factions.push({
       id: `chieftain-${province?.id ?? seat}`, name: chieftains.name.replace('{province}', () => province?.name ?? ''),
       color: chieftains.colors[i % chieftains.colors.length] ?? '#cccccc', kind: 'chieftain', capital: seat, alive: true,
-      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']), money: 0, tickets: 0, taxLevel: 'normal', taxed: { level: 'normal', turns: balance.economy.taxTurns }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false,
+      culture: mainCulture(w.bundle.campaign.provinceCultures[province?.id ?? '']), money: 0, tickets: 0, taxLevel: 'normal', taxed: { level: 'normal', turns: balance.economy.taxTurns }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false, tyranny: 0,
     });
     for (const at of land) s.owner[at] = s.factions.length;
     s.buildings[seat] = [...new Set([...(s.buildings[seat] ?? []), ...seatBuildings])];
@@ -59,7 +59,7 @@ function placeChieftains(w: World, s: GameState): void {
 
 /** What every lord begins with. */
 const freshLord = ({ economy, tickets }: Balance): Omit<Faction, 'id' | 'name' | 'color' | 'kind' | 'capital' | 'alive' | 'culture'> => (
-  { money: economy.startMoney, tickets: tickets.start, taxLevel: 'normal', taxed: { level: 'normal', turns: economy.taxTurns }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false }
+  { money: economy.startMoney, tickets: tickets.start, taxLevel: 'normal', taxed: { level: 'normal', turns: economy.taxTurns }, isRebel: false, lord: null, sworn: 0, restless: 0, debt: 0, isSinking: false, tyranny: 0 }
 );
 
 /** Lords as the campaign lists them. One without land is out from the start; one with a lost capital moves to its first province. */

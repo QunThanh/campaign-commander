@@ -117,6 +117,8 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['votes without steps', 'balance.json', 'vote.step', (f) => editJson(f, BALANCE, (b) => (b.vote.step = 0))],
   ['calls without a wait', 'balance.json', 'calls.retry', (f) => editJson(f, BALANCE, (b) => (b.calls.retry = 0))],
   ['a vote that is never over', 'balance.json', 'council.splitAfter', (f) => editJson(f, BALANCE, (b) => (b.council.splitAfter = 1.5))],
+  ['punishment without an end', 'balance.json', 'tyranny.afterPeace', (f) => editJson(f, BALANCE, (b) => (b.tyranny.afterPeace = 100))],
+  ['a level above everything', 'balance.json', 'tyranny.warnAt', (f) => editJson(f, BALANCE, (b) => (b.tyranny.warnAt = 101))],
   ['votes without weight', 'balance.json', 'council.mostWeight', (f) => editJson(f, BALANCE, (b) => (b.council.mostWeight = 0))],
   ['half a wish', 'balance.json', 'vote.maxWishes', (f) => editJson(f, BALANCE, (b) => (b.vote.maxWishes = 1.5))],
   ['annexing in no time', 'balance.json', 'vassals.annexTurns', (f) => editJson(f, BALANCE, (b) => (b.vassals.annexTurns = 0))],
@@ -473,4 +475,9 @@ test('the outer two levels of the zoom may be left out', async () => {
   expect((await load(tinyPacks())).bundle?.map.zoom).toEqual({ max: 120, mid: 30, near: 60 });
   const { bundle, issues } = await load(editJson(tinyPacks(), MAP, (m) => Object.assign(m.zoom, { names: 10, close: 100 })));
   expect([bundle?.map.zoom, issues]).toEqual([{ max: 120, mid: 30, near: 60, names: 10, close: 100 }, []]);
+});
+
+test('rules may leave tyranny out', async () => {
+  const { bundle, issues } = await load(editJson(tinyPacks(), BALANCE, (b) => { delete b.tyranny; }));
+  expect([bundle?.balance.tyranny, issues]).toEqual([null, []]);
 });

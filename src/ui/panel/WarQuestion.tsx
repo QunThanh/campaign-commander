@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { Game } from '../../core/game.ts';
 import { callRows, oddsOf } from '../odds.ts';
+import { gainInWar } from '../tyranny.ts';
 import { TEXT, warQuestion } from '../words.ts';
 import { CallRows } from './CallRows.tsx';
 import { Odds } from './Odds.tsx';
 import { Act, Ask } from './parts.tsx';
+import { TyrannyBar } from './Tyranny.tsx';
 
 interface Props { game: Game; on: number; isLocked: boolean; onYes: (called: number[]) => void; onNo: () => void }
 
@@ -16,6 +18,7 @@ export function WarQuestion({ game, on, isLocked, onYes, onNo }: Props) {
   const odds = useMemo(() => oddsOf(world, state, on, called), [called, on, state, world]);
   const more = (
     <>
+      <TyrannyBar game={game} faction={state.player} name={TEXT.tyranny.grows} gain={gainInWar.declared(world, state, on)} />
       <Odds game={game} on={on} odds={odds} />
       <CallRows game={game} rows={rows} called={called} isLocked={isLocked} onCalled={setCalled} />
     </>

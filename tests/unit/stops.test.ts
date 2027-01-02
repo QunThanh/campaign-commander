@@ -23,6 +23,8 @@ const occupy = ({ s }: TestGame, province: number) => { s.occupier[province] = 2
 
 const EVENTS: [string, SceneId, number | null, TurnEvent][] = [
   ['warDeclared', 'war', 1, { type: 'warDeclared', by: 1, on: 0, just: false }],
+  ['punished', 'punished', 1, { type: 'punished', faction: 0, leader: 1, helpers: [2] }],
+  ['tyrannyWarning', 'tyranny', null, { type: 'tyrannyWarning', faction: 0 }],
   ['becameEnemy', 'war', 2, { type: 'becameEnemy', faction: 2, ours: 0, theirs: 1 }],
   ['an attack that failed', 'held', 1, fight()],
   ['occupied', 'lost', 1, { type: 'occupied', province: 2, by: 1, from: 0 }],
@@ -268,7 +270,8 @@ test('what was promised can be begun at once', () => {
 
 test('all kinds can be switched off but those that wait for a word', () => {
   expect(OPTIONAL_SCENES).toEqual(SCENES.filter((scene) => !['offer', 'call', 'parley', 'vote'].includes(scene)));
-  expect(OPTIONAL_SCENES).toHaveLength(18);
+  expect(OPTIONAL_SCENES).toHaveLength(20);
+  expect(OPTIONAL_SCENES).toContain('tyranny');
 });
 
 test('a kind that is switched off has no pop-up, the others keep their order', () => {
@@ -443,4 +446,25 @@ test('whoever goes on fighting after a peace, or helps no more, is told with it'
   // Also when the player has only said yes to what they asked.
   expect(answersTo(ME, [{ type: 'answerCeasefire', from: FOE, accept: true }], [theirs, mine, truce, left, other])).toEqual([theirs, mine, left]);
   expect(stopReasons(s, [theirs, mine, left, other], [])).toEqual([theirs, mine, left]);
+});
+
+describe('a tyrant', () => {
+  const warning: TurnEvent = { type: 'tyrannyWarning', faction: 0 };
+  const punished: TurnEvent = { type: 'punished', faction: 0, leader: 1, helpers: [2] };
+
+  test('is not warned once it is punished', () => expect(scenesOf(board().s, [warning, punished])).toEqual([['punished', 1]]));
+  test('is warned all the same when somebody else is punished in that turn', () => expect(gatherStops(board().s, [warning], [warning, { ...punished, faction: 2, helpers: [] }]).map(({ scene }) => scene)).toEqual(['tyranny']));
+  test('is warned at once when a command has done it, others are not', () => {
+    expect(answersTo(0, [{ type: 'declareWar', on: 1 }], [warning])).toEqual([warning]);
+    expect(answersTo(0, [{ type: 'declareWar', on: 1 }], [{ ...warning, faction: 2 }])).toEqual([]);
+  });
+  test('can ask for peace, give something for it, or look at its border', () => {
+    const game = board({ tyrants: true });
+    game.s.wars[0]!.sides = [1, 0];
+    game.s.wars[0]!.isPunitive = true;
+    const acts = actsOf(game, [punished]);
+    expect(acts.map(({ id, kind }) => [id, kind])).toEqual([['propose', undefined], ['giveIn', 'main'], ['seeField', undefined]]);
+    expect(acts.slice(1).map(({ deed }) => deed)).toEqual([{ type: 'terms', faction: 1 }, { type: 'centre', province: 2 }]);
+  });
+  test('looks at its own page when it is warned', () => expect(actsOf(board(), [warning]).map(({ id }) => id)).toEqual(['seeOwn']));
 });

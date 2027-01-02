@@ -9,6 +9,7 @@ import type { RunningClock } from '../runningClock.ts';
 import { moneyWords, numberWords, placeName, TEXT, ticketWords } from '../words.ts';
 import { FlagOf } from './parts.tsx';
 import { Today } from './TimeBar.tsx';
+import { TyrannyStat } from './Tyranny.tsx';
 
 interface Props { game: Game; clock: RunningClock | null; isEnding: boolean; onEndTurn: () => void; /** Opens the page of the own country, or closes it. */
   onCountry: () => void; onMenu: () => void }
@@ -55,6 +56,7 @@ export function TopBar({ game, clock, isEnding, onEndTurn, onCountry, onMenu }: 
           <Stat icon="crossed-swords" name={TEXT.game.men} value={numberWords(own.reduce((sum, corps) => sum + menOf(corps), 0))} />
           <Stat icon="flying-flag" name={TEXT.game.corps} value={`${own.length}/${mostCorps(world, state, state.player)}`} />
           <Stat icon="scroll-quill" name={TEXT.game.tickets} {...ticketWords(world, state)} />
+          <TyrannyStat game={game} />
         </div>
       </header>
       <div className="top-right">

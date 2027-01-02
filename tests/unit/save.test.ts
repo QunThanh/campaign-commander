@@ -29,7 +29,8 @@ beforeAll(async () => {
   busy.refusals.push({ sides: [4, 0], until: 25 }, { sides: [0, 6], until: 26, isRenewal: true });
   busy.peaceOffers.push({ from: 4, terms: null }, { from: 6, terms: { take: [2], give: [3, 5], money: 250, helped: [{ faction: 7, money: 120 }] } });
   busy.refusals.push({ sides: [0, 7], until: 27, isCall: true });
-  busy.wars[0]!.isUnjust = true;
+  Object.assign(busy.wars[0]!, { isUnjust: true, isPunitive: true });
+  busy.factions[1]!.tyranny = 62.25;
   busy.calls.push({ from: 7, on: 5 });
   busy.parleys.push(
     { by: 7, on: 5, kind: 'white', terms: null, demand: null, isAnswer: true }, { by: 7, on: 6, kind: 'terms', terms: { take: [2], give: [], money: 0, helped: [{ faction: 0, money: 40 }] }, demand: null, isAnswer: false },
@@ -146,6 +147,12 @@ test('a game saved before alliances and vassals had a beginning counts from what
   // Allied for 35 turns, up to turn 36.
   expect(state?.alliances.at(-1)).toEqual({ sides: [0, 7], until: 30, since: -5 });
   expect(state?.factions.map(({ sworn }) => sworn)).toEqual(busy.factions.map(() => 0));
+});
+
+test('nobody is resented or punished in a game saved before that was known', () => {
+  const { state, problem } = fromSave(w.bundle, edited((file) => { for (const faction of file.factions) delete faction.tyranny; delete file.wars[0].isPunitive; }));
+  expect([problem, state?.factions.every(({ tyranny }) => tyranny === 0), state?.wars[0]?.isPunitive]).toEqual([null, true, undefined]);
+  for (const wrong of [-1, 101, 'much']) expect(fromSave(w.bundle, edited((file) => (file.factions[0].tyranny = wrong))).problem).toBe('broken');
 });
 
 test('a game saved before there were tickets gives everybody those of the first day', () => {

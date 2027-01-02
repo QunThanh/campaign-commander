@@ -287,9 +287,9 @@ describe('asking first', () => {
     swear(other.w, other.s, X, VASSAL, true);
     expect(other.s.consents).toEqual([{ by: ME, of: CHIEF }]);
     const dead = agreed();
-    eliminate(dead.s, CHIEF);
+    eliminate(dead.w, dead.s, CHIEF);
     expect(dead.s.consents).toEqual([{ by: ME, of: VASSAL }]);
-    eliminate(dead.s, ME);
+    eliminate(dead.w, dead.s, ME);
     expect(dead.s.consents).toEqual([]);
   });
 });

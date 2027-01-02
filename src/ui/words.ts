@@ -4,7 +4,7 @@ import { tally } from '../core/chronicle.ts';
 import { orderProblem, purchasesEnded, realmCommand, type Command, type Problem, type RealmAct } from '../core/commands.ts';
 import type { CallProblem } from '../core/calls.ts';
 import { needsPlayer } from '../core/council.ts';
-import { alliesOf, allied, foesGained, isHelping, lordOf, relationOf, truceBetween, warBetween, warsBehind, warsOf } from '../core/diplomacy.ts';
+import { alliesOf, allied, countriesAtWar, foesGained, isHelping, lordOf, relationOf, truceBetween, warBetween, warsBehind, warsOf } from '../core/diplomacy.ts';
 import { booksOf, gainOf, type Books } from '../core/economy.ts';
 import { eraBehind } from '../core/eras.ts';
 import type { Game } from '../core/game.ts';
@@ -17,7 +17,7 @@ import { missingOf, pledgeTerms } from '../core/pledges.ts';
 import { mostCorps, type mostToJoin } from '../core/recruit.ts';
 import { isFriend, isHated, isJustWar, opinionOf } from '../core/relations.ts';
 import { totalOf, type AllianceReason, type JoinReason, type Rules, type Strain, type SupportReason, type World } from '../core/rules.ts';
-import { holderOf, homecoming, isSea, menOf, type AnnexStop, type Ballot, type Corps, type CorpsKind, type Effort, type GameState, type PactKind, type Parley, type Payment, type TurnEvent, type Unit, type Work } from '../core/state.ts';
+import { holderOf, homecoming, isSea, menOf, type AnnexStop, type Ballot, type Corps, type CorpsKind, type Effort, type GameState, type PactKind, type Parley, type Payment, type TurnEvent, type TyrannyReason, type Unit, type Work } from '../core/state.ts';
 import type { standingOf } from '../core/standing.ts';
 import type { SendAction } from '../core/targets.ts';
 import type { BattleWords } from '../render/battle/play.ts';
@@ -28,11 +28,13 @@ import { turnsToTicket } from '../core/tickets.ts';
 import { endingWith, hasOffered, renewProblem } from '../core/renewal.ts';
 import { compensation, heldFrom, receiverOf, signProblem } from '../core/settlement.ts';
 import { pointsOf } from '../core/spoils.ts';
+import { punishersOf, punishmentOf } from '../core/punish.ts';
 import { leavingReason, turnsToAsk } from '../core/vassals.ts';
 import { persuadeOffer, persuadeProblem, pledgeProblem } from '../core/vote.ts';
 import { buildPrice, refundOf, repairStep } from '../core/works.ts';
 import type { CallRow, Camp } from './odds.ts';
 import type { SectionId, Sign, SignKind } from './pacts.ts';
+import { membersOf, type Punisher, type TyrannyView } from './tyranny.ts';
 import { LONGEST_NAME, type NameProblem } from '../core/founding.ts';
 import type { StartLevel } from '../core/starts.ts';
 import type { Mode, SavedNote, SavedProblem } from './savedGames.ts';
@@ -143,6 +145,9 @@ export const PROBLEM_WORDS: Record<Problem | 'busy', string> = {
   tooSoon: 'Họ vừa từ chối, phải đợi thêm mới hỏi lại được.',
   alreadyIn: 'Họ đang đánh nước này rồi.',
   alliedWithThem: 'Họ đang liên minh với nước kia.',
+  punishingTogether: 'Hai bên đang cùng đi thảo phạt.',
+  punitive: 'Không gọi thêm ai được vào cuộc thảo phạt.',
+  punished: 'Nước bị thảo phạt chỉ được xin hòa hoặc xin hàng, không được đòi gì.',
   helping: 'Bạn đang giúp đồng minh đánh nước này rồi.',
   councilWait: 'Phe bạn vừa bỏ phiếu chống, phải đợi thêm mới biểu quyết lại được.',
   notEnding: 'Chưa tới lượt cuối nên chưa gia hạn được.',
@@ -446,6 +451,40 @@ export function warQuestion(world: World, state: GameState, on: number): { title
   return { title, text: parts.join(' ') };
 }
 
+// ---------- Tyranny ----------
+
+/** In percent, rounded down: 100 is only told once it is reached. */
+const DECIMAL = 10;
+export const tyrannyPercent = (value: number): string => `${pointWords(Math.floor(value * DECIMAL + 1e-6) / DECIMAL)}%`;
+const signedPoints = (value: number): string => `${value < 0 ? '−' : '+'}${pointWords(Math.abs(value))}`;
+const TYRANNY_REASON_WORDS: Record<TyrannyReason, string> = { war: 'Tuyên chiến hợp lý', unjustWar: 'Tuyên chiến vô lý', land: 'Lấy đất bằng chiến tranh' };
+export interface TyrannyStep { text: string; at: string; isNow: boolean }
+
+/** How resented the player is: what the last turn has changed, what comes at which value, and what a turn of peace brings. */
+export function tyrannyWords(world: World, state: GameState, { faction, value, isPunished }: TyrannyView, events: readonly TurnEvent[]): { value: string; lines: [string, string][]; steps: TyrannyStep[]; calm: [string, string] } {
+  const { tyranny } = world.bundle.balance;
+  const { resentedAt = 0, warnAt = 0, punishedAt = 0, calm = 0 } = tyranny ?? {};
+  const added = new Map<TyrannyReason, number>();
+  for (const event of events) if (event.type === 'tyranny' && event.faction === faction) added.set(event.why, (added.get(event.why) ?? 0) + event.by);
+  const gains = [...added].map(([why, by]): [string, string] => [TYRANNY_REASON_WORDS[why], signedPoints(by)]);
+  const rest = (): [string, string][] => {
+    if (isPunished) return [['Đang bị thảo phạt', 'đứng yên']];
+    if (gains.length > 0 || value === 0) return gains;
+    if (value >= punishedAt) return [['Đã đầy', 'không giảm']];
+    return [countriesAtWar(state).has(faction) ? ['Đang có chiến tranh', 'không giảm'] : ['Hòa bình', signedPoints(-calm)]];
+  };
+  const steps = [[resentedAt, 'Láng giềng ghét dần'], [warnAt, 'Sắp bị thảo phạt'], [punishedAt, 'Các nước cùng thảo phạt']] as const;
+  const now = steps.filter(([at]) => value >= at).at(-1);
+  return {
+    value: tyrannyPercent(value), lines: rest(), steps: steps.map((step) => ({ text: step[1], at: `từ ${step[0]}%`, isNow: step === now })), calm: ['Mỗi lượt không có chiến tranh', signedPoints(-calm)],
+  };
+}
+
+const PUNISHER_WORDS: Record<Punisher['role'], string> = { leader: 'đứng đầu', neighbour: 'láng giềng', friend: 'bạn bè' };
+export interface PartyRow { faction: number; name: string; note: string }
+const partyRows = (state: GameState, members: readonly Punisher[]): PartyRow[] =>
+  members.map(({ faction, strength, role }) => ({ faction, name: state.factions[faction]?.name ?? '?', note: `${PUNISHER_WORDS[role]}, ${TEXT.calls.strength(strength)}` }));
+
 /** Who fights beside a main country for sure, and whom it may still call, each as a sentence. */
 export function campWords(state: GameState, main: number, { members }: Camp): string[] {
   const nameOf = (faction: number) => (faction === state.player ? 'bạn' : (state.factions[faction]?.name ?? '?'));
@@ -465,7 +504,7 @@ const JOIN_REASON_WORDS: Record<JoinReason, string> = {
   unjust: 'Bạn tuyên chiến vô lý', busy: 'Họ đang có cuộc chiến khác', outmatched: 'Phe kia mạnh hơn cả phe bạn lẫn họ',
 };
 const CALL_PROBLEM_WORDS: Record<CallProblem, string> = {
-  notAtWar: 'chưa có chiến tranh', notAllied: 'không phải đồng minh', alreadyIn: 'đang đánh nước này rồi', alliedWithThem: 'đang liên minh với nước kia', truce: 'đang hòa bình với nước kia', tooSoon: 'vừa từ chối',
+  notAtWar: 'chưa có chiến tranh', notAllied: 'không phải đồng minh', alreadyIn: 'đang đánh nước này rồi', alliedWithThem: 'đang liên minh với nước kia', truce: 'đang hòa bình với nước kia', tooSoon: 'vừa từ chối', punitive: 'không ai được gọi vào cuộc thảo phạt',
 };
 const signedPercent = (value: number): string => `${value > 0 ? '+' : ''}${percentWords(value).replace('-', '−')}`;
 
@@ -840,6 +879,11 @@ const EVENT_WORDS: { [T in TurnEvent['type']]: (event: EventOf<T>, tell: Teller)
     return `Phe ${who(by)} ${passed ? 'thuận' : 'không thuận'} hòa với ${who(on)}: ${how}.`;
   },
   leftWar: ({ faction, by, on }, { who, Who, isMe }) => (isMe(faction, by) ? `${Who(faction)} đã hòa với ${who(on)} nên thôi giúp ${who(by)}.` : null),
+  // Who is resented and by how much stands in the bar; the log only tells what others did about it.
+  tyranny: () => null,
+  tyrannyWarning: ({ faction }, { isMe }) => (isMe(faction) ? 'Thanh Bạo ngược đã cao. Nếu đầy, các nước sẽ cùng nhau thảo phạt bạn.' : null),
+  punished: ({ faction, leader, helpers }, { who, Who }) => `${Who(leader)}${helpers.length > 0 ? ` cùng ${helpers.map((one) => who(one)).join(', ')}` : ''} tuyên chiến để thảo phạt ${who(faction)}.`,
+  leads: ({ faction, on }, { who, Who }) => `${Who(faction)} đứng đầu cuộc thảo phạt ${who(on)}.`,
   splitOff: ({ faction, from, on }, { who, Who }) => `${Who(faction)} không chịu hòa cùng ${who(from)}, đánh tiếp ${who(on)} một mình.`,
   called: ({ by, on }, { who, Who }) => `${Who(by)} kêu gọi bạn cùng đánh ${who(on)}.`,
   allianceEnded: ({ sides: [a, b], by }, { who, Who }) =>
@@ -988,7 +1032,8 @@ export function refusalOf(game: Game, event: TurnEvent): string | null {
 export interface StopFigure { name: string; value: string; isBad?: boolean }
 /** At most three figures. */
 /** `votes` are the provinces that have joined, each with what is known of its vote. */
-export interface StopText { title: string; text: string; figures: StopFigure[]; votes?: { name: string; note: string }[] }
+/** `party` are those who punish a tyrant, or could, and `tyrant` is the country whose bar is shown. */
+export interface StopText { title: string; text: string; figures: StopFigure[]; votes?: { name: string; note: string }[]; party?: { title?: string; rows: PartyRow[] }; tyrant?: number }
 
 /** "A", "A và B", "A, B và C" */
 const listWords = (names: readonly string[]): string => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} và ${names.at(-1)}`);
@@ -1047,6 +1092,19 @@ export function stopWords(game: Game, stop: Stop): StopText {
     },
     call: () => {
       const foe = nameOf(stop.on ?? null);
+      const punishment = other === null || stop.on === undefined ? undefined : punishmentOf(state, { from: other, on: stop.on });
+      if (punishment && other !== null && stop.on !== undefined) {
+        const [leader, tyrant] = punishment.sides;
+        const members = membersOf(world, state, [leader, ...punishment.helpers[0].map(({ faction }) => faction)], tyrant, leader);
+        return {
+          title: `Cùng thảo phạt ${foe}?`,
+          text: [
+            `${foe} đánh chiếm quá nhiều nên các nước cùng nhau thảo phạt.`, 'Tham gia thì bạn được chia đất theo điểm của mình. Từ chối thì không mất gì.',
+            ...purchaseWords(world, state, { type: 'answerCall', from: other, on: stop.on, accept: true }), 'Hết lượt mà chưa trả lời là từ chối.',
+          ].join(' '),
+          figures: [], tyrant, party: { rows: partyRows(state, members) },
+        };
+      }
       const isAttacked = warsOf(state, other ?? player, stop.on ?? player)[0]?.side === 1;
       const figureOf = (faction: number): StopFigure => {
         const value = opinionOf(world, state, player, faction);
@@ -1103,6 +1161,26 @@ export function stopWords(game: Game, stop: Stop): StopText {
           ...(theirs.length > 0 ? [`Cùng ${them} đánh bạn: ${listWords(theirs)}.`] : []),
         ].join(' '),
         figures: [],
+      };
+    },
+    punished: () => {
+      const [event] = eventsOf('punished');
+      const members = membersOf(world, state, event ? [event.leader, ...event.helpers] : [], player, event?.leader);
+      const isOne = members.length < 2;
+      const { peace, tyranny } = balance;
+      return {
+        title: isOne ? `${them} thảo phạt bạn` : `${members.length} nước cùng thảo phạt bạn`,
+        text: `Thanh Bạo ngược đã đầy. ${isOne ? them : 'Liên minh'} đạt ${percentWords(tyranny?.demandAt ?? peace.demandAt)} tiến độ thì được đòi đất. Bạn đạt ${percentWords(peace.demandAt)} thì buộc được họ hòa, nhưng không đòi được gì.`,
+        figures: [], party: { rows: partyRows(state, members) },
+      };
+    },
+    tyranny: () => {
+      const calm = balance.tyranny?.calm ?? 0;
+      const members = membersOf(world, state, punishersOf(world, state, player), player);
+      return {
+        title: 'Các nước sắp cùng nhau đánh bạn',
+        text: `Bạn đánh chiếm quá nhiều. Nếu thanh Bạo ngược đầy, các nước quanh bạn và cả bạn bè sẽ cùng thảo phạt. Mỗi lượt không có chiến tranh thì thanh giảm ${pointWords(calm)}.`,
+        figures: [], tyrant: player, ...(members.length > 0 ? { party: { title: 'Có thể tham gia nếu thanh đầy lúc này:', rows: partyRows(state, members) } } : {}),
       };
     },
     war: () => {
@@ -1397,6 +1475,7 @@ export function stopActWords(game: Game, { scene, other, on }: Stop, { id, deed 
   const [command] = commands;
   const place = 'province' in deed ? placeName(bundle, deed.province) : '';
   const corpsOf = (wanted: number) => state.corps.find((corps) => corps.id === wanted);
+  const isPunishment = scene === 'call' && other !== null && on !== undefined && punishmentOf(state, { from: other, on }) !== undefined;
   switch (id) {
     case 'accept': {
       const { ours, theirs } = heldLand(state, other);
@@ -1410,8 +1489,8 @@ export function stopActWords(game: Game, { scene, other, on }: Stop, { id, deed 
       return { name: terms ? 'Đồng ý' : 'Đồng ý hòa trắng', note: upperFirst(parts) };
     }
     case 'refuse': return { name: 'Vẫn đánh', note: 'Từ chối, chiến tranh tiếp tục' };
-    case 'join': return { name: 'Tham chiến', note: `Đánh ${state.factions[on ?? -1]?.name ?? '?'} cùng ${them}` };
-    case 'decline': return { name: 'Từ chối', note: `${changeWords(bundle.balance.calls.refused)} thân thiện với ${them}` };
+    case 'join': return isPunishment ? { name: 'Tham gia', note: 'Không mất thân thiện với nước nào' } : { name: 'Tham chiến', note: `Đánh ${state.factions[on ?? -1]?.name ?? '?'} cùng ${them}` };
+    case 'decline': return isPunishment ? { name: 'Từ chối', note: 'Không mất gì' } : { name: 'Từ chối', note: `${changeWords(bundle.balance.calls.refused)} thân thiện với ${them}` };
     case 'agree': {
       const parley = state.parleys.find((one) => one.by === other && one.on === on);
       const mine = parley ? ownPart(game, parley) : '';
@@ -1439,6 +1518,8 @@ export function stopActWords(game: Game, { scene, other, on }: Stop, { id, deed 
       const to = command?.type === 'order' && command.order.type === 'attack' ? placeName(bundle, command.order.to) : '?';
       return { name: 'Đánh lấy lại', ...(corps ? { note: `${corpsWords(corps)} tiến công ${to}` } : {}) };
     }
+    case 'giveIn': return { name: 'Nhường đất, trả tiền', note: 'Càng nhường càng dễ nhận' };
+    case 'seeField': return { name: 'Xem chiến trường', note: `Đưa bản đồ tới ${place}` };
     case 'renew': return renewWords(game, other ?? state.player);
     case 'propose': return { name: 'Xin hòa trắng', note: `Khả năng họ nhận: ${percentWords(world.rules.peace.ceasefireChance(world, state, state.player, other ?? state.player))}, ${paymentWords(game, other ?? state.player)}` };
     case 'raise': return { name: `Tuyển quân ở ${place}` };
@@ -1475,7 +1556,7 @@ export const BATTLE_WORDS: BattleWords = { lost: (men) => `−${numberWords(men)
 
 /** Kinds of pop-ups, as they are chosen in the settings. */
 export const STOP_NAMES: Record<OptionalScene, string> = {
-  war: 'Bị tuyên chiến, có kẻ thù mới', lost: 'Mất tỉnh', held: 'Giữ được đất', riot: 'Sắp hoặc đang bạo loạn', seceded: 'Tỉnh ly khai', gone: 'Mất quân đoàn', back: 'Quân phải bỏ lệnh',
+  war: 'Bị tuyên chiến, có kẻ thù mới', punished: 'Bị các nước cùng thảo phạt', tyranny: 'Sắp bị thảo phạt', lost: 'Mất tỉnh', held: 'Giữ được đất', riot: 'Sắp hoặc đang bạo loạn', seceded: 'Tỉnh ly khai', gone: 'Mất quân đoàn', back: 'Quân phải bỏ lệnh',
   debt: 'Kho bị âm', deserted: 'Phá sản', truce: 'Hòa bình', surrender: 'Ký hòa ước thua', apart: 'Bị hủy liên minh, nhập đất hỏng', renew: 'Liên minh, hòa bình sắp hết hạn', vassal: 'Chư hầu muốn bỏ hoặc đã bỏ', sworn: 'Có chư hầu mới', allied: 'Có đồng minh mới', called: 'Đồng minh trả lời lời gọi tham chiến', pledge: 'Lời hứa xây công trình sắp hết hạn, hoặc đã vỡ',
 };
 
@@ -1624,6 +1705,16 @@ export const TEXT = {
     name: 'Chiến tranh của bạn', with: (country: string) => `Chiến tranh với ${country}`, front: (country: string, ours: string, theirs: string) => `${country}: bạn ${ours}, họ ${theirs}`,
     ours: 'Tiến độ của bạn', theirs: 'Tiến độ của họ', enough: 'Đủ để ra điều kiện', see: 'Xem nước này', tickets: (left: number) => `Mỗi lần xin hòa tốn 1 phiếu. Bạn còn ${left} phiếu.`,
     helped: (leader: string, country: string) => `Cuộc chiến của ${leader} với ${country}`, leader: (leader: string) => `${leader} quyết việc hòa. Bạn được hỏi ý trước.`, points: (points: string) => `Điểm của riêng bạn: ${points}`,
+    weary: (now: string, after: number, step: string) => `Chiến tranh kéo dài: đã cộng ${now} cho mỗi bên. Sau ${after} lượt đầu, mỗi lượt cộng ${step}.`,
+  },
+  tyranny: {
+    name: 'Bạo ngược', grows: 'Bạo ngược của bạn sẽ tăng', of: (country: string) => `Bạo ngược của ${country}`, resented: 'Láng giềng ghét dần', warned: 'Sắp bị thảo phạt', gain: (now: string, then: string, by: string) => `${now} → ${then} (+${by})`,
+    about: (at: number) => `Từ ${at}% thì các nước quanh họ và bạn bè của họ cùng thảo phạt.`, aboutOwn: (at: number, calm: string) => `Từ ${at}% thì các nước cùng thảo phạt bạn. Mỗi lượt không có chiến tranh giảm ${calm}.`,
+    free: 'Đất lấy khi thảo phạt không làm tăng Bạo ngược.', kind: 'Thảo phạt', alliance: 'Liên minh thảo phạt', theirs: 'Tiến độ của liên minh', ours: 'Tiến độ của phe bạn', needs: (now: string, goal: string) => `${now}, cần ${goal}`, side: 'Liên minh', withYou: 'Liên minh và bạn',
+    led: (leader: string, others: number) => (others > 0 ? `${leader} đứng đầu, cùng ${others} nước` : `${leader} đứng đầu`), against: (country: string) => `Cùng thảo phạt ${country}`, ledBy: (leader: string) => `Cuộc thảo phạt do ${leader} đứng đầu`,
+    goals: (most: string, least: string) => `Liên minh đủ ${least} thì được đòi đất, tiền. Bạn đủ ${most} thì buộc được họ hòa, không phải trả gì.`, goalsOf: (country: string, most: string, least: string) => `Phe bạn đủ ${least} thì được đòi đất, tiền. ${country} đủ ${most} thì buộc được phe bạn hòa.`,
+    giveIn: 'Xin hàng', giveInNote: 'Nhường đất, trả tiền', title: 'Xin hòa với liên minh', how: 'Bạn đang bị thảo phạt nên không đòi được gì, chỉ nhường đất hoặc trả tiền. Đất không nhường thì trả nhau hết.', giving: 'Đang đưa',
+    truce: (turns: number, left: number) => `Ký xong thì hòa bình ${turns} lượt với cả liên minh, Bạo ngược còn ${left}%. Mất 1 phiếu, kể cả khi họ từ chối.`,
   },
   calls: {
     name: 'Kêu gọi đồng minh', strength: (points: number) => `sức ${points}`, vassal: 'chư hầu, luôn theo bạn', chance: (country: string, percent: string) => `${country}: ${percent} nhận lời`, send: 'Gửi lời kêu gọi',

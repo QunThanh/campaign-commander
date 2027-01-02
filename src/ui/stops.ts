@@ -1,10 +1,11 @@
 import { openCalls } from '../core/calls.ts';
 import { applyCommand, isHeld, orderProblem, type Command } from '../core/commands.ts';
 import { isOpen } from '../core/council.ts';
-import { allied, renewalRefused, truceBetween } from '../core/diplomacy.ts';
+import { allied, helpedBy, renewalRefused, truceBetween, warBetween } from '../core/diplomacy.ts';
 import { planOf, voyageOf } from '../core/march.ts';
 import { TAX_LEVELS } from '../core/packs/types.ts';
 import { missingOf } from '../core/pledges.ts';
+import { punishmentOf } from '../core/punish.ts';
 import { isHome, payable, raiseProblem } from '../core/recruit.ts';
 import { endingWith, hasOffered } from '../core/renewal.ts';
 import type { World } from '../core/rules.ts';
@@ -13,7 +14,7 @@ import { holderOf, menOf, type Corps, type GameState, type Order, type TurnEvent
 // What stops the time, sorted into pop-ups: what each one shows and what can be done about it at once. The words are in words.ts.
 
 /** In the order they are shown in. */
-export const SCENES = ['offer', 'call', 'parley', 'vote', 'renew', 'surrender', 'lost', 'pledge', 'seceded', 'war', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce', 'sworn', 'allied', 'called'] as const;
+export const SCENES = ['offer', 'call', 'parley', 'vote', 'renew', 'surrender', 'lost', 'pledge', 'seceded', 'punished', 'war', 'tyranny', 'gone', 'held', 'riot', 'debt', 'deserted', 'vassal', 'apart', 'back', 'truce', 'sworn', 'allied', 'called'] as const;
 export type SceneId = (typeof SCENES)[number];
 /** What one pop-up tells: everything of one kind that came from one country. `other` is null when no other country has a part in it. `on`: the enemy in a war of `other` that the player is asked about. */
 export interface Stop { scene: SceneId; other: number | null; on?: number; events: readonly TurnEvent[] }
@@ -51,6 +52,9 @@ function sceneOf(s: GameState, event: TurnEvent, events: readonly TurnEvent[]): 
   switch (event.type) {
     case 'warDeclared': return ['war', event.by];
     case 'becameEnemy': return ['war', event.faction];
+    case 'punished': return ['punished', event.leader];
+    // Too late for a warning.
+    case 'tyrannyWarning': return events.some((other) => other.type === 'punished' && other.faction === event.faction) ? null : ['tyranny', null];
     case 'assault': {
       if (!event.won) return ['held', event.attacker];
       const taken = events.find((other) => (other.type === 'occupied' || other.type === 'captured') && other.province === event.province);
@@ -106,13 +110,14 @@ export function gatherStops(s: GameState, reasons: readonly TurnEvent[], events:
   return [...offers, ...calls, ...parleys, ...votes, ...endings, ...stops.values()].sort((a, b) => SCENES.indexOf(a.scene) - SCENES.indexOf(b.scene));
 }
 
-/** What others say to commands of the player and what has a pop-up: a peace that was asked for, a new ally, a new vassal, allies called to a war, those of the enemy that come at once, who goes on fighting or helps no more after a peace, and the end of a war the player has helped in. A peace they offered is no news to whoever accepts it. */
+/** What others say to commands of the player and what has a pop-up: a peace that was asked for, a new ally, a new vassal, allies called to a war, those of the enemy that come at once, who goes on fighting or helps no more after a peace, the end of a war the player has helped in, and that others resent the player too much. A peace they offered is no news to whoever accepts it. */
 export function answersTo(me: number, commands: readonly Command[], news: readonly TurnEvent[]): TurnEvent[] {
   const hasAsked = commands.some(({ type }) => type === 'proposeCeasefire' || type === 'negotiate');
   const hasCalled = commands.some(({ type }) => type === 'declareWar' || type === 'callAllies');
   const hasVoted = commands.some(({ type }) => type === 'answerParley');
   return news.filter((event) => {
     if (hasVoted && (event.type === 'ceasefire' || event.type === 'settled' || event.type === 'peace')) return event.resting?.includes(me) ?? false;
+    if (event.type === 'tyrannyWarning') return event.faction === me;
     if (event.type === 'splitOff') return event.from === me || event.on === me;
     if (event.type === 'leftWar') return event.faction === me || event.by === me;
     if (event.type === 'joinedWar' && event.on === me) return true;
@@ -131,8 +136,10 @@ export type Deed =
   /** These lead away from the pop-up. */
   | { type: 'centre'; province: number } | { type: 'corps'; corps: number } | { type: 'raise'; province: number }
   | { type: 'parley'; by: number; on: number }
+  /** Opens the table for terms of a peace with a country. */
+  | { type: 'terms'; faction: number }
   | { type: 'country'; faction: number } | { type: 'tax' } | { type: 'army' };
-export type ActId = 'accept' | 'join' | 'decline' | 'agree' | 'fightOn' | 'divide' | 'buildPledge' | 'refuse' | 'goTo' | 'goToBorder' | 'guardBorder' | 'repair' | 'retake' | 'propose' | 'renew' | 'raise' | 'army' | 'reorder' | 'improve' | 'seeCountry' | 'seeOwn' | 'lowerTax' | 'tax';
+export type ActId = 'accept' | 'join' | 'decline' | 'agree' | 'fightOn' | 'divide' | 'buildPledge' | 'refuse' | 'goTo' | 'goToBorder' | 'guardBorder' | 'repair' | 'retake' | 'propose' | 'giveIn' | 'seeField' | 'renew' | 'raise' | 'army' | 'reorder' | 'improve' | 'seeCountry' | 'seeOwn' | 'lowerTax' | 'tax';
 export interface StopAct { id: ActId; kind?: 'main' | 'danger'; deed: Deed }
 
 /** The provinces a pop-up is about, each once. */
@@ -228,6 +235,13 @@ export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
       const idle = ownCorps(s).filter(({ at, order: given }) => given === null && border.includes(at));
       return [...centre('goToBorder', [...border].sort((a, b) => menAt(s, a) - menAt(s, b))[0]), ...order('guardBorder', idle.map(({ id }) => ({ type: 'order', corps: id, order: { type: 'defend' } })))];
     },
+    punished: () => {
+      const war = other === null ? undefined : warBetween(s, s.player, other);
+      if (other === null || !war) return [];
+      const [field] = [other, ...helpedBy(s, war, 0)].flatMap((one) => borderWith(w, s, one));
+      return [...order('propose', [{ type: 'proposeCeasefire', to: other }]), { id: 'giveIn', kind: 'main', deed: { type: 'terms', faction: other } }, ...centre('seeField', field ?? s.factions[s.player]?.capital)];
+    },
+    tyranny: () => lead('seeOwn', { type: 'country', faction: s.player }),
     held: () => {
       const provinces = provincesOf(stop);
       return [...centre('goTo', provinces[0]), ...order('repair', provinces.filter((province) => !s.repairing[province]).map((province) => ({ type: 'toggleRepair', province })))];
@@ -260,8 +274,11 @@ export function stopActs(w: World, s: GameState, stop: Stop): StopAct[] {
     debt: () => [...lead('tax', { type: 'tax' }), ...lead('army', { type: 'army' })],
     deserted: () => [...lead('tax', { type: 'tax' }), ...lead('army', { type: 'army' })],
   };
-  return actsOf[scene]().map((act, i) => {
+  // Staying out of a punishment costs nothing.
+  const isFree = scene === 'call' && s.calls.some((call) => call.from === other && call.on === stop.on && punishmentOf(s, call) !== undefined);
+  return actsOf[scene]().map((act, i, all) => {
+    if (act.id === 'decline' && isFree) return act;
     if (act.id === 'refuse' || act.id === 'decline' || act.id === 'fightOn') return { ...act, kind: 'danger' };
-    return i === 0 ? { ...act, kind: 'main' } : act;
+    return i === 0 && !all.some(({ kind }) => kind === 'main') ? { ...act, kind: 'main' } : act;
   });
 }

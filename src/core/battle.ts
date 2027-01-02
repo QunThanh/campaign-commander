@@ -5,6 +5,7 @@ import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
 import { stabilityWhenTaken } from './stability.ts';
+import { addTyranny, gainOfLand } from './tyranny.ts';
 import { wallFell } from './works.ts';
 import { addUnit, changeHands, corpsAt, handOver, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, SCAR, scar, type Corps, type GameState, type TurnEvent } from './state.ts';
 
@@ -231,8 +232,9 @@ function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): 
       removeCorps(s, corps);
     }
   }
+  events.push(...addTyranny(w, s, to, gainOfLand(w, s, provinces), 'land'));
   handOver(s, chieftain, to, 'taken', (province) => stabilityWhenTaken(w, s, province));
-  events.push(...eliminate(s, chieftain));
+  events.push(...eliminate(w, s, chieftain));
 }
 
 /** Changes owner or occupier after a won assault. */
@@ -260,6 +262,7 @@ function takeProvince(t: Turn, province: number, by: number, side: Corps[]): voi
   }
   events.push({ type: 'captured', province, by: taker, from: owner });
   if (faction.capital === province) return chieftainJoins(t, owner, taker, side);
+  events.push(...addTyranny(w, s, taker, gainOfLand(w, s, [province]), 'land'));
   changeHands(s, province, { owner: taker + 1, stability: stabilityWhenTaken(w, s, province) });
 }
 

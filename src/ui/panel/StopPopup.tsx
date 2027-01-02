@@ -18,6 +18,7 @@ import { CouncilRows } from './CouncilRows.tsx';
 import { Odds } from './Odds.tsx';
 import { Act, Corners, FlagOf } from './parts.tsx';
 import { waitOf } from './PeaceActs.tsx';
+import { Party, TyrannyBar } from './Tyranny.tsx';
 
 /** The picture of an event under the flags of the two countries. Where nobody else has a part in it, land without a lord lends its colour. */
 function Picture({ game: { state, bundle }, stop: { scene, other } }: { game: Game; stop: Stop }) {
@@ -96,7 +97,7 @@ function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const isReady = useSettled(null, STOP_GRACE);
   const pauseKey = useContext(ShortcutContext).pause;
-  const { title, text, figures, votes = [] } = useMemo(() => stopWords(game, stop), [game, state, stop]);
+  const { title, text, figures, votes = [], party, tyrant = null } = useMemo(() => stopWords(game, stop), [game, state, stop]);
   const acts = useMemo(() => stopActs(world, state, stop), [state, stop, world]);
 
   // As a modal dialog it takes the focus from everything behind it, and closing gives it back.
@@ -151,11 +152,15 @@ function Popup({ game, stops, stop, problem, canRun, isLocked, onOffer, onDeed, 
           {votes.length > 0 && <ul className="votes">{votes.map(({ name, note }) => <li key={name}><Icon name="check" /><span>{name}</span><b>{note}</b></li>)}</ul>}
           {problem && <p className="problem" role="alert">{problem}</p>}
           {figures.length > 0 && <dl className="figures">{figures.map(({ name, value, isBad }) => <div key={name}><dt>{name}</dt><dd className={isBad ? 'bad' : undefined}>{value}</dd></div>)}</dl>}
+          {tyrant !== null && <TyrannyBar game={game} faction={tyrant} name={tyrant === state.player ? undefined : TEXT.tyranny.of(state.factions[tyrant]?.name ?? '?')} />}
+          {stop.scene === 'punished' && other !== null && warBetween(state, other, state.player) && <Odds game={game} on={other} odds={oddsOf(world, state, other, [])} names={[TEXT.calls.you, party && party.rows.length > 1 ? TEXT.tyranny.side : (state.factions[other]?.name ?? '?')]} />}
           {stop.scene === 'vote' && other !== null && <BallotRows game={game} of={other} isLocked={isLocked} onCommand={onOffer} />}
           {offer && <Council game={game} main={state.player} on={offer.from} terms={offer.terms && mirrored(offer.terms)} />}
           {parley && parley.kind !== 'demand' && <Council game={game} main={parley.by} on={parley.on} terms={parley.terms} />}
           {stop.scene === 'war' && other !== null && warBetween(state, other, state.player) && <Defence game={game} on={other} isLocked={isLocked} onCommand={onOffer} />}
-          {stop.scene === 'call' && other !== null && stop.on !== undefined && <Odds game={game} on={stop.on} by={other} odds={oddsOf(world, state, stop.on, [state.player], other)} />}
+          {stop.scene === 'call' && other !== null && stop.on !== undefined && <Odds game={game} on={stop.on} by={other} odds={oddsOf(world, state, stop.on, [state.player], other)} names={party && [TEXT.tyranny.withYou, state.factions[stop.on]?.name ?? '?']} />}
+          {/* Last, since it may be long: the strength above has to be in sight. */}
+          {party && <Party game={game} {...party} />}
         </div>
         {acts.length > 0 && (
           <div className="acts">

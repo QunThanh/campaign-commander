@@ -258,7 +258,7 @@ test('a lost country leaves no opinions and no actions behind', () => {
   set(game, NEAR, FOE, -50);
   set(game, ME, FOE, 20);
   game.s.efforts = [{ from: ME, to: NEAR, kind: 'improve', until: 9 }, { from: NEAR, to: FOE, kind: 'provoke', until: 9 }, { from: ME, to: FOE, kind: 'improve', until: 9 }];
-  eliminate(game.s, NEAR);
+  eliminate(game.w, game.s, NEAR);
   expect(game.s.efforts).toEqual([{ from: ME, to: FOE, kind: 'improve', until: 9 }]);
   expect(Object.keys(game.s.opinions)).toHaveLength(1);
   expect(opinion(game, ME, FOE)).toBe(20);

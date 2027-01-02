@@ -8,7 +8,7 @@ const ME = 0;
 const stop = (scene: SceneId): Stop => ({ scene, other: 1, events: [] });
 
 describe('pop-ups', () => {
-  test.each([['war', 'war'], ['truce', 'peace'], ['surrender', 'stop'], ['offer', 'stop'], ['lost', 'stop'], ['held', 'stop'], ['allied', 'ally'], ['sworn', 'vassal'], ['call', 'war'], ['called', 'declare']] as const)('"%s" sounds like %s', (scene, sound) => {
+  test.each([['war', 'war'], ['truce', 'peace'], ['surrender', 'stop'], ['offer', 'stop'], ['lost', 'stop'], ['held', 'stop'], ['allied', 'ally'], ['sworn', 'vassal'], ['call', 'war'], ['called', 'declare'], ['punished', 'war'], ['tyranny', 'stop']] as const)('"%s" sounds like %s', (scene, sound) => {
     expect(stopSound(stop(scene), false)).toBe(sound);
   });
   test('the small gong rings once a turn, the others every time', () => {

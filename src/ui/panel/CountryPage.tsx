@@ -8,11 +8,12 @@ import type { IconName } from '../icons.ts';
 import { hasLife, Life } from '../Life.tsx';
 import type { RunningClock } from '../runningClock.ts';
 import type { Selection } from '../selection.ts';
-import { changeWords, numberWords, placeName, standingWords, TAX_NAMES, TEXT } from '../words.ts';
+import { changeWords, numberWords, placeName, pointWords, standingWords, TAX_NAMES, TEXT } from '../words.ts';
 import { CulturePage } from './CulturePage.tsx';
 import { Pacts } from './Pacts.tsx';
 import { FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { TaxPage } from './TaxPage.tsx';
+import { TyrannyBar } from './Tyranny.tsx';
 import { WorksPage } from './WorksPage.tsx';
 
 interface Props {
@@ -47,6 +48,7 @@ export function CountryPage({ game, clock, page, building, cancelling, isLocked,
 
   if (page === 'culture') return <CulturePage game={game} isLocked={isLocked} onRun={onRun} onShow={onShow} onBack={onBack} onClose={onClose} />;
 
+  const { tyranny } = bundle.balance;
   const land = state.owner.flatMap((owner, province) => (owner === player + 1 ? [province] : []));
   const people = land.reduce((sum, province) => sum + (state.people[province] ?? 0), 0);
   const busy = state.works.filter((work, province) => work && holderOf(state, province) === player + 1).length;
@@ -67,6 +69,7 @@ export function CountryPage({ game, clock, page, building, cancelling, isLocked,
             { name: LABEL.provinces, value: land.length }, { name: TEXT.province.people, value: numberWords(people) },
           ]}
         />
+        {tyranny && <><TyrannyBar game={game} faction={player} /><p className="muted">{TEXT.tyranny.aboutOwn(tyranny.punishedAt, pointWords(tyranny.calm))}</p></>}
         <Pacts game={game} faction={player} onFaction={onFaction} />
         <div className="orders pages">
           {pages.map(({ id, icon, name, note }) => (
