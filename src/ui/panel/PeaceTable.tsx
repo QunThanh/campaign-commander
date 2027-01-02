@@ -2,7 +2,7 @@ import { warBetween } from '../../core/diplomacy.ts';
 import type { Game } from '../../core/game.ts';
 import { Banner } from '../art.tsx';
 import { setPart, toggleProvince, type Draft, type DraftView } from '../demand.ts';
-import { foesWords, numberWords, PROBLEM_WORDS, placeName, pointWords, TEXT } from '../words.ts';
+import { foesWords, numberWords, PROBLEM_WORDS, placeName, pointWords, takenWords, TEXT } from '../words.ts';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
 import { ShareTabs } from './ShareTabs.tsx';
 
@@ -73,11 +73,12 @@ export function PeaceTable({ game, draft, view, isLocked, onDraft, onSign, onCan
           {theirs.map((province) => {
             const isChosen = open?.provinces.includes(province) ?? false;
             const note = noteOf(province);
+            const mood = takenWords(world, state, province);
             return (
               <li key={province}>
                 <label>
                   <input type="checkbox" checked={isChosen} disabled={isLocked || (!isChosen && !view.addable.has(province))} onChange={() => onDraft(toggleProvince(world, state, draft, province))} />
-                  <span>{placeName(bundle, province)}{note && <small>{note}</small>}</span>
+                  <span>{placeName(bundle, province)}{note && <small>{note}</small>}<small className={mood.isBad ? 'problem' : undefined}>{mood.text}</small></span>
                   <strong>{pointWords(world.rules.peace.landPrice(world, war, draft.from, province))}</strong>
                 </label>
               </li>

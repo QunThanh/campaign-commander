@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import type { RealmAct } from '../../src/core/commands.ts';
 import { changeOpinion } from '../../src/core/relations.ts';
 import { newDraft, newTerms } from '../../src/ui/demand.ts';
-import { NOTHING_SELECTED, select, shownList, type Selection, type SelectionEvent } from '../../src/ui/selection.ts';
+import { NOTHING_SELECTED, select, shownList, viewedOf, type Selection, type SelectionEvent } from '../../src/ui/selection.ts';
+import { MAP_MODES, type MapMode } from '../../src/render/tints.ts';
 import { testGame } from '../helpers/world.ts';
 
 const game = () => testGame({ links: 'a-b b-c', factions: { me: 'a', other: 'b', third: 'c' } });
@@ -11,7 +12,7 @@ const some = (more: Partial<Selection>): Selection => ({ ...NOTHING_SELECTED, ..
 
 test('picking something new drops what was going on before', () => {
   const before = some({ province: 1, corps: [7], faction: 2, action: 'attack', confirmWar: { on: 1, attack: 1 } });
-  expect(select(before, { type: 'picked', province: 0, corps: 3 })).toEqual(some({ province: 0, corps: [3] }));
+  expect(select(before, { type: 'picked', province: 0, corps: 3, mode: 'countries', state: game().s })).toEqual(some({ province: 0, corps: [3] }));
 });
 
 test('an action asks for a target, a war is confirmed on top of it', () => {
@@ -60,14 +61,14 @@ test('closing the panel of a country closes the question about a war with it too
 });
 
 test('a list opens alone, closes with the same button and waits behind the panel of a country', () => {
-  const open = select(some({ province: 1, corps: [7], page: 'raise' }), { type: 'list', list: 'countries' });
-  expect(open).toEqual(some({ list: 'countries' }));
-  expect(select(open, { type: 'list', list: 'countries' })).toEqual(NOTHING_SELECTED);
+  const open = select(some({ province: 1, corps: [7], page: 'raise' }), { type: 'list', list: 'army' });
+  expect(open).toEqual(some({ list: 'army' }));
+  expect(select(open, { type: 'list', list: 'army' })).toEqual(NOTHING_SELECTED);
   expect(select(open, { type: 'list', list: 'log' })).toEqual(some({ list: 'log' }));
   const country = select(open, { type: 'openFaction', faction: 1 });
-  expect([shownList(open), shownList(country), shownList(select(country, { type: 'closeFaction' }))]).toEqual(['countries', null, 'countries']);
+  expect([shownList(open), shownList(country), shownList(select(country, { type: 'closeFaction' }))]).toEqual(['army', null, 'army']);
   // Hidden behind the country it is not "open": its button brings it back.
-  expect(select(country, { type: 'list', list: 'countries' })).toEqual(open);
+  expect(select(country, { type: 'list', list: 'army' })).toEqual(open);
   expect(select(open, { type: 'escape' })).toEqual(NOTHING_SELECTED);
 });
 
@@ -245,7 +246,7 @@ test('leaving an alliance is asked about until something else is opened or the a
   expect(asked).toEqual(some({ faction: 1, leaving: 1 }));
   expect(select(asked, { type: 'stateChanged', world, state: s })).toBe(asked);
   expect(select(asked, { type: 'escape' })).toEqual(some({ faction: 1 }));
-  for (const event of [{ type: 'askLeave', faction: null }, { type: 'openFaction', faction: 0 }, { type: 'closeFaction' }, { type: 'picked', province: 0, corps: null }, { type: 'done' }] as const) expect(select(asked, event).leaving).toBeNull();
+  for (const event of [{ type: 'askLeave', faction: null }, { type: 'openFaction', faction: 0 }, { type: 'closeFaction' }, { type: 'picked', province: 0, corps: null, mode: 'countries', state: game().s }, { type: 'done' }] as const) expect(select(asked, event).leaving).toBeNull();
   s.alliances = [];
   expect(select(asked, { type: 'stateChanged', world, state: s })).toEqual(some({ faction: 1 }));
 });
@@ -257,7 +258,7 @@ test('giving up a building is asked about until something else is picked or the 
   expect(asked).toEqual(some({ province: 0, cancelling: 0 }));
   expect(select(asked, { type: 'stateChanged', world, state: s })).toBe(asked);
   expect(select(asked, { type: 'escape' })).toEqual(some({ province: 0 }));
-  for (const event of [{ type: 'askCancel', province: null }, { type: 'openFaction', faction: 0 }, { type: 'page', page: 'raise' }, { type: 'picked', province: 0, corps: null }, { type: 'done' }] as const) expect(select(asked, event).cancelling).toBeNull();
+  for (const event of [{ type: 'askCancel', province: null }, { type: 'openFaction', faction: 0 }, { type: 'page', page: 'raise' }, { type: 'picked', province: 0, corps: null, mode: 'countries', state: game().s }, { type: 'done' }] as const) expect(select(asked, event).cancelling).toBeNull();
   const inCountry = some({ faction: 0, country: 'build', building: 'market', cancelling: 0 });
   for (const event of [{ type: 'building', building: null }, { type: 'country', page: null }, { type: 'closeFaction' }] as const) expect(select(inCountry, event).cancelling).toBeNull();
   s.works[0] = null;
@@ -367,7 +368,7 @@ describe('the small panel of a war', () => {
     const open = some({ province: 0, front: '0-1' });
     const closing: SelectionEvent[] = [
       { type: 'draft', draft: newDraft(0, 1) }, { type: 'terms', terms: newTerms(1) },
-      { type: 'openFaction', faction: 1 }, { type: 'list', list: 'log' }, { type: 'picked', province: 1, corps: null },
+      { type: 'openFaction', faction: 1 }, { type: 'list', list: 'log' }, { type: 'picked', province: 1, corps: null, mode: 'countries', state: game().s },
     ];
     expect(closing.map((event) => select(open, event).front)).toEqual(closing.map(() => null));
     // Whoever was turned down still sees why.
@@ -400,5 +401,38 @@ describe('the small panel of a war', () => {
     expect(select(open, { type: 'stateChanged', world, state: s })).toBe(open);
     s.wars[0]!.helpers = [[], []];
     expect(select(open, { type: 'stateChanged', world, state: s })).toEqual(NOTHING_SELECTED);
+  });
+});
+
+describe('a click on the map goes by what it shows', () => {
+  /** a and b are the player's, x another country's, "free" nobody's, and "bay" is the sea. */
+  const board = () => testGame({ links: 'a-b b-x x-free', seas: 'bay', seaLinks: 'a-bay', factions: { me: 'a b', other: 'x' }, wars: ['me-other'] });
+  const pick = (mode: MapMode, id: string, change: (g: ReturnType<typeof board>) => void = () => {}, corps: number | null = null) => {
+    const g = board();
+    change(g);
+    return select(NOTHING_SELECTED, { type: 'picked', province: g.p(id), corps, mode, state: g.s });
+  };
+
+  test.each(MAP_MODES)('%s: a card opens its corps', (mode) => expect(pick(mode, 'a', () => {}, 7)).toEqual(some({ province: 0, corps: [7] })));
+  test.each(MAP_MODES)('%s: the sea and land without a lord open what they always do', (mode) => {
+    const { p } = board();
+    expect([pick(mode, 'bay'), pick(mode, 'free')]).toEqual([some({ province: p('bay') }), some({ province: p('free') })]);
+  });
+  test('relations open the country, the own one as well', () => {
+    expect([pick('relations', 'x'), pick('relations', 'b')]).toEqual([some({ faction: 1 }), some({ faction: 0 })]);
+  });
+  test('recruits open the page to raise a corps, stability the one about it, on own land that is held only', () => {
+    const occupied = (g: ReturnType<typeof board>) => { g.s.occupier[g.p('b')] = 2; };
+    expect([pick('recruits', 'b'), pick('stability', 'b')]).toEqual([some({ province: 1, page: 'raise' }), some({ province: 1, page: 'calm' })]);
+    for (const mode of ['recruits', 'stability'] as const) expect([pick(mode, 'x'), pick(mode, 'b', occupied)]).toEqual([some({ province: 2 }), some({ province: 1 })]);
+    const mine = (g: ReturnType<typeof board>) => { g.s.occupier[g.p('x')] = 1; };
+    expect(pick('recruits', 'x', mine)).toEqual(some({ province: 2 }));
+  });
+
+  test('the map goes by the country that is open, and by the own one when there is none or it is gone', () => {
+    const { s } = board();
+    expect([viewedOf(some({ faction: 1 }), s), viewedOf(NOTHING_SELECTED, s)]).toEqual([1, 0]);
+    s.factions[1]!.alive = false;
+    expect(viewedOf(some({ faction: 1 }), s)).toBe(0);
   });
 });

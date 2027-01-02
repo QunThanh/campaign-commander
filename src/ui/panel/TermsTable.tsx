@@ -3,7 +3,7 @@ import { warBetween } from '../../core/diplomacy.ts';
 import { receiverOf } from '../../core/settlement.ts';
 import { Banner } from '../art.tsx';
 import { toggleTerm, type TermsDraft, type TermsView } from '../demand.ts';
-import { countryProblemWords, numberWords, percentWords, placeName, pointWords, TEXT } from '../words.ts';
+import { countryProblemWords, numberWords, percentWords, placeName, pointWords, takenWords, TEXT } from '../words.ts';
 import { CouncilRows } from './CouncilRows.tsx';
 import { waitOf } from './PeaceActs.tsx';
 import { Act, FlagOf, Head, Panel, Tiles } from './parts.tsx';
@@ -39,11 +39,11 @@ export function TermsTable({ game, draft, view, isLocked, onDraft, onOffer, onCa
       <h3>{name}</h3>
       {provinces.length === 0 && <p className="muted">{none}</p>}
       <ul className="demands">
-        {provinces.map((province) => (
+        {provinces.map((province) => ({ province, mood: takenWords(world, state, province) })).map(({ province, mood }) => (
           <li key={province}>
             <label>
               <input type="checkbox" checked={chosen.includes(province)} disabled={isLocked} onChange={() => onDraft(toggleTerm(state, draft, province))} />
-              <span>{placeName(bundle, province)}{helpers.length > 0 && owner === to && <small>{LABEL.receives(nameOf(receiverOf(state, province)))}</small>}</span>
+              <span>{placeName(bundle, province)}{helpers.length > 0 && owner === to && <small>{LABEL.receives(nameOf(receiverOf(state, province)))}</small>}<small className={mood.isBad ? 'problem' : undefined}>{mood.text}</small></span>
               <strong>{pointWords(world.rules.peace.landPrice(world, war, owner, province))}</strong>
             </label>
           </li>

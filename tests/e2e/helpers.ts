@@ -97,6 +97,48 @@ export const clickMap = async (page: Page, spot: Spot): Promise<void> => {
 /** Opens a list from the buttons at the left. */
 export const openList = (page: Page, name: string): Promise<void> => page.getByRole('navigation', { name: 'Danh sách' }).getByRole('button', { name, exact: true }).click();
 
+/** What the map shows: 'Đất nước', 'Ngoại giao', 'Lính tuyển được' or 'Ổn định'. */
+export const showMap = (page: Page, name: string): Promise<void> => page.getByRole('group', { name: 'Kiểu bản đồ' }).getByRole('button', { name, exact: true }).click();
+
+/** Opens the panel of a country the way the player does, by a click on its land on the map of relations. The map is left as it was. */
+export const openCountry = async (page: Page, name: string): Promise<void> => {
+  const before = await viewOf(page);
+  await showMap(page, 'Ngoại giao');
+  const provinces = await page.evaluate((wanted) => {
+    const { owner, factions } = (globalThis as HookWindow).__e2e!.game.state;
+    const faction = factions.findIndex((one) => one.alive && one.name === wanted);
+    return owner.flatMap((one, province) => (one === faction + 1 ? [province] : []));
+  }, name);
+  for (const province of provinces) {
+    await page.evaluate((index) => {
+      const { game, view, moveTo } = (globalThis as HookWindow).__e2e!;
+      const { x, y } = game.bundle.map.provinces[index]!;
+      const v = view();
+      moveTo({ ...v, x: x - (484 + innerWidth) / 2 / v.k, y: y - (innerHeight * 0.55) / v.k });
+    }, province);
+    await painted(page);
+    // Somewhere on its land that no card and no panel covers.
+    const spot = await page.evaluate((index) => {
+      const { game, view, cards } = (globalThis as HookWindow).__e2e!;
+      const v = view();
+      const { x, y } = game.bundle.map.provinces[index]!;
+      const box = document.querySelector('canvas')!.getBoundingClientRect();
+      const steps = Array.from({ length: 41 }, (_, i) => (i - 20) * 6);
+      const spots = steps.flatMap((dx) => steps.map((dy) => ({ sx: (x - v.x) * v.k + dx, sy: (y - v.y) * v.k + dy, away: Math.hypot(dx, dy) }))).sort((a, b) => a.away - b.away);
+      const found = spots.find(({ sx, sy }) => game.provinceAt(v.x + sx / v.k, v.y + sy / v.k, 0) === index
+        && !cards().some((card) => Math.abs(sx - card.cx) < card.w / 2 + 12 && Math.abs(sy - card.cy) < card.h / 2 + 12)
+        && document.elementFromPoint(box.left + sx, box.top + sy)?.closest('.stage'));
+      return found ? { x: box.left + found.sx, y: box.top + found.sy } : null;
+    }, province);
+    if (!spot) continue;
+    await page.mouse.click(spot.x, spot.y);
+    await showMap(page, 'Đất nước');
+    await page.evaluate((view) => (globalThis as HookWindow).__e2e!.moveTo(view), before);
+    return;
+  }
+  throw new Error(`no land of ${name} can be clicked`);
+};
+
 /** Opens or closes the small panel of the war with a country. */
 export const openWar = (page: Page, name: string): Promise<void> => page.getByRole('region', { name: 'Chiến tranh của bạn', exact: true }).getByRole('button', { name: `${name}: bạn` }).click();
 

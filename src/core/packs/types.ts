@@ -122,9 +122,10 @@ export const TAX_LEVELS = ['low', 'normal', 'high', 'extreme'] as const;
 export type TaxLevel = (typeof TAX_LEVELS)[number];
 /**
  * A province riots at `riotAt` and below. What adds to its stability every turn, also below 0: that many men of the owner, people
- * of other cultures, and being assimilated. Then turns of warning, and what a new country begins with.
+ * of other cultures, and being assimilated. Then turns of warning, and what a new country begins with. Last how stable land is
+ * that was taken by war: given at a peace without a fight there, with one, and stormed.
  */
-export const STABILITY_NUMBERS = ['riotAt', 'guardMen', 'guard', 'foreign', 'assimilating', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney', 'bankrupt'] as const;
+export const STABILITY_NUMBERS = ['riotAt', 'guardMen', 'guard', 'foreign', 'assimilating', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney', 'bankrupt', 'ceded', 'fought', 'stormed'] as const;
 export const ASSIMILATION_NUMBERS = ['turns', 'minShare', 'costPerThousand'] as const;
 export type Numbers<Keys extends readonly string[]> = Record<Keys[number], number>;
 

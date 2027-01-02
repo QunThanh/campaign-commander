@@ -35,7 +35,7 @@ export const tinyBalance: Balance = {
     wages: { linh: 35 }, prices: { linh: 150 },
   },
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
-  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15 },
+  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15, ceded: 80, fought: 65, stormed: 50 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['trai'], buildableOccupied: ['trai'], maxAllies: 5,
   relations: {

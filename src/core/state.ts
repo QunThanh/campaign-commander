@@ -152,6 +152,8 @@ export interface GameState {
   /** By province, from 0 to 100: how content the people are with their lord. */
   stability: number[];
   assimilation: (Assimilation | null)[];
+  /** By province: the worst that has happened there while its owner is at war, one of SCAR. Whoever takes it by war has to live with it. */
+  scars: number[];
   /** Men holding land nobody owns. */
   garrison: number[];
   /** By province: people living there now, and what share of them belongs to which culture; no shares in a campaign without cultures. */
@@ -285,13 +287,22 @@ export const holderOf = (s: GameState, province: number): number => s.occupier[p
 /** Whether a place is a sea zone: they come after the provinces, and only provinces have an owner. */
 export const isSea = (s: Pick<GameState, 'owner'>, place: number): boolean => place >= s.owner.length;
 
+/** What a war can do to a province, from nothing to being stormed. */
+export const SCAR = { none: 0, fought: 1, stormed: 2 } as const;
+/** Remembers what has happened in a province, unless it has seen worse. Nothing stays at sea. */
+export function scar(s: GameState, province: number, level: 1 | 2): void {
+  if (isSea(s, province)) return;
+  s.scars[province] = Math.max(s.scars[province] ?? SCAR.none, level);
+}
+
 /**
  * The only way land changes its owner or occupier once a game runs (numbers as in `owner`).
- * Whatever its last holder was doing there is lost, its militia is whole again, and a new owner starts with content people.
+ * Whatever its last holder was doing there is lost, its militia is whole again, and a new owner starts with content people,
+ * unless `stability` says otherwise, and without the scars of the war.
  */
-export function changeHands(s: GameState, province: number, to: { owner?: number; occupier?: number; how?: OwnerChange['how'] }): void {
+export function changeHands(s: GameState, province: number, to: { owner?: number; occupier?: number; how?: OwnerChange['how']; stability?: number }): void {
   const [holder, owner] = [holderOf(s, province), s.owner[province]];
-  if (to.owner !== undefined && to.owner !== s.owner[province]) s.stability[province] = 100;
+  if (to.owner !== undefined && to.owner !== owner) [s.stability[province], s.scars[province]] = [to.stability ?? 100, SCAR.none];
   s.owner[province] = to.owner ?? s.owner[province] ?? 0;
   s.occupier[province] = to.occupier ?? s.occupier[province] ?? 0;
   if (holderOf(s, province) !== holder) [s.works[province], s.militiaLost[province]] = [null, 0];
@@ -368,10 +379,10 @@ export function freeNumber(s: GameState, faction: number): number {
   return number;
 }
 
-/** Gives all land and corps of a country to another one. Corps in the middle of a siege go on with it. The caller eliminates the country. */
-export function handOver(s: GameState, from: number, to: number, how: OwnerChange['how'] = 'taken'): { provinces: number[]; men: number } {
+/** Gives all land and corps of a country to another one. `stabilityOf`: how content each province is with that, asked before it changes hands. Corps in the middle of a siege go on with it. The caller eliminates the country. */
+export function handOver(s: GameState, from: number, to: number, how: OwnerChange['how'] = 'taken', stabilityOf: (province: number) => number = () => 100): { provinces: number[]; men: number } {
   const provinces = s.owner.flatMap((owner, province) => (owner === from + 1 ? [province] : []));
-  for (const province of provinces) changeHands(s, province, { owner: to + 1, how, ...(s.occupier[province] === to + 1 ? { occupier: 0 } : {}) });
+  for (const province of provinces) changeHands(s, province, { owner: to + 1, how, stability: stabilityOf(province), ...(s.occupier[province] === to + 1 ? { occupier: 0 } : {}) });
   s.occupier.forEach((holder, province) => {
     if (holder === from + 1) changeHands(s, province, { occupier: to + 1 });
   });

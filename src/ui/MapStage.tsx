@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react';
 import type { Game } from '../core/game.ts';
 import { placeAt } from '../core/places.ts';
 import { boxOf, fit, grow, homeView, isFar, lodOf, panBy, resize, toScreen, toWorld, zoomAt, type Limits, type View } from '../core/view.ts';
@@ -50,9 +50,13 @@ interface Props {
   /** Cards of corps on their way move with it. */
   clock: RunningClock | null;
   marks: Marks;
+  /** Colours of the provinces instead of those of their owners, or null. */
+  tints: readonly string[] | null;
+  /** What stands above the small map. */
+  children?: ReactNode;
   /** The corps whose cards are pointed out. */
   corps: readonly number[];
-  /** A click now chooses a province, so there is nothing to draw a box around: dragging moves the map. */
+  /** Provinces are picked for a table that lies open: dragging moves the map, as a box would lose the table. */
   isPicking: boolean;
   ref?: Ref<MapHandle>;
   onPick: (picked: Picked) => void;
@@ -61,7 +65,7 @@ interface Props {
   onEscape: () => void;
 }
 
-export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, onBox, onEscape }: Props) {
+export function MapStage({ game, clock, marks, tints, children, corps, isPicking, ref, onPick, onBox, onEscape }: Props) {
   const { bundle } = game;
   const { selected } = marks;
   const [failure, setFailure] = useState('');
@@ -75,7 +79,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   const mapRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View>(EMPTY_VIEW);
-  const shownRef = useRef({ marks, corps: new Set(corps) as ReadonlySet<number> });
+  const shownRef = useRef({ marks, tints, corps: new Set(corps) as ReadonlySet<number> });
   const boxRef = useRef<HTMLDivElement>(null);
   const isOpen = useContext(ShortcutGate);
   const glideRef = useRef<KeyGlide | null>(null);
@@ -245,9 +249,9 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
   }, [limits, moveTo, wholeMap]);
 
   useEffect(() => {
-    shownRef.current = { marks, corps: new Set(corps) };
+    shownRef.current = { marks, tints, corps: new Set(corps) };
     requestPaint();
-  }, [corps, marks, requestPaint]);
+  }, [corps, marks, requestPaint, tints]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -273,10 +277,10 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
     }
     paintRef.current = () => {
       const shown = shownRef.current;
-      layer.draw(viewRef.current, shown.marks, devicePixelRatio);
-      overlay.draw(viewRef.current, shown.marks, shown.corps, devicePixelRatio, clock?.share, performance.now());
+      layer.draw(viewRef.current, shown.marks, shown.tints, devicePixelRatio);
+      overlay.draw(viewRef.current, shown.marks, shown.tints, shown.corps, devicePixelRatio, clock?.share, performance.now());
       if (overlay.isPlaying) requestPaint();
-      mini.draw(devicePixelRatio, { owner: game.state.owner, colors: game.state.factions.map(({ color }) => color) });
+      mini.draw(devicePixelRatio, { owner: game.state.owner, colors: game.state.factions.map(({ color }) => color), tints: shown.tints });
       const [left, top, width, height] = mini.frameOf(viewRef.current).map((share) => `${share * 100}%`);
       if (frameBoxRef.current) Object.assign(frameBoxRef.current.style, { left, top, width, height });
       cardsRef.current = overlay.cards;
@@ -384,6 +388,7 @@ export function MapStage({ game, clock, marks, corps, isPicking, ref, onPick, on
         {failure && <p className="failure" role="alert">{failure}</p>}
       </div>
       <aside className="mini" aria-label={TEXT.map.small}>
+        {children}
         <nav>
           <Tool shortcut="zoomOut" icon="minus" name={TEXT.map.zoomOut} onClick={() => zoomCentre(1 / BUTTON_ZOOM)} />
           <Tool shortcut="zoomIn" icon="plus" name={TEXT.map.zoomIn} onClick={() => zoomCentre(BUTTON_ZOOM)} />

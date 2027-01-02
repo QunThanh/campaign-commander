@@ -26,7 +26,6 @@ export function Rail({ game, log, open, onList }: Props) {
   const names = TEXT.game.listNames;
   const items: Omit<ItemProps, 'isPressed' | 'onClick'>[] = [
     { id: 'army', icon: 'rally-the-troops', tip: TEXT.game.idle(idle), count: idle },
-    { id: 'countries', icon: 'shaking-hands', tip: names.countries, count: 0 },
     { id: 'log', icon: 'scroll-quill', tip: names.log, count: log.groups[0]?.lines.length ?? 0 },
   ];
   return (

@@ -409,6 +409,10 @@ function readBalance({ json, check }: Document): Balance {
   const { minProvinces, maxProvinces } = balance.chieftains;
   if (!Number.isInteger(balance.economy.startMoney)) check.error('economy.startMoney', 'Cần số nguyên.');
   for (const key of ['guardMen', 'warnTurns', 'rebelShare', 'rebelMin', 'rebelMoney'] as const) check.amount(balance.stability[key], `stability.${key}`);
+  for (const key of ['ceded', 'fought', 'stormed'] as const) {
+    const value = check.amount(balance.stability[key], `stability.${key}`);
+    if (value > 100) check.error(`stability.${key}`, 'Cần số từ 0 đến 100.');
+  }
   if (!Number.isInteger(balance.stability.rebelMoney)) check.error('stability.rebelMoney', 'Cần số nguyên.');
   if (Object.keys(check.record(json.assimilation, 'assimilation')).length > 0) check.integer(balance.assimilation.turns, 'assimilation.turns', 1, 999);
   // Prices are divided by these. A missing one has been reported already.

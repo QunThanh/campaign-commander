@@ -16,13 +16,14 @@ import { placeAt } from '../core/places.ts';
 import { missingOf, pledgeTerms } from '../core/pledges.ts';
 import { mostCorps, type mostToJoin } from '../core/recruit.ts';
 import { isFriend, isHated, isJustWar, opinionOf } from '../core/relations.ts';
-import { totalOf, type AllianceReason, type JoinReason, type Strain, type SupportReason, type World } from '../core/rules.ts';
+import { totalOf, type AllianceReason, type JoinReason, type Rules, type Strain, type SupportReason, type World } from '../core/rules.ts';
 import { holderOf, homecoming, isSea, menOf, type AnnexStop, type Ballot, type Corps, type CorpsKind, type Effort, type GameState, type PactKind, type Parley, type Payment, type TurnEvent, type Unit, type Work } from '../core/state.ts';
 import type { standingOf } from '../core/standing.ts';
 import type { SendAction } from '../core/targets.ts';
 import type { BattleWords } from '../render/battle/play.ts';
+import type { MapMode } from '../render/tints.ts';
 import type { assimilateEverywhere } from '../core/assimilation.ts';
-import type { forecast } from '../core/stability.ts';
+import { stabilityWhenTaken, type forecast } from '../core/stability.ts';
 import { turnsToTicket } from '../core/tickets.ts';
 import { endingWith, hasOffered, renewProblem } from '../core/renewal.ts';
 import { compensation, heldFrom, receiverOf, signProblem } from '../core/settlement.ts';
@@ -256,11 +257,24 @@ export function taxNotes({ bundle }: World, { change }: Books, level: TaxLevel, 
 /** Rounded up: riots begin at a whole number, and nobody should read it before they do. */
 export const stabilityWords = (stability: number): string => `${Math.ceil(stability)}%`;
 
+/** How content a province will be with whoever gets it at a peace. */
+export function takenWords(world: World, state: GameState, province: number): { text: string; isBad: boolean } {
+  const stability = stabilityWhenTaken(world, state, province);
+  const isBad = stability <= world.bundle.balance.stability.riotAt;
+  return { text: `Ổn định sẽ là ${stabilityWords(stability)}${isBad ? ', bạo loạn ngay' : ''}`, isBad };
+}
+
+type StabilityChange = ReturnType<Rules['stability']['change']>;
+const STEP_NAMES: Record<keyof StabilityChange, string> = { tax: 'thuế', guard: 'quân đóng giữ', foreign: 'dân khác văn hóa', assimilation: 'đồng hóa', boon: 'lợi thế của bạn', debt: 'phá sản' };
+/** A change of stability, which need not be whole. */
+export const signedWords = (value: number): string => (value === 0 ? '0' : `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}`);
+/** Everything that changes the stability of a province, one by one. */
+export const stepRows = (change: StabilityChange): [string, string][] =>
+  (Object.keys(STEP_NAMES) as (keyof StabilityChange)[]).filter((key) => change[key] !== 0).map((key) => [STEP_NAMES[key], signedWords(change[key])]);
+
 /** What changes the stability of a province every turn, or '' when nothing does. */
-export function stepWords(change: { tax: number; guard: number; foreign: number; assimilation: number; boon: number; debt: number }): string {
-  const names = { tax: 'thuế', guard: 'quân đóng giữ', foreign: 'dân khác văn hóa', assimilation: 'đồng hóa', boon: 'lợi thế của bạn', debt: 'phá sản' };
-  const signed = (value: number) => `${value > 0 ? '+' : '−'}${Math.abs(value).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}`;
-  const parts = (Object.keys(names) as (keyof typeof names)[]).filter((key) => change[key] !== 0).map((key) => `${names[key]} ${signed(change[key])}`);
+export function stepWords(change: StabilityChange): string {
+  const parts = stepRows(change).map(([name, value]) => `${name} ${value}`);
   return parts.length > 0 ? `Mỗi lượt: ${parts.join(', ')}.` : '';
 }
 
@@ -1451,7 +1465,8 @@ export const SHORTCUT_WORDS: Record<ShortcutId, string> = {
   pause: 'Chạy, dừng thời gian', faster: 'Nhanh hơn', slower: 'Chậm hơn', endTurn: 'Hết lượt',
   attack: 'Tiến công', move: 'Di chuyển', defend: 'Phòng thủ', bombard: 'Bắn phá tường', merge: 'Gộp', split: 'Tách đôi', clear: 'Hủy lệnh',
   men: 'Tuyển quân, tuyển thêm', build: 'Dựng công trình', nextIdle: 'Quân đoàn kế tiếp chưa có lệnh',
-  army: 'Quân của bạn', countries: 'Ngoại giao', wars: 'Lần lượt các cuộc chiến', log: 'Nhật ký', country: 'Trang quốc gia',
+  mapCountries: 'Bản đồ đất nước', mapRelations: 'Bản đồ ngoại giao', mapRecruits: 'Bản đồ lính tuyển được', mapStability: 'Bản đồ ổn định',
+  army: 'Quân của bạn', wars: 'Lần lượt các cuộc chiến', log: 'Nhật ký', country: 'Trang quốc gia',
   zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', home: 'Về vùng chính',
 };
 
@@ -1509,7 +1524,8 @@ export const TEXT = {
   },
   story: { invented: 'Chuyện không có dấu * là hư cấu.', next: 'Tiếp', help: 'Chọn giúp tôi', rest: 'Ngẫu nhiên phần còn lại', life: 'Thân thế' },
   map: {
-    small: 'Bản đồ nhỏ',
+    small: 'Bản đồ nhỏ', modes: 'Kiểu bản đồ', modeNames: { countries: 'Đất nước', relations: 'Ngoại giao', recruits: 'Lính tuyển được', stability: 'Ổn định' } satisfies Record<MapMode, string>,
+    legend: { relations: ['ghét', 'thân thiện'], recruits: ['ít lính', 'nhiều lính'], stability: ['bạo loạn', 'yên ổn'] } satisfies Record<Exclude<MapMode, 'countries'>, [string, string]>,
     missing: (names: string[]) => `Không vẽ được ảnh: ${names.join(', ')}`,
     exit: 'Chọn chiến dịch', whole: 'Toàn bản đồ', home: 'Về vùng chính', province: 'Vào tỉnh', zoomOut: 'Thu nhỏ', zoomIn: 'Phóng to',
   },
@@ -1522,7 +1538,7 @@ export const TEXT = {
       ['Mũi tên', 'di chuyển bản đồ'], ['Touchpad', 'hai ngón để di chuyển, chụm hoặc đẩy để thu nhỏ, phóng to'], ['Chuột', 'lăn để phóng to, thu nhỏ, giữ nút cuộn rồi kéo để di chuyển'],
     ] as [string, string][],
     provinces: 'Số tỉnh', people: 'Dân', men: 'Tổng quân', corps: 'Số quân đoàn', money: 'Tiền', tickets: 'Phiếu ngoại giao',
-    listNames: { army: 'Quân của bạn', countries: 'Ngoại giao', log: 'Nhật ký' }, lists: 'Danh sách',
+    listNames: { army: 'Quân của bạn', log: 'Nhật ký' }, lists: 'Danh sách',
     idle: (count: number) => (count > 0 ? `Quân của bạn, ${count} quân đoàn chưa có lệnh` : 'Quân của bạn'),
     leaving: 'Rời ván chưa lưu', leavingQuestion: 'Vẫn chưa lưu được ván này. Rời đi thì mất những gì đã chơi từ lần lưu cuối.', leave: 'Vẫn rời đi', stay: 'Ở lại',
     over: 'Kết thúc ván', won: 'Thống nhất', lost: 'Thất bại',
@@ -1564,6 +1580,12 @@ export const TEXT = {
     perEngine: (men: string) => `Cần ít nhất ${men} lính cho một máy.`, buildings: 'Công trình', noBuildings: 'Chưa xây gì.', hiddenTown: 'Chưa biết trong thành có gì.', buildingHint: 'Rê chuột vào một công trình để xem tác dụng.', aboutBuilding: (name: string, note: string) => `${name}: ${note}`, addBuilding: 'Dựng công trình', buildNote: (province: string, money: string) => `${province}. Kho có ${money} tiền.`, build: (name: string) => `Dựng ${name}`,
     garrison: (men: string) => `${men} người dân giữ đất`, noCorps: 'Không có quân đoàn nào.',
   },
+  calm: {
+    name: 'Ổn định', now: 'Hiện tại', step: 'Mỗi lượt', why: 'Vì sao tăng, giảm', steady: 'Không có gì làm ổn định thay đổi.', taxes: 'Thuế',
+    guarded: (gain: number) => `Đủ quân đóng giữ: ${changeWords(gain)} mỗi lượt.`, unguarded: (men: number, gain: number) => `Thêm ${numberWords(men)} lính của bạn đóng ở đây thì được ${changeWords(gain)} mỗi lượt.`,
+    assimilate: 'Đồng hóa', stop: 'Dừng đồng hóa', price: (cost: string, turns: number) => `${cost} tiền mỗi lượt, trong ${turns} lượt`, going: (cost: string, left: string) => `${cost} tiền mỗi lượt, ${left}`,
+    meanwhile: (isGoing: boolean, perTurn: number) => `${isGoing ? 'Đang' : 'Trong lúc'} đồng hóa: ${changeWords(perTurn)} mỗi lượt. Xong thì hết bị trừ vì khác văn hóa.`, same: 'Dân ở đây cùng văn hóa, không cần đồng hóa.',
+  },
   works: {
     name: 'Xây dựng', busy: (count: number) => (count > 0 ? `${count} đang xây` : 'Chưa xây gì'), note: (money: string) => `Kho có ${money} tiền.`,
     missing: (count: number, busy: number) => [count > 0 ? `Còn ${count} tỉnh chưa có` : 'Không còn tỉnh nào thiếu', ...(busy > 0 ? [`${busy} tỉnh đang xây`] : [])].join(', '),
@@ -1588,7 +1610,7 @@ export const TEXT = {
     annex: 'Nhập đất', annexNote: (total: number, turns: number, perTurn: number) => `Tổng ${numberWords(total)} tiền, ${turns} lượt, mỗi lượt ${numberWords(perTurn)}`, stopAnnex: 'Dừng nhập đất', stopNote: 'Tiền đã trả sẽ mất',
     leave: 'Hủy liên minh', leaveNote: 'Mất lòng cả đồng minh lẫn các nước khác',
     ceasefire: 'Hòa trắng', ceasefireNote: (chance: string, payment: string) => `Nhận lời ${chance} · ${payment}`,
-    demand: 'Ra điều kiện', demandNote: 'Đòi đất, quân và tiền', terms: 'Hòa đàm phán', termsNote: (share: string) => `Đổi đất và tiền. Từ ${share} thì ra điều kiện`, reasons: 'Họ nghĩ gì về liên minh', note: 'Mức thân thiện với bạn', summary: (provinces: number, label: string) => `${provinces} tỉnh, ${label.toLocaleLowerCase('vi')}`,
+    demand: 'Ra điều kiện', demandNote: 'Đòi đất, quân và tiền', terms: 'Hòa đàm phán', termsNote: (share: string) => `Đổi đất và tiền. Từ ${share} thì ra điều kiện`, reasons: 'Họ nghĩ gì về liên minh',
   },
   pacts: { war: 'Chiến tranh', bound: 'Đồng minh', doing: 'Đang hành động', standing: 'Trạng thái' } satisfies Record<SectionId, string>,
   annex: {

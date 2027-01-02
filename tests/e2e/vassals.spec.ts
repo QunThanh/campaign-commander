@@ -123,9 +123,6 @@ test('an ally becomes a vassal, its provinces are asked for, and a purchase is p
   await expect(country(page).getByText(/^Đang nhập đất, còn 5 lượt/)).toBeVisible();
   const { perTurn, prices } = (await stateOf(page)).annexations[0]!;
   expect(Object.keys(prices)).toEqual(['2', '3']);
-  await openList(page, 'Ngoại giao');
-  await expect(side(page).getByRole('region', { name: 'Ngoại giao' })).toContainText('chư hầu của bạn, nhập đất còn 5 lượt');
-  await shot(page, 'ngoai-giao');
   const before = (await stateOf(page)).factions[0]!.money;
   await endTurn(page);
   const after = await stateOf(page);

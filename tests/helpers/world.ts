@@ -166,7 +166,7 @@ export function testGame(setup: Setup): TestGame {
   const w: World = { bundle, graph: buildGraph(map), rules: { ...shippedRules(), ai: setup.thinking ? shippedRules().ai : IDLE } };
   const s: GameState = {
     turn: 1, random: 7, difficulty: 'normal', player: 0, factions, owner, occupier: owner.map(() => 0), buildings,
-    wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), autoRepair: false, militiaLost: owner.map(() => 0), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
+    wall: buildings.map((list) => (list.includes('wall') ? 100 : 0)), repairing: owner.map(() => false), autoRepair: false, militiaLost: owner.map(() => 0), works: owner.map(() => null), stability: owner.map(() => 100), assimilation: owner.map(() => null), scars: owner.map(() => 0), garrison: owner.map((o) => (o === 0 ? 600 : 0)),
     people: [...people], peak: [...people], cultures: map.provinces.map(({ id }) => ({ ...(setup.cultures?.[id] ?? { one: 1 }) })),
     corps: [], nextCorpsId: 1, wars: [], alliances: [], opinions: {}, efforts: [], annexations: [], consents: [], ballots: [], pledges: owner.map(() => null), truces: [], refusals: [], peaceOffers: [], calls: [], parleys: [], renewals: [], allianceAsked: {}, outcome: null, boons: [], story: [], history: { since: 1, first: [], changes: [] },
   };

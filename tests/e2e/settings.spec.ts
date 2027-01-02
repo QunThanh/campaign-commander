@@ -130,7 +130,7 @@ test('holding Cmd shows the keys, letting go hides them', async () => {
   await expect(button(page, 'Tiến công')).toBeVisible();
   expect(await signsOf(page)).toEqual([]);
   await page.keyboard.down(COMMAND);
-  await expect.poll(() => signsOf(page)).toEqual(expect.arrayContaining(['Chạy=Phím cách', 'x2=+', 'Tiến công=A', 'Di chuyển=D', 'Quân của bạn=1', 'Nhật ký=4']));
+  await expect.poll(() => signsOf(page)).toEqual(expect.arrayContaining(['Chạy=Phím cách', 'x2=+', 'Tiến công=A', 'Di chuyển=D', 'Quân của bạn=6', 'Nhật ký=8']));
   expect((await signsOf(page)).some((sign) => /Hết lượt=N/.test(sign))).toBe(true);
   // Each stands at its own button, not in a corner of the panel.
   expect(await page.evaluate(() => [...document.querySelectorAll('[data-key]')].filter((one) => getComputedStyle(one).position === 'static').map((one) => one.className))).toEqual(['home']);

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { changeState, clickMap, openList, screenOf, stateOf, type E2EHook } from './helpers.ts';
+import { changeState, clickMap, openCountry as openOther, openList, screenOf, stateOf, type E2EHook } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 
 const hud = (page: Page) => page.locator('.hud');
@@ -294,10 +294,6 @@ const entangled = async (page: Page) => {
   return [factions[player]!, ...others].map(({ name }) => name);
 };
 const country = (page: Page) => hud(page).getByRole('region', { name: 'Nước', exact: true });
-const openOther = async (page: Page, name: string) => {
-  await openList(page, 'Ngoại giao');
-  await hud(page).getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name }).click();
-};
 const flagsIn = (page: Page, section: string) => country(page).getByRole('region', { name: section, exact: true }).getByRole('button').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
 
 test('flags with signs tell what a country has to do with others', async () => {

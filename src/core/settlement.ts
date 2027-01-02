@@ -5,6 +5,7 @@ import { random } from './random.ts';
 import { changeOpinion, pairKey, pairOf } from './relations.ts';
 import type { World } from './rules.ts';
 import { pointsOf } from './spoils.ts';
+import { stabilityWhenTaken } from './stability.ts';
 import { changeHands, type GameState, type Payment, type Terms, type TurnEvent, type War } from './state.ts';
 import { hasTicket, spendTicket } from './tickets.ts';
 
@@ -211,7 +212,7 @@ export function signTerms(w: World, s: GameState, by: number, other: number, ter
   const lands = [...new Set(land.map(({ to }) => to))].filter((to) => to !== by && to !== other).map((to) => ({ faction: to, provinces: land.flatMap((one) => (one.to === to ? [one.province] : [])) }));
   for (const key of new Set(land.map(({ to, from }) => pairKey(to, from)))) changeOpinion(w, s, ...pairOf(key), w.bundle.balance.relations.landTaken);
   const handOver = (province: number, to: number) => {
-    changeHands(s, province, { owner: to + 1, occupier: 0 });
+    changeHands(s, province, { owner: to + 1, occupier: 0, stability: stabilityWhenTaken(w, s, province) });
     s.repairing[province] = false;
   };
   for (const { province, to } of land) handOver(province, to);

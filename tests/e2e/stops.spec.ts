@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { random } from '../../src/core/random.ts';
 import { editJson, tinyPacks, type Files } from '../helpers/tinyPacks.ts';
-import { changeState, clickMap, closeStops, leaveGame, mapReady, nextStop, openList, stateOf, stopReady, viewOf, worldToPage } from './helpers.ts';
+import { changeState, clickMap, closeStops, leaveGame, mapReady, nextStop, openCountry, stateOf, stopReady, viewOf, worldToPage } from './helpers.ts';
 import { newUserData, openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -167,8 +167,7 @@ test('a peace the player asked for is told when they agree, and when they do not
       s.corps[wish === 'yes' ? 0 : 1]!.units[0]!.men = 90_000;
       s.corps[wish === 'yes' ? 1 : 0]!.units[0]!.men = 1000;
     }, chance);
-    if (!await panel(page, 'Ngoại giao').isVisible()) await openList(page, 'Ngoại giao');
-    await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).first().click();
+    await openCountry(page, 'Phe Xanh');
     await button(page, 'Hòa trắng').click();
   };
   await ask('no');
@@ -351,8 +350,7 @@ test('an alliance that ends after this turn is asked about, and goes on', async 
   await dialog.getByRole('button', { name: /^Tái liên minh/ }).click();
   await expect(popup(page)).toHaveCount(0);
   expect((await stateOf(page)).alliances).toEqual([{ sides: [0, 1], until: 67, since: 1 }]);
-  await openList(page, 'Ngoại giao');
-  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).click();
+  await openCountry(page, 'Phe Xanh');
   await expect(panel(page, 'Nước').getByRole('button', { name: 'Phe Đỏ: Liên minh, còn 36 lượt', exact: true })).toBeVisible();
   await close();
 });
@@ -386,8 +384,7 @@ const befriended = async (page: Page, isMeant: (roll: number) => boolean) => {
     s.owner[2] = 3;
     s.random = roll;
   }, seed);
-  await openList(page, 'Ngoại giao');
-  await panel(page, 'Ngoại giao').getByRole('button', { name: /Phe Xanh/ }).first().click();
+  await openCountry(page, 'Phe Xanh');
 };
 
 test('a new ally is told with a picture, and leads to its page', async () => {

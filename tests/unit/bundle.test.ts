@@ -147,6 +147,7 @@ const cases: [string, string, string, (files: Files) => Files][] = [
   ['a price that is not a whole number', 'balance.json', 'construction.trai.price', (f) => editJson(f, BALANCE, (b) => (b.construction.trai.price = 499.5))],
   ['assimilation in no time', 'balance.json', 'assimilation.turns', (f) => editJson(f, BALANCE, (b) => (b.assimilation.turns = 0))],
   ['rebel money that is not a whole number', 'balance.json', 'stability.rebelMoney', (f) => editJson(f, BALANCE, (b) => (b.stability.rebelMoney = 0.5))],
+  ['land that is more than content when it is ceded', 'balance.json', 'stability.ceded', (f) => editJson(f, BALANCE, (b) => (b.stability.ceded = 101))],
   ['a guard of less than nobody', 'balance.json', 'stability.guardMen', (f) => editJson(f, BALANCE, (b) => (b.stability.guardMen = -1))],
   ['start money that is not a whole number', 'balance.json', 'economy.startMoney', (f) => editJson(f, BALANCE, (b) => (b.economy.startMoney = 0.5))],
   ['a peace that asks for money for nothing', 'balance.json', 'economy.moneyPerPoint', (f) => editJson(f, BALANCE, (b) => (b.economy.moneyPerPoint = 0))],

@@ -118,6 +118,10 @@ test('the name is kept tidy', () => {
 
 test('without founding nothing changes', () => {
   // Worked out before countries could be founded.
-  const hashOf = (seed: number) => createHash('sha256').update(JSON.stringify(startGame(real, { player: 'dinh-bo-linh', difficulty: 'normal', seed }))).digest('hex').slice(0, 16);
+  const hashOf = (seed: number) => {
+    // What came later is left out.
+    const { scars: _scars, ...state } = startGame(real, { player: 'dinh-bo-linh', difficulty: 'normal', seed });
+    return createHash('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 16);
+  };
   expect([1, 2, 3, 4, 5].map(hashOf)).toEqual(HASHES);
 });

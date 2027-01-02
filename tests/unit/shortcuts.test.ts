@@ -9,6 +9,16 @@ describe('shortcuts', () => {
     expect(new Set(Object.values(DEFAULT_KEYS)).size).toBe(ids.length);
     expect(ids.map((id) => keyProblem(DEFAULT_KEYS[id]))).toEqual(ids.map(() => null));
   });
+  test('the digits: four maps, then the own country and the lists', () => {
+    const { mapCountries, mapRelations, mapRecruits, mapStability, country, army, wars, log } = DEFAULT_KEYS;
+    expect([mapCountries, mapRelations, mapRecruits, mapStability, country, army, wars, log]).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((digit) => `Digit${digit}`));
+  });
+  test('a key the player gave to something else before the digits moved is not there twice', () => {
+    for (const saved of ['{"attack":"Digit6"}', '{"attack":"Digit7","move":"Digit8"}', '{"army":"Digit2","countries":"Digit1"}']) {
+      const all = parseShortcuts(saved);
+      expect([saved, new Set(Object.values(all)).size]).toEqual([saved, ids.length]);
+    }
+  });
   test('every action stands in one group and has words', () => {
     expect(GROUPS.flatMap(({ shortcuts }) => shortcuts).sort()).toEqual([...ids].sort());
     expect(ids.filter((id) => !SHORTCUT_WORDS[id])).toEqual([]);

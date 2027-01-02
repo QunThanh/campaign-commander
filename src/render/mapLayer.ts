@@ -1,7 +1,7 @@
 import type { Game } from '../core/game.ts';
 import type { Raster } from '../core/packs/types.ts';
 import { levelWeights, type View } from '../core/view.ts';
-import { SELECTED_RING } from './drawCard.ts';
+import { mix, ringAround, RINGS } from './colors.ts';
 import { CODES_FRAGMENT, MAP_FRAGMENT, SCREEN_VERTEX, TILE_VERTEX } from './shaders.ts';
 
 const STATE_SIZE = 256; // 256 x 256 covers every uint16 province number
@@ -10,7 +10,9 @@ const [ATTACK, MOVE, COUNTRY, SEA, CHOSEN] = [1, 2, 4, 8, 16]; // as in the shad
 const STRIPE_PERIOD = 10; // CSS pixels, as in the shader
 const BASE_CODES = 256;
 /** Close by, the colour of a country steps back behind the land itself. */
-export const GROUND = { color: '#d8cca6', share: 0.6 };
+export const GROUND = { color: '#d8cca6', share: 0.6, /** When the colours are there to be read, as of a map of stability. */ tintedShare: 0.3 };
+/** How much of the land itself is seen, `close`: how near the view is to the close level, from 0 to 1. */
+export const groundShare = (close: number, isTinted: boolean): number => close * (isTinted ? GROUND.tintedShare : GROUND.share);
 /** How strongly a target of the next click is tinted, and a country that is pointed out is lightened, as in the shader. */
 export const TINT = { target: 0.35, country: 0.3 };
 
@@ -29,6 +31,8 @@ interface Resources {
   state: WebGLTexture;
   factionColors: WebGLTexture;
   baseColors: WebGLTexture;
+  /** A colour for every province number, for the maps that do not show countries. */
+  tints: WebGLTexture;
 }
 
 /** Colours provinces and draws borders on the GPU. Cost does not depend on the number of provinces. */
@@ -37,7 +41,10 @@ export class MapLayer {
   private readonly game: Game;
   private readonly stateData = new Uint16Array(STATE_SIZE * STATE_SIZE * 4);
   private resources: Resources | null;
-  private uploaded: { revision: number; marks: Marks } | null = null;
+  private uploaded: { revision: number; marks: Marks; tints: readonly string[] | null } | null = null;
+  private uploadedTints: readonly string[] | null = null;
+  /** The line around the country that is pointed out. */
+  private ring: string = RINGS[0];
   private palette = '';
   private redraw: (() => void) | null = null;
 
@@ -49,8 +56,9 @@ export class MapLayer {
     canvas.addEventListener('webglcontextrestored', this.onRestored);
   }
 
-  draw(view: View, marks: Marks, dpr: number): void {
-    this.redraw = () => this.draw(view, marks, dpr);
+  /** `tints`: a colour for every province instead of that of its owner, or null. */
+  draw(view: View, marks: Marks, tints: readonly string[] | null, dpr: number): void {
+    this.redraw = () => this.draw(view, marks, tints, dpr);
     const { resources, canvas } = this;
     if (!resources || view.w <= 0 || view.h <= 0) return;
     const { gl } = resources;
@@ -59,11 +67,12 @@ export class MapLayer {
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     this.uploadPalette(resources);
-    this.uploadState(resources, marks);
+    this.uploadState(resources, marks, tints);
+    this.uploadTints(resources, tints);
 
     gl.viewport(0, 0, width, height);
     this.drawCodes(resources, view, width, height);
-    this.drawMap(resources, view, dpr);
+    this.drawMap(resources, view, tints !== null, dpr);
   }
 
   dispose(): void {
@@ -82,6 +91,7 @@ export class MapLayer {
 
   private readonly onRestored = (): void => {
     this.uploaded = null;
+    this.uploadedTints = null;
     this.palette = '';
     this.resources = this.create();
     this.redraw?.();
@@ -107,6 +117,9 @@ export class MapLayer {
     const state = this.texture(gl);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, STATE_SIZE, STATE_SIZE, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, null);
 
+    const tints = this.texture(gl);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, STATE_SIZE, STATE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
     const { campaign, map, style } = bundle;
     const baseColors = Array.from({ length: BASE_CODES }, (_, code) => (code === 0 ? style.sea : style.land));
     for (const region of map.regions) baseColors[region.code] = campaign.regionColors[region.id] ?? style.land;
@@ -114,6 +127,7 @@ export class MapLayer {
       gl,
       tiles,
       state,
+      tints,
       codes: this.program(gl, TILE_VERTEX, CODES_FRAGMENT),
       map: this.program(gl, SCREEN_VERTEX, MAP_FRAGMENT),
       screen: { texture: this.texture(gl), buffer: gl.createFramebuffer(), width: 0, height: 0 },
@@ -165,14 +179,39 @@ export class MapLayer {
     resources.factionColors = this.colorTable(resources.gl, colors);
   }
 
-  private uploadState({ gl, state }: Resources, marks: Marks): void {
+  private uploadTints(resources: Resources, tints: readonly string[] | null): void {
+    if (!tints || tints === this.uploadedTints) return;
+    this.uploadedTints = tints;
+    const { gl, tints: texture } = resources;
+    const data = new Uint8Array(STATE_SIZE * STATE_SIZE * 4);
+    this.game.bundle.map.provinces.forEach(({ px }, i) => {
+      const color = tints[i];
+      if (color) data.set([...channels(color), 255], px * 4);
+    });
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, STATE_SIZE, STATE_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+
+  /** One ring that can be seen on all land of a country. */
+  private ringOf(country: number | null, tints: readonly string[] | null): string {
+    const { state: { owner, factions } } = this.game;
+    const color = country === null ? undefined : factions[country]?.color;
+    if (country === null || !color) return RINGS[0];
+    if (!tints) return ringAround([mix(color, '#ffffff', TINT.country)]);
+    const land = tints.filter((_, province) => owner[province] === country + 1);
+    return land.length > 0 ? ringAround(land) : RINGS[0];
+  }
+
+  private uploadState({ gl, state }: Resources, marks: Marks, tints: readonly string[] | null): void {
     const { revision, state: { owner, occupier }, bundle } = this.game;
     const { uploaded } = this;
     /** Provinces have a line around them when selected, zones another shade, which comes from here. */
     const zoneOf = ({ selected }: Marks) => (selected !== null && selected >= owner.length ? selected : null);
-    const isSame = uploaded?.revision === revision && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone && uploaded.marks.country === marks.country;
+    const isSame = uploaded?.revision === revision && uploaded.tints === tints && uploaded.marks.targets === marks.targets && uploaded.marks.tone === marks.tone && uploaded.marks.country === marks.country;
     if (isSame && zoneOf(uploaded.marks) === zoneOf(marks)) return;
-    this.uploaded = { revision, marks };
+    this.uploaded = { revision, marks, tints };
+    this.ring = this.ringOf(marks.country ?? null, tints);
     const target = marks.tone === 'attack' ? ATTACK : MOVE;
     const country = (marks.country ?? -1) + 1;
     bundle.map.provinces.forEach((province, i) => {
@@ -221,24 +260,26 @@ export class MapLayer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  private drawMap({ gl, map, screen, state, baseColors, factionColors }: Resources, view: View, dpr: number): void {
+  private drawMap({ gl, map, screen, state, baseColors, factionColors, tints }: Resources, view: View, isTinted: boolean, dpr: number): void {
     const { style, map: { zoom } } = this.game.bundle;
     const { close } = levelWeights(view.k, zoom);
     const at = (name: string) => gl.getUniformLocation(map, name);
     gl.useProgram(map);
     gl.uniform3fv(at('uGround'), channels(GROUND.color).map((c) => c / 255));
     // The overlay draws borders close by, since the codes are too coarse there.
-    gl.uniform2f(at('uClose'), close * GROUND.share, 1 - close);
+    gl.uniform2f(at('uClose'), groundShare(close, isTinted), 1 - close);
+    gl.uniform1i(at('uTinted'), isTinted ? 1 : 0);
     gl.uniform3fv(at('uInk'), channels(style.ink).map((c) => c / 255));
     gl.uniform3fv(at('uCoast'), channels(style.coast).map((c) => c / 255));
     gl.uniform2f(at('uBorder'), style.provinceBorderPx, style.factionBorderPx);
     gl.uniform1f(at('uDensity'), dpr);
     gl.uniform3fv(at('uAttack'), channels(style.enemyColor).map((c) => c / 255));
     gl.uniform3fv(at('uMove'), channels(style.clothColor).map((c) => c / 255));
-    gl.uniform3fv(at('uGlow'), channels(SELECTED_RING).map((c) => c / 255));
+    gl.uniform3fv(at('uGlow'), channels(this.ring).map((c) => c / 255));
+    gl.uniform3fv(at('uZoneGlow'), channels(RINGS[0]).map((c) => c / 255));
     // Worked out here because far from the origin the shader's numbers are too coarse.
     gl.uniform2f(at('uStripes'), ((view.x + view.y) * view.k * Math.SQRT1_2) % STRIPE_PERIOD, screen.height);
-    const textures = { uScreen: screen.texture, uState: state, uBaseColors: baseColors, uFactionColors: factionColors };
+    const textures = { uScreen: screen.texture, uState: state, uBaseColors: baseColors, uFactionColors: factionColors, uTints: tints };
     Object.entries(textures).forEach(([name, texture], unit) => {
       gl.uniform1i(at(name), unit);
       gl.activeTexture(gl.TEXTURE0 + unit);

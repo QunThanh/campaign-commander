@@ -4,8 +4,9 @@ import { attackable, canCapture, enemyAt, guardsOf, heldByFriend, routeOf } from
 import { eliminate } from './peace.ts';
 import { random } from './random.ts';
 import type { World } from './rules.ts';
+import { stabilityWhenTaken } from './stability.ts';
 import { wallFell } from './works.ts';
-import { addUnit, changeHands, corpsAt, handOver, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, type Corps, type GameState, type TurnEvent } from './state.ts';
+import { addUnit, changeHands, corpsAt, handOver, holderOf, isSea, joinedHomes, menOf, moveCorps, removeCorps, SCAR, scar, type Corps, type GameState, type TurnEvent } from './state.ts';
 
 /** Notes for one turn, shared by its steps. */
 export interface Turn {
@@ -174,6 +175,7 @@ function clashAt(t: Turn, province: number): void {
   const factions = partiesOf([...winners, ...losers]);
   const winnerLost = sufferLosses(t, winners, kept.winner, loser);
   const loserLost = sufferLosses(t, losers, kept.loser, winner);
+  scar(s, province, SCAR.fought);
   t.events.push({ type: 'clash', province, winner, loser, factions, winnerLost, loserLost });
   creditWin(winners, winWorth(w, ratio));
   if (won || !walls) for (const corps of winners) corps.resting = true;
@@ -229,13 +231,13 @@ function chieftainJoins(t: Turn, chieftain: number, to: number, side: Corps[]): 
       removeCorps(s, corps);
     }
   }
-  handOver(s, chieftain, to);
+  handOver(s, chieftain, to, 'taken', (province) => stabilityWhenTaken(w, s, province));
   events.push(...eliminate(s, chieftain));
 }
 
 /** Changes owner or occupier after a won assault. */
 function takeProvince(t: Turn, province: number, by: number, side: Corps[]): void {
-  const { s, events } = t;
+  const { w, s, events } = t;
   const owner = (s.owner[province] ?? 0) - 1;
   s.repairing[province] = false;
   if (owner < 0) {
@@ -258,7 +260,7 @@ function takeProvince(t: Turn, province: number, by: number, side: Corps[]): voi
   }
   events.push({ type: 'captured', province, by: taker, from: owner });
   if (faction.capital === province) return chieftainJoins(t, owner, taker, side);
-  changeHands(s, province, { owner: taker + 1 });
+  changeHands(s, province, { owner: taker + 1, stability: stabilityWhenTaken(w, s, province) });
 }
 
 function defendersFlee(t: Turn, province: number, by: number): void {
@@ -313,6 +315,7 @@ function assaultAt(t: Turn, plan: Assault): void {
   s.garrison[province] = won ? 0 : Math.round(garrison * kept.defenders);
   const defendersLost = sufferLosses(t, defenders, kept.defenders, attacker) + garrison - (s.garrison[province] ?? 0);
   events.push({ type: 'assault', province, attacker, defender, factions: partiesOf([...side, ...defenders], defender), won, attackersLost, defendersLost, wall: s.wall[province] ?? 0, joint, landed });
+  scar(s, province, won ? SCAR.stormed : SCAR.fought);
   // Marching into a province that no corps holds teaches nobody anything.
   if (won && defenders.length > 0) creditWin(side, combat.winWorth(w, ratio));
   if (!won) {

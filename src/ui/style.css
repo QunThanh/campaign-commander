@@ -341,7 +341,7 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .stage { position: absolute; inset: 0; overflow: clip; touch-action: none; user-select: none; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; }
 .shade { position: absolute; inset: 0; background: radial-gradient(ellipse at 52% 48%, transparent 52%, #070b1199 118%), linear-gradient(#070b11a6, transparent 130px); pointer-events: none; }
-.select-box { position: absolute; border: 1.5px solid #ffd873; background: #ffd87333; pointer-events: none; }
+.select-box { position: absolute; border: 1.5px solid #ffd873; background: #ffd87333; box-shadow: 0 0 0 1px #1b1a18b3, inset 0 0 0 1px #1b1a18b3; pointer-events: none; }
 .failure { position: absolute; inset: 40% 24px auto; padding: 16px; border: 1px solid var(--bad); background: var(--night); color: var(--bad); text-align: center; }
 .missing { position: absolute; left: 50%; bottom: 10px; max-width: 420px; padding: 6px 10px; background: var(--night); color: var(--bad); font-size: 13px; overflow-wrap: anywhere; pointer-events: none; }
 .hud { position: absolute; inset: 0; pointer-events: none; }
@@ -740,6 +740,14 @@ legend { margin-bottom: 10px; padding: 0; color: var(--gold); font: 700 21px/1.1
 .show-keys [data-tip]::after { display: none; }
 
 .mini { position: absolute; z-index: 1; right: 0; bottom: 0; border-width: 3px 0 0 3px; }
+.modes { border-bottom: 1px solid var(--gold-dark); }
+.modes > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 5px 4px; }
+.modes button { position: relative; display: grid; place-items: center; height: 36px; padding: 0; border: 1px solid #000; border-radius: 4px; background: var(--raised); box-shadow: inset 0 1px 0 #ffffff33, inset 0 0 0 1px #ffffff14; }
+.modes button:hover { background: var(--lifted); }
+.modes button[aria-pressed="true"] { background: linear-gradient(#5a4a2c, #2b2416); box-shadow: inset 0 0 0 2px var(--gold); }
+.modes svg.icon { width: 23px; height: 23px; }
+.mode-strip { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 6px 5px; color: var(--mute); font-size: 12.5px; line-height: 1.2; white-space: nowrap; }
+.mode-strip i { flex: 1; min-width: 24px; height: 9px; border: 1px solid #000; }
 .mini nav { display: flex; justify-content: space-between; padding: 4px 3px; border-bottom: 1px solid var(--gold-dark); }
 .mini nav button { position: relative; width: 34px; height: 34px; }
 .mini nav svg.icon { width: 19px; height: 19px; }

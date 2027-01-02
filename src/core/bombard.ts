@@ -4,7 +4,7 @@ import type { Graph } from './graph.ts';
 import { enemyAt, guardsOf, heldByFriend } from './march.ts';
 import type { World } from './rules.ts';
 import { wallFell } from './works.ts';
-import { FULL_WALL, holderOf, menOf, moveCorps, type Corps, type GameState } from './state.ts';
+import { FULL_WALL, holderOf, menOf, moveCorps, SCAR, scar, type Corps, type GameState } from './state.ts';
 
 export type BombardProblem = 'badTarget' | 'friendly' | 'needsWar' | 'noSiege' | 'noWall' | 'tooFar';
 
@@ -65,6 +65,7 @@ export function bombard(t: Turn): void {
     const wall = Math.max(0, before - w.rules.combat.bombardment(w, s, corps));
     s.wall[province] = wall;
     shelled.add(province);
+    scar(s, province, SCAR.fought);
     const by = corps.some((one) => one.faction === s.player) ? s.player : (corps[0]?.faction ?? 0);
     const holder = holderOf(s, province) - 1;
     const { men: share, militia: missing } = w.rules.combat.shelling(w, before - wall);

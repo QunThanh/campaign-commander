@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { cardsOf, changeState, clickMap, colorsAt, openList, stateOf, viewOf, worldToPage } from './helpers.ts';
+import { cardsOf, changeState, clickMap, colorsAt, openCountry, openList, stateOf, viewOf, worldToPage } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -74,8 +74,7 @@ test('the country whose panel is open stands out on the map', async () => {
   const [theirs, ours, sea] = [await worldToPage(page, 18, 12), await worldToPage(page, 18, 8), await worldToPage(page, 5, -3)];
   const light = async () => (await colorsAt(page, [theirs, ours, sea])).map((color) => color.reduce((sum, channel) => sum + channel, 0));
   const plain = await light();
-  await openList(page, 'Ngoại giao');
-  await page.getByRole('main').getByRole('button', { name: /Phe Xanh/ }).first().click();
+  await openCountry(page, 'Phe Xanh');
   await expect(page.getByRole('region', { name: 'Nước', exact: true })).toBeVisible();
   await expect.poll(async () => (await light())[0]! > plain[0]! * 1.1).toBe(true);
   // Nothing else changes.
@@ -174,12 +173,19 @@ test('V goes from one idle corps to the next, and stays where it is when all hav
 
 test('the digits open and close the lists and the own country', async () => {
   const { app, page } = await open();
-  for (const [key, name] of [['1', 'Quân của bạn'], ['2', 'Ngoại giao'], ['4', 'Nhật ký'], ['5', 'Nước']] as const) {
+  for (const [key, name] of [['5', 'Nước'], ['6', 'Quân của bạn'], ['8', 'Nhật ký']] as const) {
     const panel = page.getByRole('main').getByRole('region', { name, exact: true });
     await page.keyboard.press(key);
     await expect(panel).toBeVisible();
     await page.keyboard.press(key);
     await expect(panel).toHaveCount(0);
+  }
+  await expect(page.getByRole('navigation', { name: 'Danh sách' }).getByRole('button')).toHaveCount(2);
+  const pressed = page.getByRole('group', { name: 'Kiểu bản đồ' }).getByRole('button', { pressed: true });
+  await expect(pressed).toHaveAttribute('aria-label', 'Đất nước');
+  for (const [key, name] of [['2', 'Ngoại giao'], ['3', 'Lính tuyển được'], ['4', 'Ổn định'], ['1', 'Đất nước']] as const) {
+    await page.keyboard.press(key);
+    await expect(pressed).toHaveAttribute('aria-label', name);
   }
   await app.close();
 });
@@ -208,7 +214,7 @@ test('N ends the turn, and no key acts behind a question', async () => {
   await expect(page.getByText('Lượt 2', { exact: true })).toBeVisible();
   await settle(page);
   await button(page, 'Menu').click();
-  for (const key of ['n', '1', 'v']) await page.keyboard.press(key);
+  for (const key of ['n', '6', 'v']) await page.keyboard.press(key);
   await settle(page);
   expect((await stateOf(page)).turn).toBe(2);
   await expect(page.getByRole('region', { name: 'Quân của bạn' })).toHaveCount(0);

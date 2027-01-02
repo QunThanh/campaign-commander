@@ -44,6 +44,8 @@ uniform usampler2D uScreen;
 uniform usampler2D uState;  // owner, occupier and flags of each province number
 uniform sampler2D uBaseColors;
 uniform sampler2D uFactionColors;
+uniform sampler2D uTints;   // a colour for each province number
+uniform bool uTinted;       // whether those are shown instead of the colours of the owners
 uniform vec3 uInk;
 uniform vec3 uCoast;
 uniform vec2 uBorder;       // province and faction border radius in CSS pixels
@@ -52,6 +54,7 @@ uniform vec2 uStripes;      // where the stripes start on the diagonal, and the 
 uniform vec3 uAttack;
 uniform vec3 uMove;
 uniform vec3 uGlow;         // the line around the country that is pointed out
+uniform vec3 uZoneGlow;     // over the sea zone that is selected
 uniform vec3 uGround;       // of the land itself, close by
 uniform vec2 uClose;        // how much of that shows, and how much is left of the borders
 out vec4 outColor;
@@ -101,7 +104,8 @@ vec3 provinceColor(uint code) {
     if (wide != code && stateOf(wide).rg != state.rg) faction++;
   }
   uint shown = state.g != 0u && onStripe() ? state.g : state.r;
-  vec3 color = mix(colorAt(uFactionColors, int(shown)), uGround, uClose.x);
+  vec3 plain = uTinted ? texelFetch(uTints, ivec2(int(code) & 255, int(code) >> 8), 0).rgb : colorAt(uFactionColors, int(shown));
+  vec3 color = mix(plain, uGround, uClose.x);
   if ((state.b & 1u) != 0u) color = mix(color, uAttack, 0.35);
   if ((state.b & 2u) != 0u) color = mix(color, uMove, 0.35);
   float line = max(strength(province) * 0.33, strength(faction)) * uClose.y;
@@ -111,7 +115,7 @@ vec3 provinceColor(uint code) {
     uint beyond = codesAt(RING[i] * 6.0).g;
     if (beyond != code && (stateOf(beyond).b & 4u) == 0u) rim++;
   }
-  color = mix(mix(color, vec3(1.0), 0.3), uInk, strength(province) * 0.33 * uClose.y);
+  color = mix(uTinted ? color : mix(color, vec3(1.0), 0.3), uInk, strength(province) * 0.33 * uClose.y);
   return mix(mix(color, uGlow, strength(rim)), uInk, strength(faction) * uClose.y);
 }
 
@@ -121,7 +125,7 @@ vec3 zoneColor(uint base, uint flags) {
   if (base != 0u) return color;
   if ((flags & 1u) != 0u) color = mix(color, uAttack, 0.35);
   if ((flags & 2u) != 0u) color = mix(color, uMove, 0.35);
-  return (flags & 16u) != 0u ? mix(color, uGlow, 0.25) : color;
+  return (flags & 16u) != 0u ? mix(color, uZoneGlow, 0.25) : color;
 }
 
 void main() {

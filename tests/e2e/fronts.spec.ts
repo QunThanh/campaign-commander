@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { random } from '../../src/core/random.ts';
 import type { GameState } from '../../src/core/state.ts';
 import { tinyPacks } from '../helpers/tinyPacks.ts';
-import { changeState, openList, openWar, stateOf, stopReady, shot } from './helpers.ts';
+import { changeState, openCountry, openWar, stateOf, stopReady, shot } from './helpers.ts';
 import { openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -148,18 +148,18 @@ const fiveWars = async (page: Page): Promise<string[]> => {
 
 test('the key goes from one war to the next, and does nothing without one', async () => {
   const { app, page } = await openCampaign();
-  await page.keyboard.press('3');
+  await page.keyboard.press('7');
   await expect(talk(page)).toHaveCount(0);
   const names = await fiveWars(page);
   for (const name of names) {
-    await page.keyboard.press('3');
+    await page.keyboard.press('7');
     await expect(talk(page)).toHaveAttribute('aria-label', `Chiến tranh với ${name}`);
     await expect(fronts(page).getByRole('button', { pressed: true })).toHaveAttribute('aria-label', new RegExp(`^${name}: `));
   }
-  await page.keyboard.press('3');
+  await page.keyboard.press('7');
   await expect(talk(page)).toHaveCount(0);
   await main(page).getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.keyboard.press('3');
+  await page.keyboard.press('7');
   await page.waitForTimeout(200);
   await expect(talk(page)).toHaveCount(0);
   await app.close();
@@ -169,8 +169,7 @@ test('five wars find room beside a panel in the smallest window', async () => {
   const { app, page } = await openCampaign();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 600));
   const names = await fiveWars(page);
-  await openList(page, 'Ngoại giao');
-  await main(page).getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: names[0]! }).click();
+  await openCountry(page, names[0]!);
   await expect(tiles(page)).toHaveCount(5);
   // The newest war is the one beside the small map.
   const boxes = await tiles(page).evaluateAll((all) => all.map((one) => { const { left, right, top, bottom } = one.getBoundingClientRect(); return { name: one.getAttribute('aria-label')!.split(': ')[0]!, left, right, top, bottom }; }));
@@ -216,8 +215,7 @@ const lordsOf = async (page: Page) => {
   return factions.flatMap(({ kind, name }, i) => (i !== player && kind === 'major' ? [name] : []));
 };
 const askWar = async (page: Page, foe: string) => {
-  await openList(page, 'Ngoại giao');
-  await main(page).getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: foe }).click();
+  await openCountry(page, foe);
   await main(page).getByRole('region', { name: 'Nước', exact: true }).getByRole('button', { name: 'Tuyên chiến', exact: true }).click();
   return main(page).getByRole('alertdialog', { name: 'Tuyên chiến' });
 };

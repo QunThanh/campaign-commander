@@ -15,7 +15,7 @@ import { recoverCorps } from './recruit.ts';
 import { advanceRelations, expireAlliances } from './relations.ts';
 import type { World } from './rules.ts';
 import { refuseCeasefire } from './settlement.ts';
-import { advanceStability, warnOfUnrest } from './stability.ts';
+import { advanceStability, healScars, warnOfUnrest } from './stability.ts';
 import { advanceTickets } from './tickets.ts';
 import { holdVotes } from './vote.ts';
 import { advanceWorks, needsRepair, repairStep } from './works.ts';
@@ -196,9 +196,12 @@ function play(t: Turn): void {
   removeLost(t);
   events.push(...holdVotes(w, s), ...w.rules.ai.answerVotes(w, s));
   settle(w, s);
+  // Before the computer can begin a new war: whoever has made peace since the last turn has nothing left of the old one.
+  healScars(s);
   events.push(...w.rules.ai.diplomacy(w, s));
   events.push(...advanceRelations(w, s));
   events.push(...advanceVassals(w, s));
+  healScars(s);
   s.turn++;
   advanceTickets(w, s);
   expirePacts(s);

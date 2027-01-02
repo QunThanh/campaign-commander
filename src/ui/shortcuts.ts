@@ -4,7 +4,8 @@ export const DEFAULT_KEYS = {
   pause: 'Space', faster: 'Equal', slower: 'Minus', endTurn: 'KeyN',
   attack: 'KeyA', move: 'KeyD', defend: 'KeyS', bombard: 'KeyF', merge: 'KeyG', split: 'KeyT', clear: 'KeyX',
   men: 'KeyE', build: 'KeyB', nextIdle: 'KeyV',
-  army: 'Digit1', countries: 'Digit2', wars: 'Digit3', log: 'Digit4', country: 'Digit5',
+  mapCountries: 'Digit1', mapRelations: 'Digit2', mapRecruits: 'Digit3', mapStability: 'Digit4',
+  country: 'Digit5', army: 'Digit6', wars: 'Digit7', log: 'Digit8',
   zoomIn: 'BracketRight', zoomOut: 'BracketLeft', home: 'KeyC',
 } as const;
 export type ShortcutId = keyof typeof DEFAULT_KEYS;
@@ -16,8 +17,8 @@ export const GROUPS: readonly { id: 'time' | 'orders' | 'raise' | 'lists' | 'map
   { id: 'time', shortcuts: ['pause', 'faster', 'slower', 'endTurn'] },
   { id: 'orders', shortcuts: ['attack', 'move', 'defend', 'bombard', 'merge', 'split', 'clear'] },
   { id: 'raise', shortcuts: ['men', 'build', 'nextIdle'] },
-  { id: 'lists', shortcuts: ['army', 'countries', 'wars', 'log', 'country'] },
-  { id: 'map', shortcuts: ['zoomIn', 'zoomOut', 'home'] },
+  { id: 'lists', shortcuts: ['country', 'army', 'wars', 'log'] },
+  { id: 'map', shortcuts: ['mapCountries', 'mapRelations', 'mapRecruits', 'mapStability', 'zoomIn', 'zoomOut', 'home'] },
 ];
 
 /** What is printed on keys that are neither letters nor digits. */

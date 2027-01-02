@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { random } from '../../src/core/random.ts';
 import type { TurnEvent } from '../../src/core/state.ts';
-import { changeState, mapReady, nextStop, openList, stopReady, nextTurnBrings, soundsOf, stateOf } from './helpers.ts';
+import { changeState, mapReady, nextStop, openCountry, openList, stopReady, nextTurnBrings, soundsOf, stateOf } from './helpers.ts';
 import { launchApp, newUserData, startCampaign } from './launch.ts';
 import { livelyPacks } from './packsDir.ts';
 
@@ -93,8 +93,7 @@ test('the horns sound for a war of my own', async () => {
   const { page, close } = await open();
   const { player, factions } = await stateOf(page);
   const on = factions.findIndex(({ alive, kind }, i) => alive && kind === 'major' && i !== player);
-  await openList(page, 'Ngoại giao');
-  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: new RegExp(factions[on]!.name) }).first().click();
+  await openCountry(page, factions[on]!.name);
   await button(page, 'Tuyên chiến').click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Tuyên chiến' }).click();
   await expect.poll(async () => (await stateOf(page)).wars.length).toBeGreaterThan(0);
@@ -158,8 +157,7 @@ const winAlly = async (page: Page) => {
   }, seed);
   const { player, factions } = await stateOf(page);
   const { name } = factions.find(({ kind }, i) => i !== player && kind === 'major')!;
-  await openList(page, 'Ngoại giao');
-  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name }).first().click();
+  await openCountry(page, name);
   await button(page, 'Liên minh').click();
   await expect.poll(async () => (await stateOf(page)).alliances.some(({ sides }) => sides.includes(player))).toBe(true);
   return name;

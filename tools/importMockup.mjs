@@ -268,7 +268,7 @@ json('rules/co-ban/balance.json', {
     prices: { [regular]: 150, [levy]: 150, [cavalry]: 300, [siege]: 0, [air]: 300 },
   },
   taxLevels: { low: { rate: 0.7, stability: 5 }, normal: { rate: 1, stability: 2 }, high: { rate: 1.3, stability: -2 }, extreme: { rate: 1.6, stability: -5 } },
-  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15 },
+  stability: { riotAt: 50, guardMen: 1000, guard: 4, foreign: -3, assimilating: -1, warnTurns: 5, rebelShare: 0.15, rebelMin: 500, rebelMoney: 500, bankrupt: -15, ceded: 80, fought: 65, stormed: 50 },
   assimilation: { turns: 30, minShare: 0.2, costPerThousand: 5 },
   buildable: ['thanh', 'tuong', 'cho', 'truong', 'ruong', 'trai', 'ngua', 'ren', 'hao', 'thap', 'y', 'cang'],
   buildableOccupied: ['hao', 'thap'],

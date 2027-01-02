@@ -28,18 +28,18 @@ const BEFORE: [string, number, string][] = [
 /** A saved game without what came after the fingerprints were taken. */
 const withoutLater = (text: string): string => {
   const { annexations: _, consents: _consents, ballots: _ballots, boons: _boons, story: _story, history: _history, renewals: _renewals, calls: _calls, parleys: _parleys, ...file } = JSON.parse(text);
-  const provinces = Object.fromEntries(Object.entries<any>(file.provinces).map(([id, { pledge: _pledge, ...row }]) => [id, row]));
+  const provinces = Object.fromEntries(Object.entries<any>(file.provinces).map(([id, { pledge: _pledge, scar: _scar, ...row }]) => [id, row]));
   // Offers had no terms then, and another name.
   const rows = Object.fromEntries(Object.entries<any>(file).map(([key, value]) => (key === 'peaceOffers' ? ['ceasefireOffers', value.map(({ from }: any) => from)] : [key, value])));
   const wars = file.wars.map(({ helpers: _helpers, quiet: _quiet, ...war }: any) => ({ ...war, stakes: war.stakes.map(({ killedBy: _killedBy, ...stake }: any) => stake) }));
   return JSON.stringify({ ...rows, wars, provinces, factions: file.factions.map(({ lord: _lord, restless: _restless, tickets: _tickets, sworn: _sworn, ...rest }: any) => rest) });
 };
-/** Rules under which nobody can win anybody over or build what came later, as it was then: no alliances, and prices nobody can pay. Tickets never run out. */
+/** Rules under which nobody can win anybody over or build what came later, as it was then: no alliances, prices nobody can pay, and land that is content with whoever takes it. Tickets never run out. */
 const withoutCourt = (w: World): World => {
   const { balance } = w.bundle;
   const { truong: _school, ...construction } = balance.construction;
   const buildable = balance.buildable.filter((id) => Object.hasOwn(construction, id));
-  return { ...w, bundle: { ...w.bundle, balance: { ...balance, construction, buildable, maxAllies: 0, tickets: { ...balance.tickets, start: 1e6 }, vassals: { ...balance.vassals, annexAt: -101, annexPerPoint: 1e12 } } } };
+  return { ...w, bundle: { ...w.bundle, balance: { ...balance, construction, buildable, maxAllies: 0, stability: { ...balance.stability, ceded: 100, fought: 100, stormed: 100 }, tickets: { ...balance.tickets, start: 1e6 }, vassals: { ...balance.vassals, annexAt: -101, annexPerPoint: 1e12 } } } };
 };
 test('a map without a sea plays exactly as before', async () => {
   const worlds = await realWorlds();

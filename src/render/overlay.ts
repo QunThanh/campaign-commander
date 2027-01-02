@@ -7,13 +7,13 @@ import { holderOf } from '../core/state.ts';
 import { boxOf, isDetailed, isFar, levelWeights, lodOf, toScreen, type Lod, type View } from '../core/view.ts';
 import { FONT, placeCards, symbolRadius, type CardBox, type WidthOf } from './cards.ts';
 import { anchorsAt } from './anchors.ts';
-import { mix } from './colors.ts';
+import { mix, ringOn, RINGS } from './colors.ts';
 import { Crossings } from './crossings.ts';
 import { dotsOf, drawDots } from './dots.ts';
-import { drawCard, SELECTED_RING } from './drawCard.ts';
+import { drawCard } from './drawCard.ts';
 import { countryNames, provinceNames, type Spot } from './farNames.ts';
 import { placeLabels, type LabelItem, type Taken } from './labels.ts';
-import { GROUND, TINT, type Marks } from './mapLayer.ts';
+import { GROUND, groundShare, TINT, type Marks } from './mapLayer.ts';
 import { drawMarks, drawOrders, drawWallBar, EdgeLayer } from './orders.ts';
 import { colorOf, sceneOf, type Scene } from './scene.ts';
 import type { SymbolKind, SymbolSet } from './symbols.ts';
@@ -146,8 +146,8 @@ export class Overlay {
     return this.battles.isPlaying;
   }
 
-  /** `share`: how much of the turn has gone by. `now`: ms, for the scenes. */
-  draw(view: View, marks: Marks, selected: ReadonlySet<number>, dpr: number, share = 0, now = 0): void {
+  /** `tints`: colours of the provinces that go before those of their owners. `share`: how much of the turn has gone by. `now`: ms, for the scenes. */
+  draw(view: View, marks: Marks, tints: readonly string[] | null, selected: ReadonlySet<number>, dpr: number, share = 0, now = 0): void {
     this.dpr = dpr;
     const { canvas, context, game } = this;
     const width = Math.round(view.w * dpr);
@@ -164,7 +164,8 @@ export class Overlay {
     const scene = this.currentScene();
     const isHere = weights.mid + weights.close;
     const seen = view.k < (map.zoom.close ?? Infinity) * PLAN_AHEAD ? [] : this.seenProvinces(view);
-    this.withAlpha(weights.close, () => this.drawGround(view, dpr, marks, seen));
+    // The stripes of an occupier only the map has, and only when it shows countries.
+    this.withAlpha(weights.close, () => this.drawGround(view, dpr, (province) => this.colorOfLand(province, marks, tints, 1), tints ? seen : seen.filter((province) => !game.state.occupier[province])));
     this.withAlpha(isHere, () => this.drawMountains(view, dpr, weights));
     this.withAlpha(FAINT_RIVERS + isHere * (1 - FAINT_RIVERS), () => this.drawRivers(view, dpr, lod));
     this.withAlpha(isHere, () => {
@@ -173,7 +174,8 @@ export class Overlay {
       this.edges.draw(context, view, dpr, lod === 'close' ? scene.edges.flatMap((edge) => (edge.defended ? [{ ...edge, moat: false }] : [])) : scene.edges);
     });
     this.withAlpha(weights.close * CLOSE_BORDER.strength, () => this.drawBorders(view, dpr, seen));
-    this.drawChosen(view, dpr, marks);
+    const ringAt = (place: number) => (map.provinces[place] ? ringOn(this.colorOfLand(place, marks, tints, weights.close)) : RINGS[0]);
+    this.drawChosen(view, dpr, marks, ringAt);
     this.drawTowns(view, scene, weights.close, seen);
     const fights = scene.fights.filter((place) => !this.battles.isOpen(place, now));
     const widthOf = (text: string, size: number) => this.widthOf(text, size, 700);
@@ -192,8 +194,8 @@ export class Overlay {
     if (isFar(lod)) return;
     const look = { symbols: this.symbols, style, dpr };
     this.battles.drawGround(context, view, now);
-    for (const box of this.boxes) drawCard(context, box, box.corps !== null && selected.has(box.corps), look);
-    this.battles.draw(context, view, now, dpr, this.placed, widthOf, (target, box) => drawCard(target, box, false, look));
+    for (const box of this.boxes) drawCard(context, box, box.corps !== null && selected.has(box.corps) ? ringAt(box.province) : null, look);
+    this.battles.draw(context, view, now, dpr, this.placed, widthOf, (target, box) => drawCard(target, box, null, look));
   }
 
   /** Draws nothing at all where nothing would be seen. */
@@ -251,20 +253,21 @@ export class Overlay {
     context.restore();
   }
 
+  /** The colour the map gives a province. `close`: how near the view is to the close level, from 0 to 1. */
+  private colorOfLand(province: number, { targets, tone, country }: Marks, tints: readonly string[] | null, close: number): string {
+    const { state, bundle: { style } } = this.game;
+    const owner = state.owner[province] ?? 0;
+    const land = mix(tints?.[province] ?? state.factions[owner - 1]?.color ?? style.unowned, GROUND.color, groundShare(close, tints !== null));
+    const shown = targets.has(province) ? mix(land, tone === 'attack' ? style.enemyColor : style.clothColor, TINT.target) : land;
+    return !tints && owner > 0 && country === owner - 1 ? mix(shown, '#ffffff', TINT.country) : shown;
+  }
+
   /** The colours of the map once more with smooth borders, as its codes are too coarse here. */
-  private drawGround(view: View, dpr: number, { targets, tone, country }: Marks, seen: readonly number[]): void {
-    const { context, game: { state, bundle: { style } } } = this;
-    const colorOfLand = (province: number): string => {
-      const owner = state.owner[province] ?? 0;
-      const land = mix(state.factions[owner - 1]?.color ?? style.unowned, GROUND.color, GROUND.share);
-      const tinted = targets.has(province) ? mix(land, tone === 'attack' ? style.enemyColor : style.clothColor, TINT.target) : land;
-      return owner > 0 && country === owner - 1 ? mix(tinted, '#ffffff', TINT.country) : tinted;
-    };
+  private drawGround(view: View, dpr: number, groundOf: (province: number) => string, provinces: readonly number[]): void {
+    const { context } = this;
     this.inMap(view, dpr, () => {
-      for (const province of seen) {
-        // The stripes of an occupier only the map has.
-        if ((state.occupier[province] ?? 0) !== 0) continue;
-        context.fillStyle = colorOfLand(province);
+      for (const province of provinces) {
+        context.fillStyle = groundOf(province);
         context.fill(this.outlineOf(province));
       }
     });
@@ -380,17 +383,19 @@ export class Overlay {
   }
 
   /** A line around the selected province, or around all that are chosen. */
-  private drawChosen(view: View, dpr: number, { selected, chosen }: Marks): void {
+  private drawChosen(view: View, dpr: number, { selected, chosen }: Marks, ringAt: (province: number) => string): void {
     const { context, game: { bundle: { style } } } = this;
     const provinces = new Set([...(selected === null ? [] : [selected]), ...(chosen ?? [])]);
     if (provinces.size === 0) return;
     context.save();
     context.setTransform(view.k * dpr, 0, 0, view.k * dpr, -view.x * view.k * dpr, -view.y * view.k * dpr);
     context.lineJoin = 'round';
-    for (const [color, width] of [[style.ink, CHOSEN_LINE + 5], [SELECTED_RING, CHOSEN_LINE]] as const) {
-      context.strokeStyle = color;
+    for (const [colorAt, width] of [[() => style.ink, CHOSEN_LINE + 5], [ringAt, CHOSEN_LINE]] as const) {
       context.lineWidth = width / view.k;
-      for (const province of provinces) context.stroke(this.outlineOf(province));
+      for (const province of provinces) {
+        context.strokeStyle = colorAt(province);
+        context.stroke(this.outlineOf(province));
+      }
     }
     context.restore();
   }

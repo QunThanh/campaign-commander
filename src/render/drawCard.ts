@@ -4,8 +4,6 @@ import { cardLayout, FONT, markOf, type CardBox, type CardLayout } from './cards
 import { cardColors, type CardColors } from './colors.ts';
 import type { SymbolSet } from './symbols.ts';
 
-/** What the player has chosen, on cards and on the map. */
-export const SELECTED_RING = '#ffd873';
 const GOLD = '#ffd34d';
 const TOP_RANK = 4; // three stars
 const TWO_TONES_FROM = 32; // frame size from which the ribbon has a lighter edge
@@ -208,8 +206,8 @@ function drawFrame(context: Context, box: CardBox, path: Path2D, layout: CardLay
   context.restore();
 }
 
-/** Draws a corps as one piece: the arm in the frame of its side, its name on top, its rank on the left, its size and men on the right. At sea all of it stands on a ship. */
-export function drawCard(context: Context, box: CardBox, isSelected: boolean, { symbols, style, dpr }: Look): void {
+/** Draws a corps as one piece: the arm in the frame of its side, its name on top, its rank on the left, its size and men on the right. At sea all of it stands on a ship. `ring`: the colour around it while it is selected, else null. */
+export function drawCard(context: Context, box: CardBox, ring: string | null, { symbols, style, dpr }: Look): void {
   const { x, y, w, cx, cy, item } = box;
   const layout = cardLayout(box);
   const { size, line, frameW } = layout;
@@ -224,7 +222,7 @@ export function drawCard(context: Context, box: CardBox, isSelected: boolean, { 
 
   // One rim around everything makes it a single piece.
   context.lineJoin = 'round';
-  const rims = [[isSelected ? SELECTED_RING : '#fff', line * 2 + (isSelected ? 8 : 3.4)], [style.ink, line * 2]] as const;
+  const rims = [[ring ?? '#fff', line * 2 + (ring ? 8 : 3.4)], [style.ink, line * 2]] as const;
   for (const [color, width] of rims) {
     context.strokeStyle = color;
     context.lineWidth = width;

@@ -50,6 +50,7 @@ beforeAll(async () => {
   busy.corps[0]!.homes = { 3: 200, 5: 0.5 };
   Object.assign(busy.corps[0]!, { engines: 2, full: 9000, raised: 9500, lost: 700 });
   busy.militiaLost[3] = 0.375;
+  [busy.scars[3], busy.scars[4]] = [2, 1];
   busy.autoRepair = true;
   busy.repairing[3] = true;
   busy.occupier[3] = 5;
@@ -350,6 +351,13 @@ describe('files that cannot be opened', () => {
     expect(fromSave(other.bundle, toSave(w.bundle, busy))).toEqual({ state: null, problem: 'packs' });
     for (const pack of ['map', 'rules', 'units', 'symbols']) expect(fromSave(w.bundle, edited((file) => (file.packs[pack] = 'khac'))).problem).toBe('packs');
   });
+});
+
+test('what the war has done to a province is saved; older games know nothing of it', () => {
+  expect(fromSave(w.bundle, toSave(w.bundle, busy)).state?.scars).toEqual(busy.scars);
+  const { state, problem } = fromSave(w.bundle, edited((file) => { for (const row of Object.values<any>(file.provinces)) delete row.scar; }));
+  expect([problem, state?.scars]).toEqual([null, busy.scars.map(() => 0)]);
+  for (const wrong of [3, -1, 0.5, 'x', null]) expect([wrong, fromSave(w.bundle, edited((file) => { file.provinces['hoa-lu'].scar = wrong; })).problem]).toEqual([wrong, 'broken']);
 });
 
 test('advantages are saved; older games have none, and one that is gone is forgotten', () => {

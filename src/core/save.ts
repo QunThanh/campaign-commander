@@ -4,7 +4,7 @@ import { Checker, type Json } from './packs/checker.ts';
 import { DIFFICULTIES, TAX_LEVELS, withNeeds, type Bundle, type PackIssue, type TaxLevel } from './packs/types.ts';
 import { placeAt } from './places.ts';
 import { pairKey, pairOf } from './relations.ts';
-import { menOf, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Demand, type Effort, type Faction, type GameState, type Helper, type History, type Order, type OwnFlag, type Pact, type Parley, type PeaceOffer, type Pledge, type Refusal, type Stake, type Terms, type Unit, type War, type Work } from './state.ts';
+import { menOf, SCAR, type Alliance, type Annexation, type Assimilation, type Ballot, type Consent, type Corps, type Demand, type Effort, type Faction, type GameState, type Helper, type History, type Order, type OwnFlag, type Pact, type Parley, type PeaceOffer, type Pledge, type Refusal, type Stake, type Terms, type Unit, type War, type Work } from './state.ts';
 
 const FORMAT = 1;
 const KINDS = ['major', 'chieftain'] as const;
@@ -45,7 +45,7 @@ export function toSave(bundle: Bundle, s: GameState): string {
     factions: s.factions.map((one) => ({ ...one, capital: province(one.capital), lord: one.lord === null ? null : faction(one.lord) })),
     provinces: Object.fromEntries(bundle.map.provinces.map(({ id }, i) => [id, {
       owner: power(s.owner[i]), occupier: power(s.occupier[i]), buildings: s.buildings[i] ?? [], wall: s.wall[i] ?? 0,
-      militiaLost: s.militiaLost[i] ?? 0, repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, garrison: s.garrison[i] ?? 0,
+      militiaLost: s.militiaLost[i] ?? 0, repairing: s.repairing[i] ?? false, work: s.works[i] ?? null, stability: s.stability[i] ?? MOST_STABLE, assimilation: s.assimilation[i] ?? null, scar: s.scars[i] ?? 0, garrison: s.garrison[i] ?? 0,
       people: s.people[i] ?? 0, peak: s.peak[i] ?? 0, cultures: s.cultures[i] ?? {}, pledge: s.pledges[i] ?? null,
     }])),
     corps: s.corps.map((one) => ({
@@ -447,6 +447,11 @@ class Reader {
     return stability;
   }
 
+  /** What the war has done to a province. Older games did not remember it: nothing. */
+  private scar(value: unknown, path: string): number {
+    return value === undefined ? SCAR.none : this.check.integer(value, path, SCAR.none, SCAR.stormed);
+  }
+
   /** The change of culture a province is going through. Older games did not know it. */
   private change(value: unknown, path: string): Assimilation | null {
     if (value === undefined || value === null) return null;
@@ -474,7 +479,7 @@ class Reader {
     return share;
   }
 
-  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'militiaLost' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'garrison' | 'people' | 'peak' | 'cultures' | 'pledges'> {
+  private land(value: unknown): Pick<GameState, 'owner' | 'occupier' | 'buildings' | 'wall' | 'militiaLost' | 'repairing' | 'works' | 'stability' | 'assimilation' | 'scars' | 'garrison' | 'people' | 'peak' | 'cultures' | 'pledges'> {
     const json = this.check.record(value, 'provinces');
     for (const id of Object.keys(json)) this.province(id, 'provinces');
     const isNew = (id: string) => json[id] === undefined;
@@ -485,13 +490,13 @@ class Reader {
       return {
         owner: this.power(row.owner, `${path}.owner`), occupier: this.power(row.occupier, `${path}.occupier`),
         buildings: this.standing(row.buildings, `${path}.buildings`),
-        wall: this.amount(row.wall, `${path}.wall`), militiaLost: this.missing(row.militiaLost, `${path}.militiaLost`), repairing: this.flag(row.repairing, `${path}.repairing`), work: this.work(row.work, `${path}.work`), stability: this.calm(row.stability, `${path}.stability`), assimilation: this.change(row.assimilation, `${path}.assimilation`), garrison: this.count(row.garrison, `${path}.garrison`),
+        wall: this.amount(row.wall, `${path}.wall`), militiaLost: this.missing(row.militiaLost, `${path}.militiaLost`), repairing: this.flag(row.repairing, `${path}.repairing`), work: this.work(row.work, `${path}.work`), stability: this.calm(row.stability, `${path}.stability`), assimilation: this.change(row.assimilation, `${path}.assimilation`), scar: this.scar(row.scar, `${path}.scar`), garrison: this.count(row.garrison, `${path}.garrison`),
         ...this.peopleOf(row, id), cultures: this.shares(row.cultures, id), pledge: this.pledge(row.pledge, `${path}.pledge`),
       };
     });
     return {
       owner: rows.map((row) => row.owner), occupier: rows.map((row) => row.occupier), buildings: rows.map((row) => row.buildings),
-      wall: rows.map((row) => row.wall), militiaLost: rows.map((row) => row.militiaLost), repairing: rows.map((row) => row.repairing), works: rows.map((row) => row.work), stability: rows.map((row) => row.stability), assimilation: rows.map((row) => row.assimilation), garrison: rows.map((row) => row.garrison),
+      wall: rows.map((row) => row.wall), militiaLost: rows.map((row) => row.militiaLost), repairing: rows.map((row) => row.repairing), works: rows.map((row) => row.work), stability: rows.map((row) => row.stability), assimilation: rows.map((row) => row.assimilation), scars: rows.map((row) => row.scar), garrison: rows.map((row) => row.garrison),
       people: rows.map((row) => row.people), peak: rows.map((row) => row.peak), cultures: rows.map((row) => row.cultures), pledges: rows.map((row) => row.pledge),
     };
   }

@@ -2,9 +2,10 @@ import { annexProblem } from '../core/annex.ts';
 import { realmProblem, type RealmAct } from '../core/commands.ts';
 import { allied, friendly, warBetween } from '../core/diplomacy.ts';
 import { isHome } from '../core/recruit.ts';
-import { holderOf, type GameState } from '../core/state.ts';
+import { holderOf, isSea, type GameState } from '../core/state.ts';
 import type { World } from '../core/rules.ts';
 import type { SendAction } from '../core/targets.ts';
+import type { MapMode } from '../render/tints.ts';
 import { isOnTable, type Draft, type TermsDraft } from './demand.ts';
 import { frontId, ownWars } from './fronts.ts';
 
@@ -12,7 +13,7 @@ import { frontId, ownWars } from './fronts.ts';
 export interface AnnexDraft { of: number; provinces: readonly number[] }
 
 /** Lists the player can open beside the map. */
-export type ListName = 'army' | 'countries' | 'log';
+export type ListName = 'army' | 'log';
 
 /** What the player is looking at and in the middle of doing. */
 export interface Selection {
@@ -26,7 +27,7 @@ export interface Selection {
   /** The war that is open in the small panel beside the small map (`frontId`). */
   front: string | null;
   /** A page of the panel of a province, or of the selected corps. */
-  page: 'raise' | 'build' | 'reinforce' | null;
+  page: 'raise' | 'build' | 'calm' | 'reinforce' | null;
   /** A page of the panel of the player's own country. */
   country: 'tax' | 'build' | 'culture' | null;
   /** The building that is looked at among the works of the country. */
@@ -54,7 +55,8 @@ export interface Selection {
 }
 
 export type SelectionEvent =
-  | { type: 'picked'; province: number | null; corps: number | null }
+  /** `mode`: what the map shows, which decides what opens for a province. */
+  | { type: 'picked'; province: number | null; corps: number | null; mode: MapMode; state: GameState }
   /** Everything in a box drawn on the map. */
   | { type: 'boxed'; corps: readonly number[]; state: GameState }
   /** One corps added to the others or taken out. */
@@ -82,6 +84,21 @@ export type SelectionEvent =
   | { type: 'stateChanged'; world: World; state: GameState };
 
 export const NOTHING_SELECTED: Selection = { province: null, corps: [], faction: null, list: null, front: null, page: null, country: null, building: null, action: null, confirmWar: null, confirmSail: null, isDisbanding: false, cancelling: null, leaving: null, annex: null, realm: null, draft: null, terms: null };
+
+/** What a click on the map opens. */
+function pick({ province, corps, mode, state }: Extract<SelectionEvent, { type: 'picked' }>): Selection {
+  const plain: Selection = { ...NOTHING_SELECTED, province, corps: corps === null ? [] : [corps] };
+  if (corps !== null || province === null || isSea(state, province)) return plain;
+  const owner = state.owner[province] ?? 0;
+  // The country is what is picked, not this part of it.
+  if (mode === 'relations') return owner > 0 ? { ...NOTHING_SELECTED, faction: owner - 1 } : plain;
+  if (!isHome(state, state.player, province)) return plain;
+  if (mode === 'recruits') return { ...plain, page: 'raise' };
+  return mode === 'stability' ? { ...plain, page: 'calm' } : plain;
+}
+
+/** The country whose relations the map shows: the one whose panel is open, else that of the player. */
+export const viewedOf = ({ faction }: Selection, state: GameState): number => (faction !== null && state.factions[faction]?.alive ? faction : state.player);
 
 /** Only the player's own corps can be selected together. One alone shows where it stands. */
 function army(state: GameState, ids: readonly number[]): Selection {
@@ -158,7 +175,7 @@ function keepValid(selection: Selection, world: World, state: GameState): Select
 
 export function select(selection: Selection, event: SelectionEvent): Selection {
   switch (event.type) {
-    case 'picked': return { ...NOTHING_SELECTED, province: event.province, corps: event.corps === null ? [] : [event.corps] };
+    case 'picked': return pick(event);
     case 'boxed': return army(event.state, event.corps);
     case 'toggled': return toggle(selection, event.corps, event.state);
     case 'action': return { ...selection, action: event.action, confirmWar: null, confirmSail: null, isDisbanding: false };

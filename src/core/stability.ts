@@ -1,17 +1,39 @@
 import type { Turn } from './battle.ts';
+import { countriesAtWar } from './diplomacy.ts';
 import { atTaxLevel } from './economy.ts';
 import type { TaxLevel } from './packs/types.ts';
 import type { World } from './rules.ts';
-import { MAX_FACTIONS, type GameState, type TurnEvent } from './state.ts';
+import { corpsAt, MAX_FACTIONS, menOf, SCAR, type GameState, type TurnEvent } from './state.ts';
 
 const MOST = 100;
 /** Kept to two decimals, so that a forecast is not a turn off because of an inexact sum. */
 const rounded = (value: number): number => Math.round(value * 100) / 100;
 
+/** How content a province is with an owner who takes it by war. To be asked before it changes hands. */
+export function stabilityWhenTaken({ bundle: { balance: { stability } } }: World, s: GameState, province: number): number {
+  // Nobody has been beaten for land without an owner.
+  if (!s.owner[province]) return MOST;
+  const level = s.scars[province] ?? SCAR.none;
+  if (level === SCAR.none) return stability.ceded;
+  return level === SCAR.stormed ? stability.stormed : stability.fought;
+}
+
+/** Forgets what happened in provinces whose owner is at peace. */
+export function healScars(s: GameState): void {
+  const atWar = countriesAtWar(s);
+  s.scars = s.scars.map((level, province) => (atWar.has((s.owner[province] ?? 0) - 1) ? level : SCAR.none));
+}
+
 /** What a turn adds to the stability of a province, all in all. Nobody minds being assimilated while it is `paused`. */
-function stabilityStep(w: World, s: GameState, province: number, isPaused = false): number {
+export function stabilityStep(w: World, s: GameState, province: number, isPaused = false): number {
   const { tax, guard, foreign, assimilation, boon, debt } = w.rules.stability.change(w, s, province);
   return rounded(tax + guard + foreign + boon + debt + (isPaused ? 0 : assimilation));
+}
+
+/** How many men of its owner are missing in a province before they keep order there. */
+export function guardMissing({ bundle: { balance: { stability: { guardMen } } } }: World, s: GameState, province: number): number {
+  const men = corpsAt(s, province).reduce((sum, corps) => (corps.faction + 1 === s.owner[province] ? sum + menOf(corps) : sum), 0);
+  return Math.max(0, guardMen - men);
 }
 
 /** Capitals riot, but never break away. */

@@ -15,6 +15,7 @@ import { NOTHING_WATCHED } from '../render/battle/play.ts';
 import { battleKind } from '../render/battle/pictures.ts';
 import { fightsOf } from '../render/fights.ts';
 import type { Marks } from '../render/mapLayer.ts';
+import { tintsOf, type MapMode } from '../render/tints.ts';
 import { demandOf, newDraft, newTerms, talksOf, toggleProvince, toggleTerm, viewDraft, viewTerms, type Draft, type TermsDraft } from './demand.ts';
 import { Ending } from './ending/Ending.tsx';
 import { groupOrder, groupTargets, nextIdle, sendAll } from './group.ts';
@@ -26,12 +27,12 @@ import { AnnexTable } from './panel/AnnexTable.tsx';
 import { CorpsList } from './panel/CorpsList.tsx';
 import { CorpsPanel } from './panel/CorpsPanel.tsx';
 import { CountryPage } from './panel/CountryPage.tsx';
-import { CountriesPanel } from './panel/CountriesPanel.tsx';
 import { DisbandQuestion } from './panel/DisbandQuestion.tsx';
 import { FactionPanel } from './panel/FactionPanel.tsx';
 import { Fronts } from './panel/Fronts.tsx';
 import { GroupPanel } from './panel/GroupPanel.tsx';
 import { LogPanel } from './panel/LogPanel.tsx';
+import { MapModes } from './panel/MapModes.tsx';
 import { MenuPanel } from './panel/MenuPanel.tsx';
 import { OrderBar, OrderHint } from './panel/OrderBar.tsx';
 import { Act, Ask } from './panel/parts.tsx';
@@ -50,7 +51,7 @@ import { TopBar } from './panel/TopBar.tsx';
 import { WarQuestion } from './panel/WarQuestion.tsx';
 import { RunningClock } from './runningClock.ts';
 import { PreferencesContext } from './preferences.ts';
-import { NOTHING_SELECTED, select, shownList, type AnnexDraft, type Selection } from './selection.ts';
+import { NOTHING_SELECTED, select, shownList, viewedOf, type AnnexDraft, type Selection } from './selection.ts';
 import { useSettled } from './settled.ts';
 import { SoundContext } from './soundBox.ts';
 import { EFFECTS, newsSound, sceneCues, stopSound } from './soundOf.ts';
@@ -83,6 +84,8 @@ function open(world: World, start: GameState) {
 export function GameScreen({ world, start, onExit }: Props) {
   const [{ game, log, close }] = useState(() => open(world, start));
   const [selection, send] = useReducer(select, NOTHING_SELECTED);
+  /** What the map shows. Every game begins with the countries. */
+  const [mode, setMode] = useState<MapMode>('countries');
   const [problem, setProblem] = useState('');
   const [isEnding, setIsEnding] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
@@ -155,10 +158,14 @@ export function GameScreen({ world, start, onExit }: Props) {
     return groupTargets(world, game.state, game.state.corps.filter(({ id }) => selection.corps.includes(id)), action);
     // The state is replaced on every change, which `revision` counts.
   }, [action, annex, demand, game, revision, selection.corps, talks, world]);
+  const viewed = viewedOf(selection, state);
+  const tints = useMemo(() => tintsOf(world, game.state, mode, viewed), [game, mode, revision, viewed, world]);
+  /** The country with a line around it: one that is open, and on the map of relations always the one they are of. */
+  const country = mode === 'relations' ? viewed : faction;
   const marks = useMemo<Marks>(() => ({
-    selected: isDrafting ? null : selection.province, targets, tone: isDrafting || action === 'move' ? 'move' : 'attack', country: isDrafting ? null : faction,
+    selected: isDrafting ? null : selection.province, targets, tone: isDrafting || action === 'move' ? 'move' : 'attack', country: isDrafting ? null : country,
     chosen: isDrafting ? new Set(openPart?.provinces ?? annex?.provinces ?? [...(talks?.terms.take ?? []), ...(talks?.terms.give ?? [])]) : undefined,
-  }), [action, annex, faction, isDrafting, openPart, selection.province, talks, targets]);
+  }), [action, annex, country, isDrafting, openPart, selection.province, talks, targets]);
 
   /** Carries out what it can, and says why the rest was refused. Returns whether anything was done. */
   const run = useCallback((commands: readonly Command[]): boolean => {
@@ -238,7 +245,7 @@ export function GameScreen({ world, start, onExit }: Props) {
     }
     if (action === null || selection.corps.length === 0) {
       setProblem('');
-      send({ type: 'picked', province, corps: card });
+      send({ type: 'picked', province, corps: card, mode, state: game.state });
       return;
     }
     if (action === 'merge' || province === null || !targets.has(province)) return;
@@ -247,18 +254,19 @@ export function GameScreen({ world, start, onExit }: Props) {
       return;
     }
     sendCorps(action, province);
-  }, [action, annex, draft, game, onAnnex, onDraft, onTerms, openPart, selection.corps, sendCorps, targets, terms, world]);
+  }, [action, annex, draft, game, mode, onAnnex, onDraft, onTerms, openPart, selection.corps, sendCorps, targets, terms, world]);
 
   const onShow = useCallback((province: number) => {
     setProblem('');
-    send({ type: 'picked', province, corps: null });
+    // Whoever is taken to a province wants to see that, whatever the map shows.
+    send({ type: 'picked', province, corps: null, mode: 'countries', state: game.state });
     mapRef.current?.centreOn(province);
-  }, []);
+  }, [game]);
   const onCorps = useCallback((id: number) => {
     const found = game.state.corps.find((one) => one.id === id);
     if (!found) return;
     setProblem('');
-    send({ type: 'picked', province: found.at, corps: id });
+    send({ type: 'picked', province: found.at, corps: id, mode: 'countries', state: game.state });
     mapRef.current?.centreOn(found.at);
   }, [game]);
   const onFaction = useCallback((faction: number) => send({ type: 'openFaction', faction }), []);
@@ -398,6 +406,10 @@ export function GameScreen({ world, start, onExit }: Props) {
     setProblem('');
     stops.next();
   };
+  const onTax = () => {
+    onFaction(state.player);
+    send({ type: 'country', page: 'tax' });
+  };
   /** An action of a pop-up: carried out at once, or a way to where it can be done, while the other pop-ups wait. */
   const onDeed = (deed: Deed) => {
     if (deed.type === 'command') {
@@ -424,8 +436,7 @@ export function GameScreen({ world, start, onExit }: Props) {
       if (shownList(selection) !== 'army') send({ type: 'list', list: 'army' });
       return;
     }
-    onFaction(state.player);
-    send({ type: 'country', page: 'tax' });
+    onTax();
   };
 
   const onSign = (signed: Draft) => {
@@ -463,11 +474,10 @@ export function GameScreen({ world, start, onExit }: Props) {
   const list = shownList(selection);
   const onClose = () => {
     setProblem('');
-    send({ type: 'picked', province: null, corps: null });
+    send({ type: 'picked', province: null, corps: null, mode, state: game.state });
   };
   const renderList = () => {
     if (list === 'army') return <CorpsList game={game} onCorps={onCorps} onClose={onClose} />;
-    if (list === 'countries') return <CountriesPanel game={game} onFaction={onFaction} onClose={onClose} />;
     return list && <LogPanel game={game} log={log} startTurn={start.turn} onShow={onShow} onClose={onClose} />;
   };
   const renderDetails = () => {
@@ -509,7 +519,7 @@ export function GameScreen({ world, start, onExit }: Props) {
     if (isSea(state, selection.province)) return <SeaPanel game={game} zone={selection.province} onCorps={onCorps} onClose={onClose} />;
     return (
       <ProvincePanel
-        game={game} clock={clock} province={selection.province} page={selection.page} isCancelling={selection.cancelling === selection.province} isLocked={isLocked} onCommand={onCommand} onCancelling={onCancelling} onCorps={onCorps} onFaction={onFaction}
+        game={game} clock={clock} province={selection.province} page={selection.page} isCancelling={selection.cancelling === selection.province} isLocked={isLocked} onCommand={onCommand} onRun={(command) => run([command])} onTax={onTax} onCancelling={onCancelling} onCorps={onCorps} onFaction={onFaction}
         onPage={(page) => send({ type: 'page', page })} onClose={onClose}
       />
     );
@@ -518,7 +528,9 @@ export function GameScreen({ world, start, onExit }: Props) {
   return (
     <BundleContext value={world.bundle}><ShortcutGate value={!isAsking}>
       <main className={hasKeys ? 'game-screen show-keys' : 'game-screen'} style={layout} inert={!isSettled}>
-        <MapStage ref={mapRef} game={game} clock={clock} marks={marks} corps={selection.corps} isPicking={isDrafting || (action !== null && action !== 'merge')} onPick={onPick} onBox={onBox} onEscape={onEscape} />
+        <MapStage ref={mapRef} game={game} clock={clock} marks={marks} tints={tints} corps={selection.corps} isPicking={isDrafting} onPick={onPick} onBox={onBox} onEscape={onEscape}>
+          <MapModes mode={mode} isOwn={viewed === state.player} onMode={setMode} />
+        </MapStage>
         <div className="hud">
           {renderList()}
           {renderDetails()}

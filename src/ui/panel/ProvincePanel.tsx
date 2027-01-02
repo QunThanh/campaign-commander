@@ -14,6 +14,7 @@ import type { RunningClock } from '../runningClock.ts';
 import type { Selection } from '../selection.ts';
 import { buildingWords, buildRefusal, changeWords, cultureWords, forecastWords, hiddenWords, lengthWords, mainCultureWords, numberWords, pledgeWords, priceWords, stabilityWords, stepWords, TERRAIN_NAMES, TEXT, totalWords, turnsWords, workWords } from '../words.ts';
 import { Act, Face, Head, Panel, sideOf, Tiles } from './parts.tsx';
+import { CalmPage } from './CalmPage.tsx';
 import { RaisePage } from './RaisePage.tsx';
 import { WorkQuestion } from './WorkQuestion.tsx';
 import { useDay } from './TimeBar.tsx';
@@ -28,6 +29,9 @@ interface Props {
   isCancelling: boolean;
   isLocked: boolean;
   onCommand: (command: Command) => void;
+  /** Carries out a command and leaves the page open. */
+  onRun: (command: Command) => void;
+  onTax: () => void;
   onCancelling: (province: number | null) => void;
   onCorps: (corps: number) => void;
   onFaction: (faction: number) => void;
@@ -36,7 +40,7 @@ interface Props {
 }
 
 export function ProvincePanel(props: Props) {
-  const { game, clock, province: index, page, isCancelling, isLocked, onCommand, onCancelling, onCorps, onFaction, onPage, onClose } = props;
+  const { game, clock, province: index, page, isCancelling, isLocked, onCommand, onRun, onTax, onCancelling, onCorps, onFaction, onPage, onClose } = props;
   const { world, state, bundle } = game;
   const day = useDay(clock);
   const { map, campaign, units, balance, style } = bundle;
@@ -67,6 +71,7 @@ export function ProvincePanel(props: Props) {
   const [income, growth] = holder === owner ? [tax + earned + ports, world.rules.economy.growth(world, state, index)] : [0, 0];
 
   if (page === 'raise' && isMine) return <RaisePage key={index} game={game} province={index} isLocked={isLocked} onCommand={onCommand} onBack={() => onPage(null)} onClose={onClose} />;
+  if (page === 'calm' && isMine) return <CalmPage game={game} province={index} isLocked={isLocked} onRun={onRun} onTax={onTax} onBack={() => onPage(null)} onClose={onClose} />;
   if (page === 'build' && !work && buildable.length > 0) return <BuildPage {...props} name={province.name} color={onDark(color)} buildings={buildable.flatMap(known)} />;
 
   return (

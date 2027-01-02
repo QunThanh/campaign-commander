@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { editJson, tinyPacks } from '../helpers/tinyPacks.ts';
-import { cardsOf, changeState, clickMap, leaveGame, mapReady, openList, screenOf, stateOf, stopReady } from './helpers.ts';
+import { cardsOf, changeState, clickMap, leaveGame, mapReady, openCountry, openList, screenOf, stateOf, stopReady } from './helpers.ts';
 import { newUserData, openCampaign } from './launch.ts';
 import { writePacks } from './packsDir.ts';
 
@@ -111,8 +111,7 @@ test('nothing goes by while the player is asked something', async () => {
     await page.waitForTimeout(2500);
     expect(await page.locator('.turn').innerText()).toBe(before);
   };
-  await openList(page, 'Ngoại giao');
-  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).first().click();
+  await openCountry(page, 'Phe Xanh');
   await button(page, 'Chạy').click();
   await button(page, 'Tuyên chiến').click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
@@ -206,8 +205,7 @@ test('a peace they agree to while the time runs stops it', async () => {
       }
     };
   });
-  await openList(page, 'Ngoại giao');
-  await page.getByRole('region', { name: 'Ngoại giao' }).getByRole('button', { name: /Phe Xanh/ }).first().click();
+  await openCountry(page, 'Phe Xanh');
   await button(page, 'Hòa trắng').click();
   await expect(popup(page)).toBeVisible();
   await stopReady(page);

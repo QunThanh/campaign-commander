@@ -4,12 +4,13 @@ import { Game } from '../../src/core/game.ts';
 import type { Corps, Order, TurnEvent } from '../../src/core/state.ts';
 import { runTurn } from '../../src/core/turn.ts';
 import { booksOf } from '../../src/core/economy.ts';
-import { versusWords, refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords, campWords, callRowWords } from '../../src/ui/words.ts';
+import { stepRows, takenWords, versusWords, refusalOf, signWords, annexWords, ballotWords, pledgeWords, boonWords, dateWords, leftWords, lengthWords, priceWords, hostilityWords, numberWords, percentWords, realmLineWords, realmQuestion, countryProblemWords, TERRAIN_NAMES, hiddenWords, sailQuestion, assimilateAllWords, breakQuestion, forecastWords, stabilityWords, stepWords, taxNotes, buildAllWords, buildingWords, cancelQuestion, joinLimitWords, rankAfterWords, standingWords, turnsWords, workWords, buildRefusal, disbandQuestion, moneyWords, raiseRefusal, DIFFICULTY_NAMES, difficultyNote, eventWords, opinionWords, orderWords, replaceQuestion, SAVE_PROBLEM_WORDS, strainWords, unitName, ticketWords, warQuestion, upkeepWords, campWords, callRowWords } from '../../src/ui/words.ts';
 import { oddsOf } from '../../src/ui/odds.ts';
 import type { SignKind } from '../../src/ui/pacts.ts';
 import { hasCoast } from '../../src/core/works.ts';
 import { annexOffer } from '../../src/core/annex.ts';
 import { changeOpinion } from '../../src/core/relations.ts';
+import { SCAR, scar } from '../../src/core/state.ts';
 import { testGame } from '../helpers/world.ts';
 
 test('difficulties are described by the strength in the rules', () => {
@@ -38,6 +39,16 @@ test('the mood of a province: how content it is, why, and for how long', () => {
   expect([forecastWords({ riot: 12, secession: 40 }), forecastWords({ riot: null, secession: 8 }), forecastWords({ riot: null, secession: null })]).toEqual([
     'Còn khoảng 12 lượt nữa thì bạo loạn.', 'Còn khoảng 8 lượt nữa thì ly khai.', null,
   ]);
+});
+
+test('how content a province will be after a peace, and that a riot comes at once', () => {
+  const { w, s, p } = testGame({ links: 'a-b b-c c-d', factions: { me: 'a', other: 'b c d' }, wars: ['me-other'] });
+  scar(s, p('c'), SCAR.fought);
+  scar(s, p('d'), SCAR.stormed);
+  expect(['b', 'c', 'd'].map((id) => takenWords(w, s, p(id)))).toEqual([
+    { text: 'Ổn định sẽ là 80%', isBad: false }, { text: 'Ổn định sẽ là 65%', isBad: false }, { text: 'Ổn định sẽ là 50%, bạo loạn ngay', isBad: true },
+  ]);
+  expect(stepRows({ tax: 2, guard: 0, foreign: -1.74, assimilation: 0, boon: 0, debt: 0 })).toEqual([['thuế', '+2'], ['dân khác văn hóa', '−1,7']]);
 });
 
 test('what a level of taxes does, and what assimilating everywhere costs', () => {

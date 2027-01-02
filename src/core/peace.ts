@@ -3,6 +3,7 @@ import { alliesOf, dropHelpers, friendly, headOf, helpedBy, hostile, isHelping, 
 import { attackable, canCapture, heldByFriend } from './march.ts';
 import { changeOpinion, judgeWar, opinionOf, pairOf, stopAnnexations, stopEfforts } from './relations.ts';
 import type { World } from './rules.ts';
+import { stabilityWhenTaken } from './stability.ts';
 import { isTheirs, sharesProblem, trucesAfter } from './spoils.ts';
 import { isWeaker, swear } from './vassals.ts';
 import { addCorps, changeHands, holderOf, isSea, joinedHomes, menOf, moveCorps, newCorps, removeCorps, type Corps, type Demand, type GameState, type Stake, type TurnEvent, type Unit, type War } from './state.ts';
@@ -296,7 +297,7 @@ export function signPeace(w: World, s: GameState, war: War, winner: number, dema
     }
     if (provinces.length > 0) changeOpinion(w, s, faction, loser, w.bundle.balance.relations.landTaken);
     for (const province of provinces) {
-      changeHands(s, province, { owner: faction + 1, occupier: 0 });
+      changeHands(s, province, { owner: faction + 1, occupier: 0, stability: stabilityWhenTaken(w, s, province) });
       s.repairing[province] = false;
     }
   }

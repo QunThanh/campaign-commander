@@ -18,7 +18,10 @@ function codeAt(rasters: readonly Raster[], x: number, y: number): number {
   return 0;
 }
 
-/** A part of the map without details, in the colours of the owners: `owner` as in the state, `colors` by faction. Drawn again only when land changes hands, in one plain pass over its pixels. */
+/** What the small map shows: `owner` as in the state, `colors` by faction, and `tints` by province when they go before those. */
+export interface MiniLook { owner: readonly number[]; colors: readonly string[]; tints?: readonly string[] | null }
+
+/** A part of the map without details, in the colours of the owners or of its provinces. Drawn again only when these change, in one plain pass over its pixels. */
 export class MiniMap {
   private readonly canvas: HTMLCanvasElement;
   private readonly bundle: Bundle;
@@ -28,7 +31,7 @@ export class MiniMap {
   /** Everything that never changes: sea and foreign land. */
   private ground = new Uint32Array(0);
   private image: ImageData | null = null;
-  private drawn: readonly number[] | null = null;
+  private drawn: { owner: readonly number[]; tints: readonly string[] | null } | null = null;
 
   constructor(canvas: HTMLCanvasElement, bundle: Bundle, area: Box) {
     this.canvas = canvas;
@@ -36,16 +39,17 @@ export class MiniMap {
     this.area = area;
   }
 
-  draw(dpr: number, { owner, colors: sides }: { owner: readonly number[]; colors: readonly string[] }): void {
+  draw(dpr: number, { owner, colors: sides, tints = null }: MiniLook): void {
     const { canvas, bundle: { style } } = this;
     const [width, height] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
     if (width === 0 || height === 0) return;
     if (canvas.width !== width || canvas.height !== height || this.provinces.length === 0) this.measure(width, height);
     const context = canvas.getContext('2d');
-    if (this.drawn === owner || !this.image || !context) return;
-    this.drawn = owner;
+    if (!this.image || !context || (this.drawn?.owner === owner && this.drawn.tints === tints)) return;
+    this.drawn = { owner, tints };
     const { provinces, ground, image } = this;
-    const colors = [style.unowned, ...sides].map(channels);
+    // Either one colour for each owner, or one for each province.
+    const colors = (tints ?? [style.unowned, ...sides]).map(channels);
     const [fill, border] = [packed(colors), packed(colors.map((color) => color.map((channel) => channel * BORDER_SHADE)))];
     const pixels = new Uint32Array(image.data.buffer);
     /** Another country next to it: land nobody holds counts, sea and foreign land do not. */
@@ -61,7 +65,7 @@ export class MiniMap {
         continue;
       }
       const own = owner[province] ?? 0;
-      pixels[i] = (differs(i - 1, own) || differs(i - width, own) ? border : fill)[own] ?? 0;
+      pixels[i] = (differs(i - 1, own) || differs(i - width, own) ? border : fill)[tints ? province : own] ?? 0;
     }
     context.putImageData(image, 0, 0);
   }
